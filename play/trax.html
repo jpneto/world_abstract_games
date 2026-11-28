@@ -1,0 +1,525 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Trax</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--cell:#dfe3cf;--edge:#b9bfa3;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1080px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:860px){.layout{grid-template-columns:minmax(0,600px) minmax(300px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:100%;max-width:600px;margin:0 auto;touch-action:manipulation}
+#board .sl{cursor:pointer}
+#board .sl .pv{opacity:0;transition:opacity .08s}
+#board .sl:hover .pv{opacity:.55}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+#board .sp{cursor:pointer}
+#pick{min-height:0}
+#pick[hidden]{display:none}
+.tb{font:inherit;font-size:.75rem;color:var(--mute);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 4px 2px;cursor:pointer;display:inline-flex;flex-direction:column;align-items:center;gap:2px}
+.tb svg{width:48px;height:48px;display:block}
+.tb:hover,.tb:focus-visible{border-color:var(--hi);outline:none}
+</style>
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<div class="bar" id="pick" hidden></div>
+<p class="legend">Click an empty space next to the tiles (dashed squares), then pick one of the tiles offered below the board; only tiles whose track edges match their neighbours, and whose forced plays are legal, are offered. Hovering a choice previews it on the board together with the tiles it forces. Columns are lettered from the leftmost tile (A) and rows numbered from the top tile row (1); “@” and “0” name the empty column and row beyond them, as in Trax notation. The labels follow the tiles as the area grows. The gold outline marks the tile laid in the last turn and dashed gold outlines its forced tiles; when the game ends a gold line traces the winning loop or line. Untick “Show highlights” to show only the board and tiles.</p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="vr" aria-label="Variant"><option value="0" selected>Standard game · 64 tiles</option><option value="1">Limited Tiles Game · 8×8</option></select>
+</div>
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <select id="side" aria-label="Your side"></select>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+  <label class="f"><input type="checkbox" id="showHL" checked> Show highlights</label>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="status" aria-live="polite"></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening moves <input id="simR" type="number" min="0" max="20" value="2"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - Trax rules, tiles, forced plays, loop/line test, move generation
+   2. ENGINE           - minimax (beam-limited) computer opponent, simulations
+   3. INTERFACE        - SVG board, tile picker, click handling, controls
+   Grid: G×G cells, index c = y*G+x, y grows southwards; the first tile goes at the centre (O,O).
+   A tile code k (1..6) gives the track colour on its edges [N,E,S,W] (0 white, 1 red); the two edges of one
+   colour are joined by that colour's track. Codes 1-2 are the straight face, 3-6 the curved face.
+   A move is {c:cell, k:tile, ns:resulting state}; it includes every forced play of the turn (one history step).
+   A state is {t:cells (0 empty, else tile code), n:tiles in play, bb:[x0,y0,x1,y1] or null, cells:list of filled cells,
+               turn, w:winner (-1 none, 0 White, 1 Red, 2 draw), win:{col,tr} winning track, stuck:true if the game
+               ended because no tile could be laid, mv:{c,k,pl:cells laid,ks:their tiles,by}}.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var G=80,O=40,VAR=0,MAXT=64,LIM=8;
+var DX=[-G,1,G,-1];
+var TILE=[null,[1,0,1,0],[0,1,0,1],[1,0,0,1],[1,1,0,0],[0,1,1,0],[0,0,1,1]];
+var OTH=TILE.map(function(t){return t&&t.map(function(c,d){for(var e=0;e<4;e++)if(e!==d&&t[e]===c)return e})});
+var TNAME=[null,"straight tile (red north–south)","straight tile (red east–west)","curve tile (red north–west)","curve tile (red north–east)","curve tile (red south–east)","curve tile (red south–west)"];
+var GAME={
+  title:"Trax",
+  subtitle:function(){return "David Smith’s tile-laying connection game (1980). "+(VAR?"Limited Tiles Game: play stays inside an 8×8 area, and whoever lays the last tile without a win loses.":"64 tiles and no fixed board: the area grows as tiles are laid.")+" White wins with a white loop or line, Red with a red one."},
+  sides:[{name:"White"},{name:"Red"}],
+  rules:[
+  {h:"Tiles",items:[
+    "Trax uses 64 identical square black tiles. One face shows a straight red track crossing a straight white track; the other shows a red curve and a white curve in opposite corners.",
+    "Either face may be used and the tile may be rotated, so a tile can go down in six ways. Each tile joins two edges with red track and the other two with white."]},
+  {h:"Play",items:[
+    "White plays first. The first tile may be laid either face up (in this game it goes in the centre of the table).",
+    "Every later tile is laid edge to edge next to one or more tiles already in play, so that every track it touches continues in the same colour: red to red, white to white.",
+    "A player may extend track of either colour, or both, on any turn. The colour you own only matters for winning."]},
+  {h:"Forced plays",items:[
+    "If a tile leaves an empty space that two tracks of the same colour enter, the same player must fill that space, as part of the same turn, with the tile that joins those two tracks. A forced play may force further plays.",
+    "The turn is complete only when every empty space is entered by a single track, or by two tracks of different colours.",
+    "If a forced play would leave a space entered by three tracks of the same colour, the whole turn is illegal and must be replayed differently. Such tiles are never offered here.",
+    "Forced tiles are laid automatically. The tile picker shows how many tiles each choice forces, and hovering a choice previews them."]},
+  {h:"Winning",items:[
+    "A loop is a track that closes on itself. A line is a track that runs from the outermost edge of the tiles in play on one side to the outermost edge on the opposite side, across at least 8 rows or columns.",
+    "White wins by forming a white loop or line, Red a red one. The test is made when the turn, with all its forced plays, is complete.",
+    "If the mover’s colour forms a loop or line, the mover wins, even if the opponent’s colour did too. If only the opponent’s colour did, the opponent wins.",
+    "Standard game: the 64 tiles are the limit, so a turn whose forced plays need more tiles than are left is illegal. If the tiles run out, or no tile can be laid, without a win, the game is a draw."]},
+  {h:"Variant: Limited Tiles Game",items:[
+    "The game area is limited to 8 rows across and 8 down (64 spaces). Until the tiles span 8 columns the area can still shift left or right; once they span 8, no tile may go outside those columns. The same holds for rows.",
+    "Spaces outside the area do not exist, so track that runs into the border of the area is never forced to continue.",
+    "As the limits are reached, tiles must be played into the remaining spaces until a win is achieved.",
+    "If no tile can be laid without a win being achieved (the area is full, or every remaining tile would give somebody a loop or line, or would be illegal), the player who laid the last tile loses."]}],
+  stats:function(s,i,F){return{big:F[i].lg,text:"· longest track"}},
+  describe:function(s){
+    if(!s.mv)return"";
+    var m=s.mv,nm=GAME.sides[m.by].name,b=s.bb,t=nm+" laid a "+TNAME[m.k]+" at "+cname(m.c,b)+".";
+    if(m.pl.length>1)t+=" Forced play"+(m.pl.length>2?"s":"")+": "+m.pl.slice(1).map(function(c){return cname(c,b)}).join(", ")+".";
+    if(s.win)t+=" "+GAME.sides[s.win.col].name+" completes a "+(s.win.tr.loop?"loop":"line")+(s.win.col===m.by?"":" during "+nm+"’s turn")+" and wins!";
+    else if(s.stuck)t+=VAR?" No tile can now be laid without a win, so "+nm+" laid the last tile and loses: "+GAME.sides[1-m.by].name+" wins.":
+      (s.n>=MAXT?" All 64 tiles are in play":" No tile can be laid")+" and nobody has a loop or line: the game is a draw.";
+    return t;
+  }
+};
+function X(c){return c%G}
+function Y(c){return (c/G)|0}
+function lett(n){return n<26?String.fromCharCode(65+n):String.fromCharCode(64+Math.floor(n/26))+String.fromCharCode(65+n%26)}
+// Trax notation: columns A.. from the leftmost tile, rows 1.. from the top tile row; @ and 0 are the empty column/row beyond them
+function colLab(x,bb){return !bb||x<bb[0]?"@":lett(x-bb[0])}
+function rowLab(y,bb){return !bb||y<bb[1]?"0":String(y-bb[1]+1)}
+function cname(c,bb){return colLab(X(c),bb)+rowLab(Y(c),bb)}
+function newState(){return{t:new Uint8Array(G*G),n:0,bb:null,cells:[],turn:0,w:-1,win:null,stuck:false,mv:null}}
+// may a tile go on cell c, given the area bb? (grid border; in the limited game, at most LIM columns and rows)
+function allowed(bb,c){
+  var x=X(c),y=Y(c);
+  if(x<1||y<1||x>G-2||y>G-2)return false;
+  if(!bb||!VAR)return true;
+  return Math.max(bb[2],x)-Math.min(bb[0],x)<LIM&&Math.max(bb[3],y)-Math.min(bb[1],y)<LIM;
+}
+function grow(bb,c){var x=X(c),y=Y(c);if(x<bb[0])bb[0]=x;if(x>bb[2])bb[2]=x;if(y<bb[1])bb[1]=y;if(y>bb[3])bb[3]=y}
+function cons(o,q){var r=[-1,-1,-1,-1],e,k;for(e=0;e<4;e++){k=o[q+DX[e]];if(k)r[e]=TILE[k][(e+2)%4]}return r}
+function fits(k,r){var t=TILE[k];for(var e=0;e<4;e++)if(r[e]>=0&&r[e]!==t[e])return false;return true}
+function options(o,q){var r=cons(o,q),out=[];for(var k=1;k<7;k++)if(fits(k,r))out.push(k);return out}
+// lay tile k on cell c, then make every forced play; null if the turn is illegal
+function apply(s,c,k,noEnd){
+  var o=s.t.slice(),bb=s.bb?s.bb.slice():[X(c),Y(c),X(c),Y(c)],pl=[c],ks=[k],st=[c],p,q,d,e,nk,r,w,rc;
+  o[c]=k;grow(bb,c);
+  while(st.length){p=st.pop();
+    for(d=0;d<4;d++){q=p+DX[d];if(o[q]||!allowed(bb,q))continue;
+      r=0;w=0;for(e=0;e<4;e++){nk=o[q+DX[e]];if(nk){if(TILE[nk][(e+2)%4])r++;else w++}}
+      if(r>2||w>2)return null;
+      if(r===2||w===2){rc=cons(o,q);for(nk=1;nk<7;nk++)if(fits(nk,rc))break;
+        o[q]=nk;grow(bb,q);pl.push(q);ks.push(nk);st.push(q)}
+    }
+  }
+  if(s.n+pl.length>MAXT)return null;
+  var P=s.turn,ns={t:o,n:s.n+pl.length,bb:bb,cells:s.cells.concat(pl),turn:1-P,w:-1,win:null,stuck:false,mv:{c:c,k:k,pl:pl,ks:ks,by:P}},
+      wins=[null,null],i,col,tr;
+  stamp++;
+  for(i=0;i<pl.length;i++)for(col=0;col<2;col++)if(VIS[pl[i]*2+col]!==stamp){tr=trace(o,pl[i],col);if(!wins[col]&&isWin(tr,bb))wins[col]=tr}
+  if(wins[P]){ns.w=P;ns.win={col:P,tr:wins[P]}}
+  else if(wins[1-P]){ns.w=1-P;ns.win={col:1-P,tr:wins[1-P]}}
+  else if(!noEnd&&!anyLegal(ns)){ns.w=VAR?1-P:2;ns.stuck=true}
+  return ns;
+}
+// follow the track of colour col through cell c in both directions
+var VIS=new Int32Array(G*G*2),stamp=0;
+function trace(o,c,col){
+  var t=TILE[o[c]],e1=-1,e2=-1,e,cells=[c],ends=[],loop=false,p,q;
+  for(e=0;e<4;e++)if(t[e]===col){if(e1<0)e1=e;else e2=e}
+  VIS[c*2+col]=stamp;
+  for(p=c,e=e1;;){q=p+DX[e];if(!o[q]){ends.push([p,e]);break}if(q===c){loop=true;break}
+    e=OTH[o[q]][(e+2)%4];VIS[q*2+col]=stamp;cells.push(q);p=q}
+  if(!loop)for(p=c,e=e2;;){q=p+DX[e];if(!o[q]){ends.push([p,e]);break}
+    e=OTH[o[q]][(e+2)%4];VIS[q*2+col]=stamp;cells.push(q);p=q}
+  return{loop:loop,ends:ends,cells:cells,col:col};
+}
+function lineEnds(a,b,bb){   // a leaves by the west (north) edge of the outermost column (row), b by the east (south) edge of the other
+  if(a[1]===3&&b[1]===1)return X(a[0])===bb[0]&&X(b[0])===bb[2]&&bb[2]-bb[0]+1>=LIM;
+  if(a[1]===0&&b[1]===2)return Y(a[0])===bb[1]&&Y(b[0])===bb[3]&&bb[3]-bb[1]+1>=LIM;
+  return false;
+}
+function isWin(tr,bb){return tr.loop||lineEnds(tr.ends[0],tr.ends[1],bb)||lineEnds(tr.ends[1],tr.ends[0],bb)}
+// empty cells where a tile may be laid
+function frontier(s){
+  if(!s.bb)return[O*G+O];
+  var b=s.bb,out=[],x,y,q,d;
+  for(y=b[1]-1;y<=b[3]+1;y++)for(x=b[0]-1;x<=b[2]+1;x++){q=y*G+x;if(s.t[q]||!allowed(b,q))continue;
+    for(d=0;d<4;d++)if(s.t[q+DX[d]]){out.push(q);break}}
+  return out;
+}
+// standard game: is any tile legal? limited game: can a tile be laid without anybody winning?
+function anyLegal(s){
+  if(s.n>=MAXT)return false;
+  var f=frontier(s),i,j,ks,ns;
+  for(i=0;i<f.length;i++){ks=options(s.t,f[i]);for(j=0;j<ks.length;j++){ns=apply(s,f[i],ks[j],true);if(ns&&(!VAR||ns.w<0))return true}}
+  return false;
+}
+function cellMoves(s,c){var out=[];options(s.t,c).forEach(function(k){var ns=apply(s,c,k);if(ns)out.push({c:c,k:k,ns:ns})});return out}
+function mkey(mv){var a=[];for(var i=0;i<mv.pl.length;i++)a.push(mv.pl[i]*8+mv.ks[i]);return a.sort(function(x,y){return x-y}).join(",")}
+function legal(s){   // every legal turn; turns that end in the same position are listed once
+  var out=[],seen={},f,i,j,ks,ns,key;
+  if(s.w>=0)return out;
+  f=frontier(s);
+  for(i=0;i<f.length;i++){ks=options(s.t,f[i]);
+    for(j=0;j<ks.length;j++){ns=apply(s,f[i],ks[j]);if(!ns)continue;key=mkey(ns.mv);if(seen[key])continue;seen[key]=1;out.push({c:f[i],k:ks[j],ns:ns})}}
+  return out;
+}
+
+/* ================================ 2. ENGINE ================================ */
+// per colour: sc = positional score, thr = threats (a single tile would complete a loop or line), lg = longest track
+function feats(s){
+  var F=[{sc:0,thr:0,lg:0},{sc:0,thr:0,lg:0}],o=s.t,bb=s.bb,i,j,col,c,tr,f,a,b,qa,qb,d,x0,x1,y0,y1,x,y,hx,hy,sx,sy;
+  if(!bb)return F;
+  stamp++;
+  for(i=0;i<s.cells.length;i++)for(col=0;col<2;col++){c=s.cells[i];if(VIS[c*2+col]===stamp)continue;
+    tr=trace(o,c,col);f=F[col];if(tr.cells.length>f.lg)f.lg=tr.cells.length;
+    if(tr.loop)continue;
+    a=tr.ends[0];b=tr.ends[1];qa=a[0]+DX[a[1]];qb=b[0]+DX[b[1]];
+    d=Math.abs(X(qa)-X(qb))+Math.abs(Y(qa)-Y(qb));
+    if(d===1&&allowed(bb,qa)&&allowed(bb,qb)){f.thr++;f.sc+=2.5}
+    else if(d===2)f.sc+=1.2;else if(d===3)f.sc+=.5;else if(d===4)f.sc+=.2;
+    x0=y0=1e9;x1=y1=-1;
+    for(j=0;j<tr.cells.length;j++){x=X(tr.cells[j]);y=Y(tr.cells[j]);if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}
+    hx=(a[1]===3&&b[1]===1)||(a[1]===1&&b[1]===3);hy=(a[1]===0&&b[1]===2)||(a[1]===2&&b[1]===0);
+    sx=x1-x0+1;sy=y1-y0+1;
+    f.sc+=Math.max(sx*sx*(hx?.07:.025),sy*sy*(hy?.07:.025));
+    if(hx&&(nearLine(a,b,bb,0)||nearLine(b,a,bb,0)))f.thr++;
+    else if(hy&&(nearLine(a,b,bb,1)||nearLine(b,a,bb,1)))f.thr++;
+  }
+  return F;
+}
+// would one more tile at either end make the track (a: west/north end, b: east/south end) a line?
+function nearLine(a,b,bb,v){
+  var W=v?0:3,E=v?2:1,P=v?Y:X,lo=v?bb[1]:bb[0],hi=v?bb[3]:bb[2],q,nlo,nhi;
+  if(a[1]!==W||b[1]!==E)return false;
+  q=a[0]+DX[W];nlo=Math.min(lo,P(q));
+  if(P(b[0])===hi&&P(q)===nlo&&hi-nlo+1>=LIM&&allowed(bb,q))return true;
+  q=b[0]+DX[E];nhi=Math.max(hi,P(q));
+  return P(a[0])===lo&&P(q)===nhi&&nhi-lo+1>=LIM&&allowed(bb,q);
+}
+function ev(s){   // value from White's point of view
+  if(s.w>=0)return s.w===2?0:s.w===0?1000:-1000;
+  var F=feats(s),M=s.turn,sg=M?-1:1;
+  if(F[M].thr>0)return sg*900;        // the player to move can close a loop or line now
+  if(F[1-M].thr>=2)return -sg*800;    // two threats against the mover: only one can be stopped
+  return F[0].sc-F[1].sc;
+}
+var BEAM=[0,0,14,8],NOISE=[0,3,.4,.1];
+function val1(ns,P){return ns.w>=0?(ns.w===2?0:ns.w===P?1001:-1001):(P===0?1:-1)*ev(ns)}
+function term(ns,d,P){return ns.w===2?0:(ns.w===P?1:-1)*(1000+d)}
+function nega(s,d,al,be){   // value of state s for the player to move
+  if(s.w>=0)return term(s,d,s.turn);
+  if(d===0)return (s.turn===0?1:-1)*ev(s);
+  var ms=legal(s),best=-1e9,P=s.turn,i,v;
+  if(!ms.length)return 0;
+  ms.forEach(function(m){m.v=val1(m.ns,P)});
+  if(d===1){ms.forEach(function(m){if(m.v>best)best=m.v});return best}
+  ms.sort(function(a,b){return b.v-a.v});ms=ms.slice(0,BEAM[3]);
+  for(i=0;i<ms.length;i++){v=child(ms[i].ns,d-1,al,be,P);if(v>best)best=v;if(best>al)al=best;if(al>=be)break}
+  return best;
+}
+function child(ns,d,al,be,P){return ns.w>=0?term(ns,d,P):ns.turn===P?nega(ns,d,al,be):-nega(ns,d,-be,-al)}
+function aiMove(s){
+  var ms=legal(s),lv=+$("level").value,P=s.turn,best=-1e9,pick=null,i,v;
+  if(!ms.length)return null;
+  if(!s.bb)return ms[Math.floor(Math.random()*ms.length)];    // the first tile: every choice is alike up to symmetry
+  for(i=0;i<ms.length;i++)if(ms[i].ns.w===P)return ms[i];    // a move that wins right now
+  ms.forEach(function(m){m.v=val1(m.ns,P)+Math.random()*.5});
+  if(lv>1){ms.sort(function(a,b){return b.v-a.v});ms=ms.slice(0,BEAM[2])}
+  for(i=0;i<ms.length;i++){
+    v=(lv===1?ms[i].v:child(ms[i].ns,lv-1,-1e9,1e9,P))+Math.random()*NOISE[lv];
+    if(v>best){best=v;pick=ms[i]}
+  }
+  return pick;
+}
+var sim=null,LOCK=["vr","mode","side","level","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast"];
+function runSim(){   // computer vs computer, to look for first/second-player advantage
+  if(sim){sim.stop=true;return}
+  var CAP=MAXT+2,me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?2:+$("simR").value)),
+      done=0,w=[0,0,0],un=0,g=newState(),plies=0,lvName=$("level").options[$("level").selectedIndex].text,nm=GAME.sides.map(function(x){return x.name});
+  sel=null;
+  LOCK.forEach(function(i){$(i).disabled=true});
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  render();
+  function finish(stopped){
+    sim=null;$("sim").textContent="Simulation";
+    ["vr","mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("side").disabled=$("mode").value==="2p";
+    var mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games of "+(VAR?"the Limited Tiles Game (8×8)":"standard Trax")+" at "+lvName+" level (computer vs computer), first "+RND+" moves random.\n"+
+      "First player ("+nm[0]+") won "+pc(w[0])+" ("+w[0]+" games, margin ±"+mg+" points at 95% confidence). Second player ("+nm[1]+") won "+pc(w[1])+" ("+w[1]+" games)."+(w[2]?" Draws: "+w[2]+".":"")+(un?" Unfinished: "+un+".":"");
+    render();
+  }
+  function stepSim(){
+    if(me.stop){finish(true);return}
+    var t0=Date.now(),m,ms;
+    while(Date.now()-t0<40){
+      if(g.w>=0||plies>=CAP){
+        if(g.w>=0)w[g.w]++;else un++;
+        done++;g=newState();plies=0;
+        if(done>=TOTALG){finish(false);return}
+        continue;
+      }
+      if(plies<RND){ms=legal(g);m=ms[Math.floor(Math.random()*ms.length)]}
+      else m=aiMove(g);
+      if(!m){g.w=2;continue}
+      g=m.ns;plies++;
+    }
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG;
+    setTimeout(stepSim,0);
+  }
+  stepSim();
+}
+
+/* =============================== 3. INTERFACE =============================== */
+var hist,redo=[],view=null,over,busy,note="",sel=null;   // view: null = live position, otherwise the index being reviewed; sel: chosen empty space
+var GREEN="#2e9e4f",GOLD="#e0a800",TRED="#e0262b",TWHITE="#f3f3f3",TBLACK="#161616",TW=.17;
+var MID=[[.5,0],[1,.5],[.5,1],[0,.5]];
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}   // every position, including those that can still be redone
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";render();
+}
+// Undo/Redo while reviewing: leave review and play on from the reviewed position (in computer mode, from the nearest position where it is the human's turn)
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if($("mode").value==="ai"){
+    j=k;while(j>=0&&j<Ln.length&&Ln[j].w<0&&Ln[j].turn!==+$("side").value)j+=dir;
+    if(j>=0&&j<Ln.length)k=j;
+  }
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";over=false;render();maybeAI();
+}
+function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").value}
+function canAct(){return !browsing()&&!over&&humanTurn()&&!busy&&!sim}
+function start(){
+  VAR=+$("vr").value;
+  $("gsub").textContent=GAME.subtitle();
+  hist=[newState()];redo=[];view=null;note="";sel=null;$("level").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI();
+}
+// track of colour col on tile k, in tile coordinates (0..1)
+function seg(k,col){
+  var t=TILE[k],e1=-1,e2=-1,e,A,B,C,sw;
+  for(e=0;e<4;e++)if(t[e]===col){if(e1<0)e1=e;else e2=e}
+  A=MID[e1];B=MID[e2];
+  if((e1+2)%4===e2)return"M"+A[0]+" "+A[1]+"L"+B[0]+" "+B[1];
+  C=[A[0]===.5?B[0]:A[0],A[1]===.5?B[1]:A[1]];   // the corner the curve turns around
+  sw=(A[0]-C[0])*(B[1]-C[1])-(A[1]-C[1])*(B[0]-C[0])>0?1:0;
+  return"M"+A[0]+" "+A[1]+"A.5 .5 0 0 "+sw+" "+B[0]+" "+B[1];
+}
+function tileG(x,y,k,attr){
+  var h='<g transform="translate('+x+' '+y+')"'+(attr||"")+'><rect x=".015" y=".015" width=".97" height=".97" rx=".07" fill="'+TBLACK+'"/>';
+  h+='<path d="'+seg(k,0)+'" stroke="'+TWHITE+'" stroke-width="'+TW+'" fill="none"/>';
+  if(k<3)h+='<path d="'+seg(k,1)+'" stroke="'+TBLACK+'" stroke-width="'+(TW+.2)+'" fill="none"/>';   // white passes under red
+  h+='<path d="'+seg(k,1)+'" stroke="'+TRED+'" stroke-width="'+TW+'" fill="none"/>';
+  return h+'</g>';
+}
+function drawBoard(){
+  var s=shown(),bb=s.bb,HL=$("showHL").checked,h=[],x0,x1,y0,y1,x,y,c,i,k,act=canAct(),fr=frontier(s),mv=s.mv,pv=null;
+  if(!bb){x0=x1=y0=y1=O}
+  else{
+    x0=bb[0]-1;x1=bb[2]+1;y0=bb[1]-1;y1=bb[3]+1;
+    if(VAR&&bb[2]-bb[0]+1>=LIM){x0=bb[0];x1=bb[2]}
+    if(VAR&&bb[3]-bb[1]+1>=LIM){y0=bb[1];y1=bb[3]}
+  }
+  var Wd=x1-x0+1,Ht=y1-y0+1,S=Math.max(Wd,Ht,7),cx=(x0+x1+1)/2,cy=(y0+y1+1)/2,M=.95,vx=cx-S/2-M,vy=cy-S/2-M,vs=S+2*M;
+  h.push('<svg viewBox="'+vx+' '+vy+' '+vs+' '+vs+'" role="img" aria-label="Trax board">');
+  h.push('<rect x="'+(vx+.1)+'" y="'+(vy+.1)+'" width="'+(vs-.2)+'" height="'+(vs-.2)+'" rx=".3" fill="#cfc8b6"/>');
+  h.push('<rect x="'+(vx+.2)+'" y="'+(vy+.2)+'" width="'+(vs-.4)+'" height="'+(vs-.4)+'" rx=".25" fill="#f8f6ef" stroke="#e2ddcf" stroke-width=".05"/>');
+  // coordinates: letters = columns (top and bottom), numbers = rows (left and right)
+  var fs=.36;
+  function lab(px,py,t){h.push('<text x="'+px+'" y="'+py+'" font-size="'+fs+'" text-anchor="middle" dominant-baseline="central" fill="var(--mute)" pointer-events="none">'+t+'</text>')}
+  for(x=x0;x<=x1;x++){lab(x+.5,cy-S/2-.45,colLab(x,bb));lab(x+.5,cy+S/2+.45,colLab(x,bb))}
+  for(y=y0;y<=y1;y++){lab(cx-S/2-.45,y+.5,rowLab(y,bb));lab(cx+S/2+.45,y+.5,rowLab(y,bb))}
+  // empty spaces where a tile may go
+  if(HL&&s.w<0)fr.forEach(function(q){
+    h.push('<rect x="'+(X(q)+.06)+'" y="'+(Y(q)+.06)+'" width=".88" height=".88" rx=".08" fill="#000" fill-opacity=".035" stroke="#9c947f" stroke-width=".03" stroke-dasharray=".09 .07"/>')});
+  // tiles
+  for(i=0;i<s.cells.length;i++){c=s.cells[i];h.push(tileG(X(c),Y(c),s.t[c]))}
+  // preview of the hovered choice in the tile picker, with its forced tiles
+  if(sel&&!browsing()&&sel.h>=0)pv=sel.opts[sel.h].ns.mv;
+  if(HL&&pv)for(i=0;i<pv.pl.length;i++)h.push(tileG(X(pv.pl[i]),Y(pv.pl[i]),pv.ks[i],' opacity=".6" pointer-events="none"'));
+  if(HL&&sel&&!browsing())h.push('<rect x="'+(X(sel.c)+.04)+'" y="'+(Y(sel.c)+.04)+'" width=".92" height=".92" rx=".08" fill="none" stroke="'+GREEN+'" stroke-width=".07" pointer-events="none"/>');
+  // last turn: gold outline on the tile laid, dashed on its forced tiles
+  if(HL&&mv&&!pv)for(i=0;i<mv.pl.length;i++)h.push('<rect x="'+(X(mv.pl[i])+.05)+'" y="'+(Y(mv.pl[i])+.05)+'" width=".9" height=".9" rx=".08" fill="none" stroke="'+GOLD+'" stroke-width="'+(i?.045:.07)+'"'+(i?' stroke-dasharray=".12 .07"':'')+' pointer-events="none"/>');
+  // winning loop or line
+  if(HL&&s.win)s.win.tr.cells.forEach(function(q){
+    h.push('<path transform="translate('+X(q)+' '+Y(q)+')" d="'+seg(s.t[q],s.win.col)+'" stroke="'+GOLD+'" stroke-width=".06" fill="none" pointer-events="none"/>')});
+  // click targets
+  if(act)fr.forEach(function(q){h.push('<rect class="sp" data-i="'+q+'" x="'+X(q)+'" y="'+Y(q)+'" width="1" height="1" fill="#000" fill-opacity="0"/>')});
+  h.push('</svg>');
+  $("board").innerHTML=h.join("");
+}
+function drawPick(){
+  var p=$("pick"),s=cur();
+  if(!sel){p.hidden=true;p.innerHTML="";return}
+  p.hidden=false;
+  p.innerHTML='<span class="f">Tile for '+cname(sel.c,s.bb)+':</span>'+sel.opts.map(function(o,i){var f=o.ns.mv.pl.length-1;
+    return'<button class="tb" data-o="'+i+'" title="'+TNAME[o.k].replace(/^./,function(a){return a.toUpperCase()})+(f?", forces "+f+" more":"")+'"><svg viewBox="0 0 1 1" aria-hidden="true">'+tileG(0,0,o.k)+'</svg><span>'+(f?"+"+f+" forced":"&nbsp;")+'</span></button>'}).join("")+
+    '<button class="ctl" id="pickX">Cancel</button>';
+}
+function render(){
+  var br=browsing(),s=shown(),sd=GAME.sides,P=s.turn,i,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,F=feats(s);
+  over=s.w>=0;
+  if(sel&&(sel.base!==cur()||!canAct()))sel=null;
+  drawBoard();drawPick();
+  var names=sd.map(function(x){return x.name}),st;
+  for(i=0;i<2;i++){var t=GAME.stats(s,i,F);$("s"+i).textContent=t.big;$("d"+i).textContent=t.text;
+    $("p"+i).className="pl"+(!over&&s.turn===i?" on":"")}
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)st=s.w===2?"Game over: draw.":"Game over: "+names[s.w]+" wins.";
+  else if(!humanTurn())st=names[P]+" to move (computer thinking…)";
+  else if(sel)st=names[P]+" to move: choose a tile below (hover to preview it and its forced plays).";
+  else st=names[P]+" to move: "+(s.bb?"click an empty space next to the tiles.":"click the centre space to lay the first tile.");
+  $("status").textContent=st+" Tiles in play: "+s.n+" of "+MAXT+".";
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT;
+}
+function play(ns){hist.push(ns);redo=[];note="";sel=null;render();maybeAI()}
+function click(c){
+  if(!canAct())return;
+  var s=cur();note="";
+  if(sel&&sel.c===c){sel=null;render();return}
+  var opts=cellMoves(s,c);
+  if(!opts.length){sel=null;note="No tile can go on "+cname(c,s.bb)+": every tile that matches its neighbours would force a space entered by three tracks of one colour"+(s.n<MAXT?"":", or no tiles are left")+".";render();return}
+  sel={c:c,opts:opts,h:-1,base:s};render();
+}
+function maybeAI(){
+  if(over||$("mode").value!=="ai"||cur().turn===+$("side").value)return;
+  busy=true;render();
+  setTimeout(function(){
+    var c=cur(),m=aiMove(c);busy=false;
+    if(m){hist.push(m.ns);redo=[]}else{c.w=2;c.stuck=true}
+    render();maybeAI();
+  },60);
+}
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+function li(x){return"<li>"+(typeof x==="string"?x:x.t+"<ul>"+x.sub.map(li).join("")+"</ul>")+"</li>"}
+$("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+$("side").innerHTML=GAME.sides.map(function(x,i){return'<option value="'+i+'">You are '+x.name+(i?"":" (first)")+'</option>'}).join("");
+for(var i=0;i<2;i++)$("n"+i).textContent=GAME.sides[i].name;
+$("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
+$("pick").onclick=function(e){
+  if(e.target.closest("#pickX")){sel=null;render();return}
+  var t=e.target.closest("[data-o]");if(t&&sel&&canAct())play(sel.opts[+t.getAttribute("data-o")].ns);
+};
+function hov(e){var t=e.target.closest("[data-o]"),v=t?+t.getAttribute("data-o"):-1;if(sel&&sel.h!==v){sel.h=v;drawBoard()}}
+$("pick").addEventListener("mouseover",hov);$("pick").addEventListener("focusin",hov);
+$("pick").addEventListener("mouseleave",function(){if(sel&&sel.h>=0){sel.h=-1;drawBoard()}});
+document.addEventListener("keydown",function(e){if(e.key==="Escape"&&sel){sel=null;render()}});
+$("new").onclick=start;$("sim").onclick=runSim;$("showHL").onchange=render;
+$("mode").onchange=$("side").onchange=$("vr").onchange=start;
+function aiSide(){return $("mode").value==="ai"&&cur().turn!==+$("side").value}
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  hist.push(redo.pop());
+  while(redo.length&&aiSide())hist.push(redo.pop());
+  note="";render();
+};
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;note="";render();maybeAI();
+};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+start();
+})();
+</script>
+</body>
+</html>

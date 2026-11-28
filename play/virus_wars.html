@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Virus Wars</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--cell:#dfe3cf;--edge:#b9bfa3;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1080px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:860px){.layout{grid-template-columns:minmax(0,600px) minmax(300px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:100%;max-width:600px;margin:0 auto;touch-action:manipulation;user-select:none}
+#board .sl{cursor:pointer}
+#board .sl .pv{opacity:0;transition:opacity .08s}
+#board .sl:hover .pv{opacity:.55}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend">Each turn has several steps. Click a square to spread a new virus there, or click an enemy virus to absorb it and turn it into your zombie; hovering shows the result. Green dots mark the empty squares you can reach, green rings the enemy viruses you can absorb. The flask tiles are the home bases: they never fall, and only pieces linked to your lab through a chain of your own viruses and zombies (in any of the eight directions) can spread. Live viruses are circles; zombies are squares with a grey virus, tinted with the colour of the player who made them. The gold outline marks the squares taken in the last turn (or so far this turn). Letters name the columns, numbers the rows (1 at the bottom). Untick “Show highlights” to show only the board and pieces.</p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="size" aria-label="Board size"><option value="10">10×10 · 3 steps per turn</option><option value="20">20×20 · 4 steps per turn</option><option value="25" selected>25×25 · 5 steps per turn</option><option value="30">30×30 · 6 steps per turn</option></select>
+</div>
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <select id="side" aria-label="Your side"></select>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+  <label class="f"><input type="checkbox" id="showLast" checked> Show highlights</label>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="status" aria-live="polite"></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening moves <input id="simR" type="number" min="0" max="20" value="4"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - Virus Wars rules, square grid, accessibility, steps
+   2. ENGINE           - greedy / rollout computer opponent, simulations
+   3. INTERFACE        - SVG board, click handling, controls
+   Board: N×N cells, index i = y*N+x, y=0 is the top row. Blue's lab is near the bottom-left corner (LAB[0]),
+   Red's lab near the top-right corner (LAB[1]). Only pieces linked to the lab (8 directions) spread. Cell values: 0 empty, 1 Blue virus, 2 Red virus,
+   3 Blue zombie (made by Blue from a Red virus), 4 Red zombie, 5 Blue lab, 6 Red lab.
+   A turn is K steps; every step is one move (one history step).
+   A state is {g:cells, turn, left:steps left this turn (incl. this one), tc:cells taken this turn,
+               lt:cells taken in the previous turn, w:winner (-1 none, 0 Blue, 1 Red), ev:description}.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var WT=[],WA=[0,0],N=25,K=5,NC,NB,NBO,LAB,STK,ACTS,AM,CM,SM,STAMP=0,GRP=[{},{}];   // GRP[P]: last reach of P: n pieces in the lab's group, stamp
+var STEPS={10:3,20:4,25:5,30:6},LABOFF={10:0,20:1,25:2,30:2};   // labs: corners on 10×10, b2/s19, c3/w23, c3/ab28
+var GAME={
+  title:"Virus Wars",
+  subtitle:function(){return "Uncredited Russian game, circa 1980. "+N+"×"+N+" board, "+K+" steps per turn. Blue spreads from the lab at "+cn(LAB[0])+", Red from the lab at "+cn(LAB[1])+"."},
+  sides:[{name:"Blue",color:"#3E93CF",light:"#8FCBF0",pale:"#d3e6f4",dark:"#235f8a",},
+         {name:"Red",color:"#D95C5C",light:"#F4A3A3",pale:"#f4d6d6",dark:"#9a3434",}],
+  rules:[
+  {h:"Board",items:[
+    "A square grid: 10×10, 20×20, 25×25 (default) or 30×30. The number of steps per turn grows with the board: 3, 4, 5 and 6.",
+    "Each player has a home base (a lab) near a corner: Blue near the bottom-left, Red near the top-right. On 10×10 the labs are in the corners (a1 and j10); on 20×20 at b2 and s19; on 25×25 at c3 and w23; on 30×30 at c3 and ab28. Everything else starts empty, and both players have an unlimited supply of viruses."]},
+  {h:"Play",items:[
+    "Blue moves first. A turn consists of exactly K steps (K = 3, 4, 5 or 6 by board size). Each step is one of:",
+    {t:"two actions:",sub:["<b>Generation</b>: place a new virus of your colour on an empty accessible square.",
+      "<b>Absorption</b>: turn an opponent’s live virus on an accessible square into a zombie of your colour."]},
+    "Your group is your lab together with every one of your live viruses and zombies linked to it through a chain of your own pieces (live or zombie), orthogonally or diagonally. A square is accessible to you if it touches (in any of the eight directions) a piece of your group. Viruses and zombies made earlier in the same turn count.",
+    "Pieces cut off from the lab still count as yours, but they cannot spread or absorb until a chain reconnects them to the lab.",
+    "Zombies are permanent: they can never be revived, absorbed or removed. The labs can never be absorbed."]},
+  {h:"End",items:[
+    "There is no passing. A player who cannot complete all the steps of a turn (no accessible square for the next step) loses at once.",
+    "The game always ends: every step fills an empty square or turns a live virus into a permanent zombie."]},
+  {h:"About this version",items:[
+    "In the original rules the first viruses go in the corners (igGameCenter starts them on the left and right edges). Here each player starts from a permanent home base, the lab, which can never be absorbed, and only the pieces linked to it can spread. To shut a player out, the opponent must surround that player’s whole group with zombies of their own."]}],
+  stats:function(s,i){var z=0,l=0,v,lv=i+1,zv=i+3;for(var k=0;k<NC;k++){v=s.g[k];if(v===lv)l++;else if(v===zv)z++}
+    return{big:l,text:"· lab "+cn(LAB[i])+" · "+z+" zombie"+(z===1?"":"s")+", "+reach(s.g,i)+" in reach · viruses:"}},
+  describe:function(s){return s.ev||""}
+};
+function build(n){
+  N=n;K=STEPS[n];NC=N*N;var x,y,dx,dy,c=0;
+  NBO=new Int32Array(NC+1);var tmp=[];
+  for(y=0;y<N;y++)for(x=0;x<N;x++){NBO[y*N+x]=c;
+    for(dy=-1;dy<=1;dy++)for(dx=-1;dx<=1;dx++){if(!dx&&!dy)continue;var X=x+dx,Y=y+dy;if(X>=0&&Y>=0&&X<N&&Y<N){tmp.push(Y*N+X);c++}}}
+  NBO[NC]=c;NB=new Int32Array(tmp);
+  var o=LABOFF[n];LAB=[(N-1-o)*N+o,o*N+N-1-o];
+  // square weights for the computer: worth more near the enemy lab, less away from the line between the labs
+  WT=[0,1].map(function(P){var e=LAB[1-P],ex=e%N,ey=(e-ex)/N,w=new Float64Array(N*N);
+    for(var i=0;i<N*N;i++){var x=i%N,y=(i-x)/N,d=Math.abs(x-ex)+Math.abs(y-ey),off=Math.abs(x+y-(N-1));
+      w[i]=Math.max(.2,1+AIW.T*(1-d/(2*N))-AIW.C*off/N)}return w});STK=new Int32Array(NC);ACTS=[new Int32Array(NC),new Int32Array(NC)];AM=new Int32Array(NC);CM=new Int32Array(NC);SM=new Int32Array(NC);DISC=new Int32Array(NC);LOW=new Int32Array(NC);SUB=new Int32Array(NC);ITR=new Int32Array(NC);PAR=new Int32Array(NC);CUT=new Int32Array(NC);ORD=new Int32Array(NC);FRG=new Uint8Array(NC);STAMP=0;
+}
+function colName(x){return x<26?String.fromCharCode(97+x):"a"+String.fromCharCode(97+x-26)}
+function cn(i){return colName(i%N)+(N-Math.floor(i/N))}
+function nameOf(P){return GAME.sides[P].name}
+// squares accessible to player P (touching the lab's group): count, and (if out is given) the list of them
+function reach(g,P,out){
+  var live=P+1,zo=P+3,en=2-P,a=++STAMP,na=0,top=0,i,k,n,v,c,cnt=0,ACTL=ACTS[P],W=WT[P],wa=0;
+  c=LAB[P];AM[c]=a;ACTL[na++]=c;STK[top++]=c;   // the lab's group: friendly viruses and zombies linked to it in 8 directions
+  while(top){c=STK[--top];for(k=NBO[c];k<NBO[c+1];k++){n=NB[k];if(AM[n]!==a){v=g[n];if(v===live||v===zo){AM[n]=a;ACTL[na++]=n;STK[top++]=n}}}}
+  for(i=0;i<na;i++){c=ACTL[i];for(k=NBO[c];k<NBO[c+1];k++){n=NB[k];
+    if(CM[n]!==a){v=g[n];if(v===0||v===en){CM[n]=a;cnt++;wa+=W[n];if(out)out.push(n)}}}}
+  GRP[P].n=na;GRP[P].a=a;WA[P]=wa;
+  return cnt;
+}
+function newState(){var g=new Uint8Array(NC);g[LAB[0]]=5;g[LAB[1]]=6;
+  return{g:g,turn:0,left:K,tc:[],lt:[],w:-1,ev:""}}
+function legalCells(s){var out=[];if(s.w<0)reach(s.g,s.turn,out);return out}
+function stepNo(s){return K-s.left+1}
+function apply(s,c){
+  var g=s.g.slice(),P=s.turn,O=1-P,was=g[c],k=stepNo(s),ns,txt;
+  g[c]=was?P+3:P+1;
+  txt=nameOf(P)+(was?" absorbed "+nameOf(O)+"’s virus at "+cn(c)+" (now a "+nameOf(P)+" zombie)":" spread to "+cn(c))+" (step "+k+" of "+K+").";
+  var tc=s.tc.concat([c]);
+  if(s.left>1){ns={g:g,turn:P,left:s.left-1,tc:tc,lt:s.lt,w:-1,ev:txt};
+    if(!reach(g,P)){ns.w=O;ns.ev=txt+" "+nameOf(P)+" has no accessible square for step "+(k+1)+" and loses: "+nameOf(O)+" wins!"}}
+  else{ns={g:g,turn:O,left:K,tc:[],lt:tc,w:-1,ev:txt};
+    if(!reach(g,O)){ns.w=P;ns.ev=txt+" "+nameOf(O)+" has no accessible square and loses: "+nameOf(P)+" wins!"}}
+  return ns;
+}
+
+/* ================================ 2. ENGINE ================================ */
+var AIW={M:1,Z:1.5,L:.3,X:1,S:1,D:20,F:.4,E:0,G:3,B:0,T:2,C:2,R:0,H:1,A:.3};   // M: one square in reach; Z, L, X: zombie, safe live virus, exposed live virus (penalty) linked to the lab; S: one square still in reach if every exposed virus fell; D: none would be left
+// value of raw board g for player P, when 'mover' is about to take a step
+// squares P would still reach if the opponent absorbed every P virus it can reach now (stamp sa = opponent's last reach)
+function safeReach(g,P,sa){
+  var live=P+1,zo=P+3,en=2-P,a=++STAMP,top=0,k,n,v,c,cnt=0;
+  c=LAB[P];AM[c]=a;STK[top++]=c;
+  while(top){c=STK[--top];
+    for(k=NBO[c];k<NBO[c+1];k++){n=NB[k];if(AM[n]===a||SM[n]===a)continue;v=g[n];
+      if(v===zo||(v===live&&CM[n]!==sa)){AM[n]=a;STK[top++]=n}else if(v===0||v===en){SM[n]=a;cnt++}}}
+  return cnt;
+}
+// choke points of P's group: live viruses whose loss would cut pieces off the lab (Tarjan's articulation points,
+// lab = root). Sets FR[P] = pieces hanging on choke points the opponent cannot absorb yet, EX[P] = sum of the k largest
+// cuts behind choke points the opponent can absorb right now. Zombies are never choke points: they cannot be taken.
+var DISC,LOW,SUB,ITR,PAR,CUT,ORD,FRG,DMG=[],FR=[0,0],EX=[0,0],RB=[0,0],RR=[0,0],CY=[0,0];
+function chokes(g,P,k){
+  var ga=GRP[P].a,sa=GRP[1-P].a,live=P+1,t=0,top=0,c,n,j,r=LAB[P],m,fr=0,ex=0,no=0,rb=1;
+  DMG.length=0;
+  DISC[r]=LOW[r]=++t;SUB[r]=1;ITR[r]=NBO[r];PAR[r]=-1;STK[top++]=r;
+  for(j=0;j<GRP[P].n;j++)DISC[ACTS[P][j]]=0;DISC[r]=t;
+  while(top){c=STK[top-1];j=ITR[c];
+    if(j<NBO[c+1]){ITR[c]=j+1;n=NB[j];if(AM[n]!==ga)continue;
+      if(!DISC[n]){DISC[n]=LOW[n]=++t;SUB[n]=1;ITR[n]=NBO[n];PAR[n]=c;CUT[n]=0;ORD[no++]=n;STK[top++]=n}
+      else if(DISC[n]<LOW[c])LOW[c]=DISC[n]}
+    else{top--;m=PAR[c];if(m<0)continue;
+      SUB[m]+=SUB[c];if(LOW[c]<LOW[m])LOW[m]=LOW[c];
+      if(LOW[c]>=DISC[m]&&m!==r)CUT[m]+=SUB[c]}
+  }
+  for(j=1;j<GRP[P].n;j++){c=ACTS[P][j];if(CUT[c]&&g[c]===live){if(CM[c]===sa)DMG.push(CUT[c]);else fr+=CUT[c]}}
+  if(DMG.length){DMG.sort(function(a,b){return b-a});for(j=0;j<DMG.length&&j<k;j++)ex+=DMG[j]}
+  // robust pieces: still linked to the lab after the loss of any single live piece
+  FRG[r]=0;
+  for(j=0;j<no;j++){n=ORD[j];m=PAR[n];FRG[n]=FRG[m]||(m!==r&&g[m]===live&&LOW[n]>=DISC[m])?1:0;if(!FRG[n])rb++}
+  var b=++STAMP,rr=0,W=WT[P],en=2-P,v;   // weighted squares that robust pieces touch
+  for(j=0;j<GRP[P].n;j++){c=ACTS[P][j];if(c!==r&&FRG[c])continue;
+    for(m=NBO[c];m<NBO[c+1];m++){n=NB[m];if(SM[n]!==b){v=g[n];if(v===0||v===en){SM[n]=b;rr+=W[n]}}}}
+  var ed=0;for(j=0;j<GRP[P].n;j++){c=ACTS[P][j];for(m=NBO[c];m<NBO[c+1];m++)if(AM[NB[m]]===ga)ed++}
+  CY[P]=ed/2-(GRP[P].n-1);   // independent cycles in the group: extra paths back to the lab
+  FR[P]=fr;EX[P]=ex;RB[P]=rb;RR[P]=rr;
+}
+function evalRaw(g,P,mover){
+  var aP=reach(g,P),aO=reach(g,1-P);
+  if(mover===P&&!aP)return -1e5;
+  if(mover!==P&&!aO)return 1e5;
+  var t=[0,0],Q,j,c,A,n,sa;   // per side: weighted pieces of the lab's group, live ones the other side can absorb counting against
+  for(Q=0;Q<2;Q++){A=ACTS[Q];n=GRP[Q].n;sa=GRP[1-Q].a;
+    for(j=1;j<n;j++){c=A[j];t[Q]+=g[c]===Q+3?AIW.Z:CM[c]===sa?-AIW.X:AIW.L}}
+  chokes(g,P,K);chokes(g,1-P,K);
+  var O=1-P,ch=AIW.F*(FR[O]-FR[P])-AIW.E*(mover===P?.5:1)*EX[P]+AIW.A*EX[O]+AIW.G*(GRP[P].n-GRP[O].n)+AIW.B*(RB[P]-RB[O])+AIW.R*(RR[P]-RR[O])+AIW.H*(CY[P]-CY[O]);
+  var sP=safeReach(g,P,GRP[1-P].a),sO=safeReach(g,1-P,GRP[P].a);
+  return ch+AIW.M*(WA[P]-WA[O])+AIW.S*(sP-sO)+(t[P]-t[1-P])+(aO?0:3000)-(aP?0:3000)+(sO?0:AIW.D)-(sP?0:AIW.D);
+}
+// score every legal step of player P on raw board g (left = steps left including this one)
+function scoreSteps(g,P,left,cells,noise){
+  var mover=left>1?P:1-P,res=[],i,c,was;
+  for(i=0;i<cells.length;i++){c=cells[i];was=g[c];g[c]=was?P+3:P+1;
+    res.push({c:c,v:evalRaw(g,P,mover)+(noise?Math.random()*noise:0)});g[c]=was}
+  return res;
+}
+function greedy(g,P,left){   // best step by one-step evaluation, or -1 if none
+  var cells=[];reach(g,P,cells);if(!cells.length)return -1;
+  var sc=scoreSteps(g,P,left,cells,.01),b=sc[0];
+  for(var i=1;i<sc.length;i++)if(sc[i].v>b.v)b=sc[i];
+  return b.c;
+}
+// play out the rest of P's turn and the opponent's whole turn greedily; value for P
+function rollout(g,P,left){
+  var Q=P,l=left,c,guard=0;
+  while(guard++<2*K+2){
+    if(l<=0){if(Q!==P)break;Q=1-P;l=K}
+    c=greedy(g,Q,l);
+    if(c<0)return Q===P?-1e5:1e5;
+    g[c]=g[c]?Q+3:Q+1;l--;
+  }
+  return evalRaw(g,P,P);
+}
+// plan a whole turn: beam search over the steps, each partial turn scored as if the turn ended there
+function planTurn(g,P,left,B,noise){
+  var beams=[{g:g,cs:[],v:0}],d,i,j,c,was,h,v,ch,list,seen,out,O=1-P;
+  for(d=0;d<left;d++){
+    ch=[];
+    for(i=0;i<beams.length;i++){var bm=beams[i];
+      if(bm.v<=-5e4){ch.push(bm);continue}
+      list=[];reach(bm.g,P,list);
+      if(!list.length){ch.push({g:bm.g,cs:bm.cs,v:-1e5});continue}
+      h=bm.g;var loc=[];
+      for(j=0;j<list.length;j++){c=list[j];was=h[c];h[c]=was?P+3:P+1;
+        v=d<left-1&&!reach(h,P)?-1e5:evalRaw(h,P,O);loc.push({c:c,v:v+(noise?Math.random()*noise:0)});h[c]=was}
+      loc.sort(function(a,b){return b.v-a.v});
+      for(j=0;j<loc.length&&j<B;j++){var ng=h.slice();ng[loc[j].c]=h[loc[j].c]?P+3:P+1;ch.push({g:ng,cs:bm.cs.concat([loc[j].c]),v:loc[j].v})}
+    }
+    ch.sort(function(a,b){return b.v-a.v});seen={};out=[];
+    for(i=0;i<ch.length&&out.length<B;i++){var key=ch[i].cs.slice().sort().join();if(!seen[key]){seen[key]=1;out.push(ch[i])}}
+    beams=out;
+  }
+  return beams;
+}
+var NOISE=[0,150,.3,.05],BEAMW=[0,0,3,6],MODE=[0,0,"roll","roll"],TOPN=[0,0,4,10];
+function aiMove(s){
+  var cells=legalCells(s),lv=+$("level").value,P=s.turn,i,plan,ns,v,best=-1e9;
+  if(!cells.length)return null;
+  if(s.plan&&s.plan.length&&cells.indexOf(s.plan[0])>=0)plan=s.plan;
+  else if(lv===1||MODE[lv]==="roll"){
+    var g=s.g.slice(),sc=scoreSteps(g,P,s.left,cells,NOISE[lv]);sc.sort(function(a,b){return b.v-a.v});plan=[sc[0].c];
+    if(lv>1&&sc[0].v<5e4){var top=sc.slice(0,Math.max(2,Math.round(TOPN[lv]*(N<=10?1.6:N<=20?1:.6))));
+      for(i=0;i<top.length;i++){var h=g.slice(),c=top[i].c;h[c]=h[c]?P+3:P+1;
+        v=top[i].v<=-5e4?top[i].v:rollout(h,P,s.left-1)+Math.random()*NOISE[lv];
+        if(v>best){best=v;plan=[c]}}}
+  }else{
+    var bs=planTurn(s.g,P,s.left,BEAMW[lv],NOISE[lv]);plan=bs[0].cs;
+    if(bs[0].v<5e4)for(i=0;i<bs.length&&i<3;i++){
+      v=bs[i].v<=-5e4?bs[i].v:rollout(bs[i].g.slice(),P,0)+Math.random()*NOISE[lv];
+      if(v>best){best=v;plan=bs[i].cs}
+    }
+  }
+  if(!plan.length)return apply(s,cells[0]);
+  ns=apply(s,plan[0]);if(ns.w<0&&ns.turn===P)ns.plan=plan.slice(1);
+  return ns;
+}
+var sim=null,LOCK=["size","mode","side","level","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast"];
+function runSim(){   // computer vs computer, to look for first/second-player advantage
+  if(sim){sim.stop=true;return}
+  var CAP=2*NC+10,me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
+      done=0,w=[0,0],un=0,g=newState(),plies=0,lvName=$("level").options[$("level").selectedIndex].text,nm=GAME.sides.map(function(x){return x.name});
+  LOCK.forEach(function(i){$(i).disabled=true});
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function finish(stopped){
+    sim=null;$("sim").textContent="Simulation";
+    ["size","mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("side").disabled=$("mode").value==="2p";
+    var mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games on "+N+"×"+N+" ("+K+" steps per turn) at "+lvName+" level (computer vs computer), first "+RND+" steps random.\n"+
+      "First player ("+nm[0]+") won "+pc(w[0])+" ("+w[0]+" games, margin ±"+mg+" points at 95% confidence). Second player ("+nm[1]+") won "+pc(w[1])+" ("+w[1]+" games)."+(un?" Unfinished: "+un+".":"");
+    render();
+  }
+  function stepSim(){
+    if(me.stop){finish(true);return}
+    var t0=Date.now(),ns,cs;
+    while(Date.now()-t0<40){
+      if(g.w>=0||plies>=CAP){
+        if(g.w>=0)w[g.w]++;else un++;
+        done++;g=newState();plies=0;
+        if(done>=TOTALG){finish(false);return}
+        continue;
+      }
+      if(plies<RND){cs=legalCells(g);ns=cs.length?apply(g,cs[Math.floor(Math.random()*cs.length)]):null}
+      else ns=aiMove(g);
+      if(!ns){g.w=1-g.turn;continue}
+      g=ns;plies++;
+    }
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG;
+    setTimeout(stepSim,0);
+  }
+  stepSim();
+}
+
+/* =============================== 3. INTERFACE =============================== */
+var hist,redo=[],view=null,over,busy,note="";   // view: null = live position, otherwise the index being reviewed
+var GREEN="#2e9e4f",GOLD="#e0a800",GRID="#d9d3c3";
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";render();
+}
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if($("mode").value==="ai"){
+    j=k;while(j>=0&&j<Ln.length&&Ln[j].w<0&&Ln[j].turn!==+$("side").value)j+=dir;
+    if(j>=0&&j<Ln.length)k=j;
+  }
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";over=false;render();maybeAI();
+}
+function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").value}
+function start(){
+  build(+$("size").value);
+  $("gsub").textContent=GAME.subtitle();
+  hist=[newState()];redo=[];view=null;note="";$("level").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI();
+}
+// icons, drawn in a 100×100 box centred on 0,0 and coloured through currentColor
+var DEFS='<defs>'+
+  '<symbol id="vir" viewBox="-50 -50 100 100"><g fill="currentColor" stroke="currentColor">'+
+  (function(){var s="",a,c,d;for(var k=0;k<8;k++){a=k*Math.PI/4+Math.PI/8;c=Math.cos(a);d=Math.sin(a);
+    s+='<line x1="'+(17*c).toFixed(1)+'" y1="'+(17*d).toFixed(1)+'" x2="'+(33*c).toFixed(1)+'" y2="'+(33*d).toFixed(1)+'" stroke-width="5" stroke-linecap="round"/>'+
+       '<circle cx="'+(36*c).toFixed(1)+'" cy="'+(36*d).toFixed(1)+'" r="6.5" stroke="none"/>'}return s})()+
+  '<circle r="21" stroke="none"/></g><g fill="#000" fill-opacity=".28"><circle cx="-7" cy="-6" r="5"/><circle cx="7" cy="3" r="4"/><circle cx="-2" cy="9" r="3"/></g></symbol>'+
+  '<symbol id="lab" viewBox="-50 -50 100 100"><path d="M-11 -38h22M-7 -38v24l-24 40a6 6 0 0 0 5 9h52a6 6 0 0 0 5-9l-24-40v-24" fill="none" stroke="#fff" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>'+
+  '<path d="M-17 4h34l13 22a3 3 0 0 1-3 4h-54a3 3 0 0 1-3-4z" fill="currentColor"/><circle cx="-3" cy="17" r="4" fill="#fff"/><circle cx="7" cy="9" r="2.6" fill="#fff"/></symbol>'+
+  '</defs>';
+function piece(v,x,y,op){   // SVG for cell value v at cell x,y
+  var sd=GAME.sides,P,q=op?' opacity="'+op+'"':'';
+  if(v===1||v===2){P=v-1;return'<g'+q+'><circle cx="'+(x+.5)+'" cy="'+(y+.5)+'" r=".44" fill="'+sd[P].color+'" stroke="'+sd[P].dark+'" stroke-width=".05"/>'+
+    '<use href="#vir" x="'+(x+.17)+'" y="'+(y+.17)+'" width=".66" height=".66" color="#fff"/></g>'}
+  if(v===3||v===4){P=v-3;return'<g'+q+'><rect x="'+(x+.08)+'" y="'+(y+.08)+'" width=".84" height=".84" rx=".1" fill="'+sd[P].pale+'" stroke="'+sd[P].dark+'" stroke-width=".06"/>'+
+    '<use href="#vir" x="'+(x+.17)+'" y="'+(y+.17)+'" width=".66" height=".66" color="#8d8d8d"/></g>'}
+  if(v===5||v===6){P=v-5;return'<g'+q+'><rect x="'+(x+.04)+'" y="'+(y+.04)+'" width=".92" height=".92" rx=".14" fill="'+sd[P].dark+'"/>'+
+    '<use href="#lab" x="'+(x+.1)+'" y="'+(y+.1)+'" width=".8" height=".8" color="'+sd[P].light+'"/></g>'}
+  return"";
+}
+function render(){
+  var br=browsing(),s=shown(),sd=GAME.sides,h=[],P=s.turn,i,x,y,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,HL=$("showLast").checked,M=1.3;
+  over=s.w>=0;
+  h.push('<svg viewBox="'+(-M)+' '+(-M)+' '+(N+2*M)+' '+(N+2*M)+'" role="img" aria-label="Virus Wars board">'+DEFS);
+  h.push('<rect x="-.35" y="-.35" width="'+(N+.7)+'" height="'+(N+.7)+'" rx=".3" fill="#cfc8b6"/>');
+  h.push('<rect x="-.2" y="-.2" width="'+(N+.4)+'" height="'+(N+.4)+'" rx=".2" fill="#f8f6ef" stroke="#e2ddcf" stroke-width=".05"/>');
+  var gp="";for(i=0;i<=N;i++)gp+="M"+i+" 0V"+N+"M0 "+i+"H"+N;
+  h.push('<path d="'+gp+'" stroke="'+GRID+'" stroke-width=".04" fill="none"/>');
+  (function(){   // coordinates: letters = columns (top and bottom), numbers = rows (left and right), row 1 at the bottom
+    var fs=N>20?.5:.45;
+    function lab(x,y,t){h.push('<text x="'+x+'" y="'+y+'" font-size="'+fs+'" text-anchor="middle" dominant-baseline="central" fill="var(--mute)" pointer-events="none">'+t+'</text>')}
+    for(var c=0;c<N;c++){var Lt=colName(c);lab(c+.5,-.8,Lt);lab(c+.5,N+.8,Lt)}
+    for(var r=0;r<N;r++){lab(-.8,r+.5,N-r);lab(N+.8,r+.5,N-r)}
+  })();
+  var canAct=!br&&!over&&humanTurn()&&!busy,ms=canAct?legalCells(s):[],mm={},mark=s.tc.length?s.tc:s.lt;
+  ms.forEach(function(c){mm[c]=1});
+  if(HL)mark.forEach(function(c){x=c%N;y=(c-x)/N;
+    h.push('<rect x="'+(x+.02)+'" y="'+(y+.02)+'" width=".96" height=".96" rx=".12" fill="'+GOLD+'" fill-opacity=".22" stroke="'+GOLD+'" stroke-width=".1"/>')});
+  for(i=0;i<NC;i++)if(s.g[i]){x=i%N;y=(i-x)/N;h.push(piece(s.g[i],x,y))}
+  if(HL)ms.forEach(function(c){x=c%N;y=(c-x)/N;
+    if(s.g[c])h.push('<circle cx="'+(x+.5)+'" cy="'+(y+.5)+'" r=".47" fill="none" stroke="'+GREEN+'" stroke-width=".08" pointer-events="none"/>');
+    else h.push('<circle cx="'+(x+.5)+'" cy="'+(y+.5)+'" r=".1" fill="'+GREEN+'" fill-opacity=".6" pointer-events="none"/>')});
+  // click targets, with a hover preview of the step on legal squares
+  for(i=0;i<NC;i++){x=i%N;y=(i-x)/N;
+    h.push('<g class="sl" data-i="'+i+'">'+(mm[i]&&HL?'<g class="pv">'+piece(s.g[i]?P+3:P+1,x,y)+'</g>':'')+
+      '<rect x="'+x+'" y="'+y+'" width="1" height="1" fill="#000" fill-opacity="0"/></g>');
+  }
+  h.push('</svg>');
+  $("board").innerHTML=h.join("");
+  var names=sd.map(function(x){return x.name}),st;
+  for(i=0;i<2;i++){var t=GAME.stats(s,i);$("s"+i).textContent=t.big;$("d"+i).textContent=t.text;
+    $("p"+i).className="pl"+(!over&&s.turn===i?" on":"")}
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)st="Game over: "+names[s.w]+" wins.";
+  else if(!humanTurn())st=names[P]+" to move, step "+stepNo(s)+" of "+K+" (computer thinking…)";
+  else st=names[P]+" to move, step "+stepNo(s)+" of "+K+": spread to a square in reach, or absorb a "+names[1-P]+" virus.";
+  $("status").textContent=st;
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT;
+}
+function play(ns){hist.push(ns);redo=[];note="";render();maybeAI()}
+function click(i){
+  if(over||busy||browsing()||!humanTurn())return;
+  var s=cur(),P=s.turn,v=s.g[i],ok=legalCells(s).indexOf(i)>=0;note="";
+  if(ok){play(apply(s,i));return}
+  if(v===5||v===6)note="The labs can never be taken.";
+  else if(v===3||v===4)note="Zombies are permanent: that square can never change again.";
+  else if(v===P+1)note="That square already holds your virus.";
+  else note="That square is out of reach: it must touch your lab or one of your pieces linked to it through a chain of your own viruses and zombies.";
+  render();
+}
+function maybeAI(){
+  if(over||$("mode").value!=="ai"||cur().turn===+$("side").value)return;
+  busy=true;render();
+  setTimeout(function(){
+    var c=cur(),ns=aiMove(c);busy=false;
+    if(ns){hist.push(ns);redo=[]}else{c.w=1-c.turn;c.ev=nameOf(c.turn)+" has no legal step and loses."}
+    render();maybeAI();
+  },60);
+}
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+function li(x){return"<li>"+(typeof x==="string"?x:x.t+"<ul>"+x.sub.map(li).join("")+"</ul>")+"</li>"}
+$("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+$("side").innerHTML=GAME.sides.map(function(x,i){return'<option value="'+i+'">You are '+x.name+(i?"":" (first)")+'</option>'}).join("");
+for(var i=0;i<2;i++)$("n"+i).textContent=GAME.sides[i].name;
+$("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
+$("new").onclick=start;$("sim").onclick=runSim;$("showLast").onchange=function(){render()};
+$("mode").onchange=$("side").onchange=$("size").onchange=start;
+function aiSide(){return $("mode").value==="ai"&&cur().turn!==+$("side").value}
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  hist.push(redo.pop());
+  while(redo.length&&aiSide())hist.push(redo.pop());
+  note="";render();
+};
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;note="";render();maybeAI();
+};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+start();
+})();
+</script>
+</body>
+</html>
