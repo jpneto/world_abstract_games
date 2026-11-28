@@ -1,0 +1,583 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Chase</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--cell:#dfe3cf;--edge:#b9bfa3;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1080px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:860px){.layout{grid-template-columns:minmax(0,600px) minmax(300px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:100%;max-width:600px;margin:0 auto;touch-action:manipulation}
+#choice{display:none;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0 10px}
+#choice.on{display:flex}
+#choice button{font:inherit;font-size:.92rem;color:var(--ink);background:var(--panel);border:1px solid var(--hi);border-radius:8px;padding:4px 9px;cursor:pointer}
+#choice span{color:var(--mute);font-size:.9rem}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend">Click one of your dice, then a green dot to move it the exact number of hexes shown on the die (rings mark captures, a dot in the Chamber marks a Chamber move). Dashed rings mark neighbouring friendly dice: click one to exchange points with it (you can also bump it, if the die lands there). The board is a cylinder: the half hexes on the left and right edges are the same hexes, and dice ricochet off the top and bottom rows. After a capture, when two or more of your lowest dice tie, orange rings ask you to choose which one takes the captured points. Gold outlines mark the last move, with small gold dots along its path. Untick “Show highlights” to show only the board and dice (moves are entered the same way).</p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <select id="side" aria-label="Your side"></select>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+  <label class="f"><input type="checkbox" id="showLast" checked> Show highlights</label>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="status" aria-live="polite"></div>
+<div id="choice"></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening moves <input id="simR" type="number" min="0" max="20" value="4"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - Chase rules, cylindrical hex geometry, move generation and execution
+   2. ENGINE           - alpha-beta search with capture/Chamber quiescence, tactics-based evaluation, simulations
+   3. INTERFACE        - SVG board, click handling, controls
+   Board: 9 rows (A..I, A at the bottom) of 9 hexes, pointy-top. Cell i = r*9+c (r 0..8 = A..I, c 0..8 = columns 1..9).
+   Rows A,C,E,G,I (r even) sit half a hex to the right of rows B,D,F,H, so the even-row column 1 hexes are cut in two
+   by the side edges. Columns wrap around (a cylinder); the top and bottom rows make dice ricochet.
+   Directions d: 0 E, 1 NE, 2 NW, 3 W, 4 SW, 5 SE (counter-clockwise, 60° apart). The Chamber is E5 (cell 40).
+   A state is {b:Int8Array(81) (+speed Turquoise, -speed Red, 0 empty), turn, pend:captured points still to absorb by the
+   side to move, cand:cells it may choose from (tie for lowest die) or null, w:winner (-1 none, 0, 1, 2 draw), mv, ev, key}.
+   Moves: {t:'m',f,to,dd,path} move a die (to = 40 for a Chamber move); {t:'x',a,b,na,nb} exchange; {t:'p',i} raise a tied die.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var NR=9,NC=9,NH=81,CH=40,MAXD=10,SUM=25;
+var START=[1,2,3,4,5,4,3,2,1];
+var GAME={
+  title:"Chase",
+  subtitle:function(){return "Tom Kruszewski’s game of speeding dice (TSR, 1985). A 9×9 hex board wrapped into a cylinder, ten dice each, total speed always 25. Reduce your opponent to four dice."},
+  sides:[{name:"Turquoise",fill:"#2fc4b7",edge:"#137a72",shade:"#1e9b90",pip:"#fbfdfb"},
+         {name:"Red",fill:"#c81e3c",edge:"#78101f",shade:"#9c1730",pip:"#fff8f4"}],
+  rules:[
+  {h:"Board and dice",items:[
+    "A board of 9×9 hexagons, rows A–I and columns 1–9. The central hexagon E5 is the Chamber. The board is a cylinder: column 1 is next to column 9 on every row, so the half hexes on the left and right edges are one and the same hexagon.",
+    "Each player has ten dice; the number on top is the die’s speed. Turquoise starts on row A and Red on row I with speeds 1 2 3 4 5 4 3 2 1; each player’s tenth die starts off the board.",
+    "The total speed of a player’s dice on the board must always be 25. A player reduced to four or fewer dice (at most 24) loses at once."]},
+  {h:"Moving",items:[
+    "On a turn a player either moves one die or makes an exchange. A die moves in a straight line in any of the six directions, exactly as many hexes as its speed.",
+    "A die leaving a side of the board re-enters on the other side (wraparound). A die that reaches the top or bottom row before its count is used up ricochets off it like a billiard ball, never back along its own path and never along the edge.",
+    "A die may not pass over another die of either colour, nor over the Chamber. It may end its move on a die or in the Chamber."]},
+  {h:"Capturing and bumping",items:[
+    "Landing by exact count on an enemy die captures it; it goes off the board. The loser must then at once bring its total back to 25: its lowest die is raised by the captured speed; if that die reaches 6, the rest goes to the next lowest, and so on. When several dice tie for lowest, their owner chooses which one is raised.",
+    "Landing by exact count on a friendly die bumps it one hex further in the same direction (with wraparound or ricochet). A die bumped onto another friendly die bumps it on in turn; a die bumped onto an enemy die captures it and the chain stops. A move that would bump a die into the Chamber is not allowed."]},
+  {h:"The Chamber",items:[
+    "A die entering the Chamber by exact count splits in two, which leave onto the two hexes next to both the Chamber and the hex it entered from (entering from E4, the dice leave to F5 and D5). The speed is split as evenly as possible; the larger half leaves on the mover’s left. This is the only way a die from off the board returns to play.",
+    "A 1 cannot split: it leaves alone on the left hex. A player who already has ten dice on the board does not split either: the die leaves whole on the left hex.",
+    "Dice leaving the Chamber capture enemy dice and bump friendly dice they land on, moving outwards from the Chamber."]},
+  {h:"Exchanges",items:[
+    "Instead of moving, a player may move points between two of their own neighbouring dice, keeping their sum (a 5 and a 2 may become a 3 and a 4). Both dice stay where they are; this takes the whole turn."]},
+  {h:"Choices made where the rules are silent",items:[
+    "Turquoise (row A) always moves first; pick your side instead of rolling for it.",
+    "A position repeated for the third time with the same player to move is a draw. A player with no legal move loses (this almost never happens).",
+    "Both dice leave the Chamber even when the first one captures; a bump chain from a Chamber exit runs outwards, in the direction from the Chamber to the exit hex."]}],
+  stats:function(s,i){var n=count(s.b,i);return{big:n,text:"· dice in play ("+(MAXD-n)+" off board)"}},
+  describe:function(s){return s.ev||""}
+};
+// neighbour table without ricochet (-1 = off the top or bottom); columns wrap
+var NB=new Int16Array(NH*6),REF=[0,5,4,3,2,1];
+function build(){
+  for(var i=0;i<NH;i++){var r=Math.floor(i/NC),c=i%NC,ev=r%2===0;
+    var D=[[0,1],[1,ev?1:0],[1,ev?0:-1],[0,-1],[-1,ev?0:-1],[-1,ev?1:0]];
+    for(var d=0;d<6;d++){var rr=r+D[d][0],cc=(c+D[d][1]+NC)%NC;NB[i*6+d]=rr<0||rr>=NR?-1:rr*NC+cc}}
+}
+build();
+// one step of a moving die: bounce off the top or bottom row first if needed. Returns cell*8+direction.
+function step(i,d){var j=NB[i*6+d];if(j<0){d=REF[d];j=NB[i*6+d]}return j*8+d}
+function hn(i){return i===CH?"E5":String.fromCharCode(65+Math.floor(i/NC))+(i%NC+1)}
+function count(b,P){var n=0,sg=P?-1:1;for(var i=0;i<NH;i++)if(b[i]*sg>0)n++;return n}
+function own(b,i,P){return P?b[i]<0:b[i]>0}
+function nameOf(P){return GAME.sides[P].name}
+function key(b,t){var a=[t];for(var i=0;i<NH;i++)a.push(b[i]+7);return String.fromCharCode.apply(null,a)}
+function mk(b,turn,mv,ev){return{b:b,turn:turn,pend:0,cand:null,w:-1,mv:mv,ev:ev||"",key:null}}
+function newState(){
+  var b=new Int8Array(NH);
+  for(var c=0;c<NC;c++){b[c]=START[c];b[8*NC+c]=-START[c]}
+  var s=mk(b,0,null,"");s.key=key(b,0);return s;
+}
+// raise the lowest dice of side Q by pend points; stops at a tie and returns the candidates
+function resolve(b,Q,pend,log){
+  var sq=Q?-1:1,i,mn,L,add;
+  while(pend>0){
+    mn=7;L=[];
+    for(i=0;i<NH;i++)if(b[i]*sq>0){var v=b[i]*sq;if(v<6){if(v<mn){mn=v;L=[i]}else if(v===mn)L.push(i)}}
+    if(!L.length)break;
+    if(L.length>1)return{pend:pend,cand:L};
+    add=Math.min(pend,6-mn);b[L[0]]+=sq*add;pend-=add;
+    if(log)log.push(hn(L[0])+" "+mn+"→"+(mn+add));
+  }
+  return{pend:0,cand:null};
+}
+function gen(s){
+  var out=[];if(s.w>=0)return out;
+  if(s.cand){for(var q=0;q<s.cand.length;q++)out.push({t:'p',i:s.cand[q]});return out}
+  var b=s.b,P=s.turn,sg=P?-1:1,f,d,v,k,i,dd,x,path,ok,a2,na,sm,vb;
+  for(f=0;f<NH;f++){
+    if(b[f]*sg<=0)continue;v=b[f]*sg;
+    for(d=0;d<6;d++){
+      if(NB[f*6+d]<0)continue;   // straight off the top or bottom row: the same as the reflected direction
+      i=f;dd=d;path=[];ok=true;
+      for(k=1;k<=v;k++){x=step(i,dd);i=x>>3;dd=x&7;path.push(i);if(k<v&&(b[i]!==0||i===CH)){ok=false;break}}
+      if(!ok||i===f)continue;
+      var m={t:'m',f:f,to:i,dd:dd,path:path};
+      if(i===CH||b[i]*sg>0){var ns=apply(s,m,true);if(!ns)continue;m.ns=ns}
+      out.push(m);
+    }
+    for(d=0;d<3;d++){   // exchanges with the E, NE and NW neighbours (each pair once)
+      a2=NB[f*6+d];if(a2<0||b[a2]*sg<=0)continue;vb=b[a2]*sg;sm=v+vb;
+      for(na=Math.max(1,sm-6);na<=Math.min(6,sm-1);na++)if(na!==v)out.push({t:'x',a:f,b:a2,na:na,nb:sm-na});
+    }
+  }
+  return out;
+}
+// carry out a move; returns the new state, or null when the move is illegal (a die bumped into the Chamber)
+function apply(s,m,fast){
+  var b=s.b.slice(),P=s.turn,Q=1-P,sg=P?-1:1,cap=0,caps=[],bumps=[],txt="",nm=nameOf(P),ns,lg=fast?null:[],r,v,exits=[];
+  function put(i,d,val){   // a die of speed val arrives on cell i moving in direction d
+    var x=b[i];
+    if(x===0){b[i]=sg*val;return true}
+    if(x*sg<0){cap+=-x*sg;caps.push(hn(i)+" ("+(-x*sg)+")");b[i]=sg*val;return true}
+    b[i]=sg*val;var carry=x*sg,j=i,dd=d,y,st;
+    for(var n=0;n<NH;n++){
+      st=step(j,dd);j=st>>3;dd=st&7;
+      if(j===CH)return false;
+      y=b[j];bumps.push(hn(j));
+      if(y===0){b[j]=sg*carry;return true}
+      if(y*sg<0){cap+=-y*sg;caps.push(hn(j)+" ("+(-y*sg)+")");b[j]=sg*carry;return true}
+      b[j]=sg*carry;carry=y*sg;
+    }
+    return false;
+  }
+  if(m.t==='p'){
+    v=b[m.i]*sg;var add=Math.min(s.pend,6-v);b[m.i]+=sg*add;
+    if(lg)lg.push(hn(m.i)+" "+v+"→"+(v+add));
+    r=resolve(b,P,s.pend-add,lg);
+    ns=mk(b,P,{f:m.i,to:m.i,path:[],p:1},fast?"":nm+" raises "+lg.join(", ")+" to make its total 25 again.");
+    ns.pend=r.pend;ns.cand=r.cand;
+    if(!fast)ns.key=key(b,P);
+    return ns;
+  }
+  if(m.t==='x'){
+    var va=b[m.a]*sg,vb=b[m.b]*sg;b[m.a]=sg*m.na;b[m.b]=sg*m.nb;
+    if(!fast)txt=nm+" exchanges "+Math.abs(m.na-va)+" point"+(Math.abs(m.na-va)>1?"s":"")+" between "+hn(m.a)+" and "+hn(m.b)+": "+va+" and "+vb+" become "+m.na+" and "+m.nb+".";
+    ns=mk(b,Q,{f:m.a,to:m.b,path:[],x:1},txt);if(!fast)ns.key=key(b,Q);return ns;
+  }
+  v=b[m.f]*sg;b[m.f]=0;
+  if(m.to===CH){
+    var nOn=count(s.b,P),dl=(m.dd+2)%6,dr=(m.dd+4)%6,L=NB[CH*6+dl],R=NB[CH*6+dr];
+    if(v===1||nOn>=MAXD){exits=[L];if(!put(L,dl,v))return null}
+    else{exits=[L,R];if(!put(L,dl,Math.ceil(v/2)))return null;if(!put(R,dr,Math.floor(v/2)))return null}
+    if(!fast)txt=nm+" "+hn(m.f)+"→Chamber: the "+v+(exits.length>1?" splits into "+Math.ceil(v/2)+" on "+hn(L)+" and "+Math.floor(v/2)+" on "+hn(R)+", bringing a die back into play.":" leaves whole on "+hn(L)+(v===1?" (a 1 cannot split).":" (ten dice already in play)."));
+  }else{
+    if(!put(m.to,m.dd,v))return null;
+    if(!fast)txt=nm+" "+hn(m.f)+"→"+hn(m.to)+" (speed "+v+").";
+  }
+  if(!fast&&bumps.length)txt+=" Bumped on to "+bumps.join(", ")+".";
+  if(!fast&&caps.length)txt+=" Captures "+nameOf(Q)+" "+caps.join(", ")+".";
+  ns=mk(b,Q,{f:m.f,to:m.to,path:m.path,ex:exits},txt);ns.cap=cap;ns.gain=exits.length>1?1:0;
+  if(cap){
+    if(count(b,Q)<=MAXD-6){ns.w=P;ns.ev=txt+(fast?"":" "+nameOf(Q)+" is down to "+count(b,Q)+" dice and cannot reach 25: "+nm+" wins!");}
+    else{r=resolve(b,Q,cap,lg);ns.pend=r.pend;ns.cand=r.cand;
+      if(!fast){if(lg.length)ns.ev+=" "+nameOf(Q)+" raises "+lg.join(", ")+".";
+        if(r.cand)ns.ev+=" "+nameOf(Q)+" must place "+r.pend+" more point"+(r.pend>1?"s":"")+" on one of its "+(b[r.cand[0]]*(Q?-1:1))+"s.";}}
+  }
+  if(!fast)ns.key=key(b,Q);
+  return ns;
+}
+// end-of-game checks that need the history: no legal move, threefold repetition
+function finalize(ns,H){
+  if(ns.w>=0||ns.cand)return ns;
+  if(!gen(ns).length){ns.w=1-ns.turn;ns.ev=(ns.ev+" "+nameOf(ns.turn)+" has no legal move and loses.").trim();return ns}
+  var n=0;for(var i=0;i<H.length;i++)if(H[i].key===ns.key)n++;
+  if(n>=2){ns.w=2;ns.ev=(ns.ev+" The same position has now occurred three times: draw.").trim()}
+  return ns;
+}
+
+/* ================================ 2. ENGINE ================================ */
+// Evaluation follows the article's tactics: material (number of dice) above all; dice able to make a Chamber move
+// while dice are off the board; control of the six hexes around the Chamber; attacked dice, worse when undefended or
+// forked; more dice-moves (small dice are more flexible, big ones get pinned); a little for 6s (easy to pin).
+var AIW={N:100,OFF:6,CH:30,CHQ:40,RING:3,HANG:10,FORK:35,DEF:3,MOB:.7,SIX:4,T:6};
+var RING=[];for(var k=0;k<6;k++)RING.push(NB[CH*6+k]);
+var ATT=[new Uint8Array(NH),new Uint8Array(NH)];
+function attacks(b,P,A){   // A[i]: how many dice of P could end a move on cell i (whatever stands there)
+  A.fill(0);var sg=P?-1:1,f,d,v,k,i,dd,x,n=0;
+  for(f=0;f<NH;f++){if(b[f]*sg<=0)continue;v=b[f]*sg;
+    for(d=0;d<6;d++){if(NB[f*6+d]<0)continue;i=f;dd=d;
+      for(k=1;k<=v;k++){x=step(i,dd);i=x>>3;dd=x&7;if(k<v&&(b[i]!==0||i===CH))break}
+      if(k>v&&i!==f){A[i]++;n++}}}
+  return n;
+}
+function ev(s){   // value for the side to move
+  var b=s.b,P=s.turn,Q=1-P,sg=P?-1:1,AP=ATT[0],AQ=ATT[1],mp=attacks(b,P,AP),mq=attacks(b,Q,AQ),nP=0,nQ=0,i,x,hP=0,hQ=0,sc=0,six=0;
+  for(i=0;i<NH;i++){x=b[i]*sg;if(!x)continue;
+    if(x>0){nP++;if(x===6)six++;if(AQ[i]){hP++;if(!AP[i])hP+=1.5;else sc+=AIW.DEF}}
+    else{nQ++;if(x===-6)six--;if(AP[i]){hQ++;if(!AQ[i])hQ+=1.5;else sc-=AIW.DEF}}}
+  sc+=AIW.N*(nP-nQ);
+  if(nP<MAXD&&AP[CH])sc+=AIW.CH;
+  if(nQ<MAXD&&AQ[CH])sc-=AIW.CHQ;
+  for(var k=0;k<6;k++)sc+=AIW.RING*(Math.min(AP[RING[k]],2)-Math.min(AQ[RING[k]],2));
+  sc-=AIW.HANG*hP;if(hP>2.5)sc-=AIW.FORK;   // the side to move can save one attacked die, not two
+  sc+=AIW.MOB*(mp-mq)-AIW.SIX*six+AIW.T;
+  return sc;
+}
+var NOISE=[0,90,8,1.5],TIME=[0,0,0,2200],QD=[0,2,4,6],nodes=0,deadline=1e18,abort=false,qdep=4;
+function child(m,s){return m.ns||apply(s,m,true)}
+function term(s,ply){return s.w===2?0:s.w===s.turn?1e4-ply:-(1e4-ply)}
+function tactical(s,m){
+  if(m.t!=='m')return false;var x=s.b[m.to]*(s.turn?-1:1);
+  return x<0||(x>0&&m.ns&&m.ns.cap>0)||(m.to===CH&&m.ns&&m.ns.gain);
+}
+function qs(s,al,be,ply,qd){
+  if(s.w>=0)return term(s,ply);
+  if(s.cand)return qs(apply(s,{t:'p',i:s.cand[0]},true),al,be,ply,qd);
+  var st=ev(s);if(qd<=0||st>=be)return st;if(st>al)al=st;
+  var ms=gen(s),best=st,i,v,ns;
+  for(i=0;i<ms.length;i++){if(!tactical(s,ms[i]))continue;ns=child(ms[i],s);if(!ns)continue;
+    v=-qs(ns,-be,-al,ply+1,qd-1);if(v>best)best=v;if(best>al)al=best;if(al>=be)break}
+  return best;
+}
+function order(s,ms){
+  var out=[],i,ns;
+  for(i=0;i<ms.length;i++){ns=child(ms[i],s);if(!ns)continue;
+    ns.o=ns.w>=0?(ns.w===s.turn?1e5:ns.w===2?0:-1e5):ns.turn===s.turn?ev(ns):-ev(ns);out.push(ns)}
+  return out.sort(function(a,z){return z.o-a.o});
+}
+function nega(s,d,al,be,ply){
+  if(s.w>=0)return term(s,ply);
+  if(d<=0)return qs(s,al,be,ply,qdep);
+  if((++nodes&255)===0&&Date.now()>deadline){abort=true;return 0}
+  var ms=gen(s);if(!ms.length)return -(1e4-ply);
+  var kids=d>=2?order(s,ms):ms.map(function(m){return child(m,s)}).filter(Boolean),best=-1e9,i,v,ns;
+  for(i=0;i<kids.length;i++){ns=kids[i];
+    v=ns.turn===s.turn?nega(ns,d,al,be,ply+1):-nega(ns,d-1,-be,-al,ply+1);if(abort)return 0;
+    if(v>best)best=v;if(best>al)al=best;if(al>=be)break}
+  return best;
+}
+function aiMove(s){
+  var gm=gen(s),lv=+$("level").value,P=s.turn,i,v,best,pick=null,d;
+  if(!gm.length)return null;
+  var ms=[];gm.forEach(function(m){var ns=child(m,s);if(ns)ms.push({m:m,ns:ns})});
+  for(i=0;i<ms.length;i++)if(ms[i].ns.w===P)return{m:ms[i].m,ns:apply(s,ms[i].m)};   // a move that wins right now
+  function val(ns,d,al,be){return ns.turn===P?nega(ns,d,al,be,1):-nega(ns,d-1,-be,-al,1)}
+  nodes=0;deadline=1e18;abort=false;qdep=QD[lv];
+  ms.forEach(function(m){m.v=val(m.ns,1,-1e9,1e9);m.r=Math.random()*NOISE[lv]});
+  if(lv>1){
+    ms.sort(function(a,z){return z.v-a.v});
+    deadline=lv===3?Date.now()+TIME[3]:1e18;
+    for(d=2;d<=(lv===2?2:8);d++){
+      var al=-1e9,res=[];
+      for(i=0;i<ms.length;i++){v=val(ms[i].ns,d,al-NOISE[lv]-.001,1e9);if(abort)break;res.push(v);if(v>al)al=v}
+      if(abort)break;
+      for(i=0;i<ms.length;i++)ms[i].v=res[i];
+      ms.sort(function(a,z){return z.v-a.v});
+      if(al>9000||al<-9000)break;
+    }
+  }
+  best=-1e9;ms.forEach(function(m){if(m.v+m.r>best){best=m.v+m.r;pick=m}});
+  return{m:pick.m,ns:apply(s,pick.m)};
+}
+var sim=null,LOCK=["mode","side","level","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast"];
+function runSim(){   // computer vs computer, to look for first/second-player advantage
+  if(sim){sim.stop=true;return}
+  var CAP=300,me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
+      done=0,w=[0,0,0],un=0,g=newState(),gh=[g],plies=0,lvName=$("level").options[$("level").selectedIndex].text,nm=GAME.sides.map(function(x){return x.name});
+  LOCK.forEach(function(i){$(i).disabled=true});
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function finish(stopped){
+    sim=null;$("sim").textContent="Simulation";
+    ["mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("side").disabled=$("mode").value==="2p";
+    var mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games at "+lvName+" level (computer vs computer), first "+RND+" moves random.\n"+
+      "First player ("+nm[0]+") won "+pc(w[0])+" ("+w[0]+" games, margin ±"+mg+" points at 95% confidence). Second player ("+nm[1]+") won "+pc(w[1])+" ("+w[1]+" games)."+(w[2]?" Draws by repetition: "+w[2]+".":"")+(un?" Unfinished after "+CAP+" moves: "+un+".":"");
+    render();
+  }
+  function stepSim(){
+    if(me.stop){finish(true);return}
+    var t0=Date.now(),m,ms;
+    while(Date.now()-t0<40){
+      if(g.w>=0||plies>=CAP){
+        if(g.w>=0)w[g.w]++;else un++;
+        done++;g=newState();gh=[g];plies=0;
+        if(done>=TOTALG){finish(false);return}
+        continue;
+      }
+      if(plies<RND&&!g.cand){ms=gen(g).filter(function(x){return x.t==='m'});m={ns:apply(g,ms[Math.floor(Math.random()*ms.length)])}}
+      else m=aiMove(g);
+      if(!m||!m.ns){g.w=1-g.turn;continue}
+      g=finalize(m.ns,gh);gh.push(g);plies++;
+    }
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG;
+    setTimeout(stepSim,0);
+  }
+  stepSim();
+}
+
+/* =============================== 3. INTERFACE =============================== */
+var hist,redo=[],view=null,over,busy,note="",sel=-1,pick=null;   // sel: die picked for the move; pick: pending choice list
+var GREEN="#3bd16f",GOLD="#f2c230",HI="#ff8a3d",CREAM="#f3e6c4",SQ=Math.sqrt(3),BW=9*SQ;
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}   // every position, including those that can still be redone
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";sel=-1;pick=null;render();
+}
+// Undo/Redo while reviewing: leave review and play on from the reviewed position (in computer mode, from the nearest position where it is the human's turn)
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if($("mode").value==="ai"){
+    j=k;while(j>=0&&j<Ln.length&&Ln[j].w<0&&Ln[j].turn!==+$("side").value)j+=dir;
+    if(j>=0&&j<Ln.length)k=j;
+  }
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";sel=-1;pick=null;over=false;render();maybeAI();
+}
+function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").value}
+function start(){
+  $("gsub").textContent=GAME.subtitle();
+  hist=[newState()];redo=[];view=null;note="";sel=-1;pick=null;$("level").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI();
+}
+function cx(i){var r=Math.floor(i/NC);return (i%NC+(r%2===0?.5:0))*SQ}
+function cy(i){return (8-Math.floor(i/NC))*1.5}
+function hexPts(x,y,R){var p=[];for(var k=0;k<6;k++){var a=Math.PI/180*(60*k-90);p.push((x+R*Math.cos(a)).toFixed(3)+","+(y+R*Math.sin(a)).toFixed(3))}return p.join(" ")}
+function wrapX(i){return (i%NC===0&&Math.floor(i/NC)%2===1)?[0,BW]:[cx(i)]}   // half hexes on both side edges
+var PIPS={1:[[0,0]],2:[[-1,-1],[1,1]],3:[[-1,-1],[0,0],[1,1]],4:[[-1,-1],[1,-1],[-1,1],[1,1]],5:[[-1,-1],[1,-1],[0,0],[-1,1],[1,1]],6:[[-1,-1],[1,-1],[-1,0],[1,0],[-1,1],[1,1]]};
+function die(h,x,y,P,v){
+  var sd=GAME.sides[P],a=.54;
+  h.push('<g transform="translate('+x.toFixed(3)+' '+y.toFixed(3)+')" pointer-events="none">'+
+    '<rect x="'+(-a+.09)+'" y="'+(-a+.12)+'" width="'+2*a+'" height="'+2*a+'" rx=".2" fill="#1d0c02" fill-opacity=".45"/>'+
+    '<rect x="'+(-a)+'" y="'+(-a)+'" width="'+2*a+'" height="'+2*a+'" rx=".2" fill="url(#dg'+P+')" stroke="'+sd.edge+'" stroke-width=".045"/>'+
+    '<rect x="'+(-a+.07)+'" y="'+(-a+.07)+'" width="'+(2*a-.14)+'" height="'+(2*a-.14)+'" rx=".15" fill="none" stroke="#fff" stroke-opacity=".28" stroke-width=".025"/>');
+  PIPS[v].forEach(function(p){h.push('<circle cx="'+(p[0]*.27)+'" cy="'+(p[1]*.27)+'" r=".09" fill="'+sd.pip+'" stroke="#000" stroke-opacity=".25" stroke-width=".015"/>')});
+  h.push('</g>');
+}
+function chamberArt(h,x,y){   // the maze emblem: six identical wedges of a hexagonal labyrinth
+  var C=[];for(var k=0;k<7;k++){var a=Math.PI/180*(60*k-90);C.push([Math.cos(a),Math.sin(a)])}
+  function P(k,rho,t){return [(x+rho*(C[k][0]*(1-t)+C[k+1][0]*t)).toFixed(3),(y+rho*(C[k][1]*(1-t)+C[k+1][1]*t)).toFixed(3)].join(",")}
+  var segs=[[.22,0,.7],[.42,.25,1],[.62,0,.45],[.62,.65,1],[.8,.15,.9]],rad=[[.7,.22,.42],[.25,.42,.62],[.45,.62,.8],[.9,.62,.8],[.0,.42,.62]],d=[];
+  for(k=0;k<6;k++){
+    segs.forEach(function(sg){d.push("M"+P(k,sg[0],sg[1])+"L"+P(k,sg[0],sg[2]))});
+    rad.forEach(function(r){d.push("M"+P(k,r[1],r[0])+"L"+P(k,r[2],r[0]))});
+  }
+  h.push('<polygon points="'+hexPts(x,y,.88)+'" fill="#5b3214" fill-opacity=".35"/>');
+  h.push('<path d="'+d.join("")+'" stroke="'+CREAM+'" stroke-width=".045" stroke-linecap="square" fill="none"/>');
+  h.push('<polygon points="'+hexPts(x,y,.1)+'" fill="'+CREAM+'"/>');
+}
+function moveTargets(ms){var o={};ms.forEach(function(m){if(m.t==='m'&&m.f===sel){(o[m.to]=o[m.to]||[]).push(m)}});return o}
+function partners(ms){var o={};ms.forEach(function(m){if(m.t==='x'){var other=m.a===sel?m.b:m.b===sel?m.a:-1;if(other>=0)(o[other]=o[other]||[]).push(m)}});return o}
+function render(){
+  var br=browsing(),s=shown(),sd=GAME.sides,h=[],P=s.turn,i,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,mv=s.mv,HL=$("showLast").checked;
+  over=s.w>=0;
+  var X0=-2.3,Y0=-2.7,VW=BW+4.6,VH=12+5.4;
+  h.push('<svg viewBox="'+X0+' '+Y0+' '+VW+' '+VH+'" role="img" aria-label="Chase board">');
+  h.push('<defs><linearGradient id="wood" x1="0" y1="0" x2="1" y2=".35"><stop offset="0" stop-color="#9a5a2a"/><stop offset=".35" stop-color="#874a20"/><stop offset=".6" stop-color="#9e602e"/><stop offset="1" stop-color="#76401a"/></linearGradient>'+
+    '<clipPath id="bclip"><rect x="0" y="-1.3" width="'+BW+'" height="14.6"/></clipPath>');
+  for(i=0;i<2;i++)h.push('<linearGradient id="dg'+i+'" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="'+sd[i].fill+'"/><stop offset="1" stop-color="'+sd[i].shade+'"/></linearGradient>');
+  h.push('</defs>');
+  // wooden board with a lighter rim, like the photo
+  h.push('<rect x="-1.25" y="-1.75" width="'+(BW+2.5)+'" height="15.5" rx=".3" fill="url(#wood)"/>');
+  for(i=0;i<9;i++){var gy=-1.4+i*1.75;h.push('<path d="M-1.2 '+gy+' C'+(BW*.3)+' '+(gy+.6)+' '+(BW*.6)+' '+(gy-.5)+' '+(BW+1.2)+' '+(gy+.3)+'" stroke="#4a2509" stroke-opacity=".13" stroke-width=".18" fill="none"/>')}
+  h.push('<rect x="-1.25" y="-1.75" width="'+(BW+2.5)+'" height="15.5" rx=".3" fill="none" stroke="#e9d3ac" stroke-opacity=".35" stroke-width=".9"/>');
+  h.push('<rect x="-1.25" y="-1.75" width="'+(BW+2.5)+'" height="15.5" rx=".3" fill="none" stroke="#3b1e08" stroke-width=".06"/>');
+  (function(){   // coordinates: letters = rows (left and right, A at the bottom), numbers = columns (bottom and top)
+    function lab(x,y,t){h.push('<text x="'+x.toFixed(3)+'" y="'+y.toFixed(3)+'" font-size=".62" text-anchor="middle" dominant-baseline="central" fill="var(--mute)" pointer-events="none">'+t+'</text>')}
+    for(var r=0;r<NR;r++){var L=String.fromCharCode(65+r);lab(-1.85,(8-r)*1.5,L);lab(BW+1.85,(8-r)*1.5,L)}
+    for(var c=0;c<NC;c++){lab((c+.5)*SQ,-2.25,c+1);lab((c+.5)*SQ,14.25,c+1)}
+  })();
+  // hex grid (cream lines), cut at the side edges
+  h.push('<g clip-path="url(#bclip)">');
+  for(i=0;i<NH;i++)wrapX(i).forEach(function(x){
+    if(i===CH)return;
+    h.push('<polygon points="'+hexPts(x,cy(i),.94)+'" fill="#000" fill-opacity=".06" stroke="'+CREAM+'" stroke-width=".08" stroke-linejoin="round"/>');
+  });
+  h.push('</g>');
+  for(i=1;i<NR;i+=2){var yy=(8-i)*1.5;[0,BW].forEach(function(x){h.push('<line x1="'+x+'" y1="'+(yy-.82).toFixed(2)+'" x2="'+x+'" y2="'+(yy+.82).toFixed(2)+'" stroke="'+CREAM+'" stroke-width=".07" stroke-dasharray=".1 .09"/>')})}
+  chamberArt(h,cx(CH),cy(CH));
+  // last move
+  if(mv&&HL){
+    var mk2=[mv.f,mv.to].concat(mv.ex||[]);
+    mk2.forEach(function(q){wrapX(q).forEach(function(x){h.push('<polygon points="'+hexPts(x,cy(q),.8)+'" fill="none" stroke="'+GOLD+'" stroke-width=".11" pointer-events="none"'+(wrapX(q).length>1?' clip-path="url(#bclip)"':'')+'/>')})});
+    (mv.path||[]).forEach(function(q,k){if(k<mv.path.length-1)wrapX(q).forEach(function(x){h.push('<circle cx="'+x.toFixed(3)+'" cy="'+cy(q)+'" r=".13" fill="'+GOLD+'" fill-opacity=".9" pointer-events="none"/>')})});
+  }
+  var canAct=!br&&!over&&humanTurn()&&!busy,ms=canAct?gen(s):[],tg={},pt={},movable={};
+  if(canAct&&!s.cand){ms.forEach(function(m){movable[m.t==='m'?m.f:m.a]=1;if(m.t==='x')movable[m.b]=1});if(sel>=0){tg=moveTargets(ms);pt=partners(ms)}}
+  if(canAct&&HL&&sel>=0)wrapX(sel).forEach(function(x){h.push('<polygon points="'+hexPts(x,cy(sel),.84)+'" fill="'+HI+'" fill-opacity=".28" stroke="'+HI+'" stroke-width=".1" pointer-events="none"/>')});
+  // dice
+  for(i=0;i<NH;i++)if(s.b[i])die(h,cx(i),cy(i),s.b[i]>0?0:1,Math.abs(s.b[i]));
+  if(HL&&canAct){
+    if(s.cand)s.cand.forEach(function(q){h.push('<circle cx="'+cx(q).toFixed(3)+'" cy="'+cy(q)+'" r=".78" fill="none" stroke="'+HI+'" stroke-width=".12" pointer-events="none"/>')});
+    else if(sel<0){for(i=0;i<NH;i++)if(movable[i])h.push('<polygon points="'+hexPts(cx(i),cy(i),.74)+'" fill="none" stroke="#fff" stroke-opacity=".6" stroke-width=".04" stroke-dasharray=".12 .08" pointer-events="none"/>')}
+    else{
+      Object.keys(pt).forEach(function(q){q=+q;h.push('<circle cx="'+cx(q).toFixed(3)+'" cy="'+cy(q)+'" r=".76" fill="none" stroke="'+GREEN+'" stroke-width=".07" stroke-dasharray=".16 .1" pointer-events="none"/>')});
+      Object.keys(tg).forEach(function(q){q=+q;var capt=s.b[q]&&!own(s.b,q,P);
+        wrapX(q).forEach(function(x){
+          if(capt)h.push('<circle cx="'+x.toFixed(3)+'" cy="'+cy(q)+'" r=".72" fill="none" stroke="'+GREEN+'" stroke-width=".1" pointer-events="none"/>');
+          h.push('<circle cx="'+x.toFixed(3)+'" cy="'+cy(q)+'" r=".17" fill="'+GREEN+'" stroke="#fff" stroke-opacity=".7" stroke-width=".03" pointer-events="none"/>')})});
+    }
+  }
+  for(i=0;i<NH;i++)wrapX(i).forEach(function(x){h.push('<polygon data-i="'+i+'" points="'+hexPts(x,cy(i),.97)+'" fill="#000" fill-opacity="0" style="cursor:pointer"'+(wrapX(i).length>1?' clip-path="url(#bclip)"':'')+'/>')});
+  h.push('</svg>');
+  $("board").innerHTML=h.join("");
+  // choice buttons (exchange amounts, or bump vs exchange)
+  var ch=$("choice");
+  if(pick&&canAct){
+    ch.className="on";
+    ch.innerHTML='<span>'+pick.title+'</span>'+pick.opts.map(function(o,k){return'<button data-k="'+k+'">'+o.label+'</button>'}).join("")+'<button data-k="-1">Cancel</button>';
+  }else{ch.className="";ch.innerHTML="";if(!canAct)pick=null}
+  var names=sd.map(function(x){return x.name}),st;
+  for(i=0;i<2;i++){var t=GAME.stats(s,i);$("s"+i).textContent=t.big;$("d"+i).textContent=t.text;
+    $("p"+i).className="pl"+(!over&&s.turn===i?" on":"")}
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)st=s.w===2?"Game over: draw.":"Game over: "+names[s.w]+" wins.";
+  else if(!humanTurn())st=names[P]+" to move (computer thinking…)";
+  else if(s.cand)st=names[P]+": choose which of your "+Math.abs(s.b[s.cand[0]])+"s takes the "+s.pend+" captured point"+(s.pend>1?"s":"")+".";
+  else if(pick)st=names[P]+": choose an option below.";
+  else if(sel>=0)st=names[P]+": move the "+Math.abs(s.b[sel])+" on "+hn(sel)+", or pick a neighbour to exchange with.";
+  else st=names[P]+" to move: pick one of your dice.";
+  $("status").textContent=st;
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT;
+}
+function play(m){var s=cur(),ns=apply(s,m);if(!ns)return;hist.push(finalize(ns,hist));redo=[];note="";sel=-1;pick=null;render();maybeAI()}
+function click(i){
+  if(over||busy||browsing()||!humanTurn())return;
+  var s=cur(),P=s.turn,ms=gen(s),k;note="";pick=null;
+  if(s.cand){
+    for(k=0;k<ms.length;k++)if(ms[k].i===i){play(ms[k]);return}
+    note="Pick one of the dice ringed in orange: your lowest dice tie, so you choose which one takes the captured points.";render();return;
+  }
+  if(sel>=0){
+    if(i===sel){sel=-1;render();return}
+    var tg=moveTargets(ms),pt=partners(ms),opts=[];
+    if(tg[i])tg[i].forEach(function(m){opts.push({m:m,label:i===CH?"Enter the Chamber":own(s.b,i,P)?"Bump the "+Math.abs(s.b[i])+" on "+hn(i):"Move to "+hn(i)})});
+    if(pt[i])pt[i].forEach(function(m){var a=m.a===sel,va=a?m.na:m.nb,vb=a?m.nb:m.na;opts.push({m:m,label:hn(sel)+" "+va+" · "+hn(i)+" "+vb})});
+    if(opts.length===1&&!pt[i]){play(opts[0].m);return}
+    if(opts.length){pick={title:pt[i]?(tg[i]?"Bump, or exchange ":"Exchange ")+hn(sel)+" "+Math.abs(s.b[sel])+" + "+hn(i)+" "+Math.abs(s.b[i])+" into:":"Which move?",opts:opts};render();return}
+  }
+  if(own(s.b,i,P)){
+    var has=false;ms.forEach(function(m){if((m.t==='m'&&m.f===i)||(m.t==='x'&&(m.a===i||m.b===i)))has=true});
+    if(has)sel=i;else{sel=-1;note="That die can neither move nor exchange."}
+  }else note=sel>=0?"That is not a legal move for the die on "+hn(sel)+".":s.b[i]?"That die belongs to "+nameOf(s.b[i]>0?0:1)+".":i===CH?"The Chamber: move a die into it by exact count to split it.":"Click one of your dice first.";
+  render();
+}
+$("choice").onclick=function(e){var t=e.target.closest("[data-k]");if(!t||!pick)return;var k=+t.getAttribute("data-k");
+  if(k<0){pick=null;render();return}play(pick.opts[k].m)};
+function maybeAI(){
+  if(over||$("mode").value!=="ai"||cur().turn===+$("side").value)return;
+  busy=true;render();
+  setTimeout(function(){
+    var c=cur(),m=aiMove(c);busy=false;
+    if(m&&m.ns){hist.push(finalize(m.ns,hist));redo=[]}
+    else{c.w=1-c.turn;c.ev=nameOf(c.turn)+" has no legal move and loses."}
+    render();maybeAI();
+  },60);
+}
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+function li(x){return"<li>"+(typeof x==="string"?x:x.t+"<ul>"+x.sub.map(li).join("")+"</ul>")+"</li>"}
+$("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+$("side").innerHTML=GAME.sides.map(function(x,i){return'<option value="'+i+'">You are '+x.name+(i?"":" (first)")+'</option>'}).join("");
+for(var i=0;i<2;i++)$("n"+i).textContent=GAME.sides[i].name;
+$("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
+$("new").onclick=start;$("sim").onclick=runSim;$("showLast").onchange=render;
+$("mode").onchange=$("side").onchange=start;
+function aiSide(){return $("mode").value==="ai"&&cur().turn!==+$("side").value}
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  hist.push(redo.pop());
+  while(redo.length&&aiSide())hist.push(redo.pop());
+  note="";sel=-1;pick=null;render();
+};
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;note="";sel=-1;pick=null;render();maybeAI();
+};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+start();
+})();
+</script>
+</body>
+</html>
