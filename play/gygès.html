@@ -1,0 +1,571 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Gygès</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--cell:#dfe3cf;--edge:#b9bfa3;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1080px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:860px){.layout{grid-template-columns:minmax(0,600px) minmax(300px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:100%;max-width:600px;max-height:84vh;margin:0 auto;touch-action:manipulation}
+#board .sl{cursor:pointer}
+#board .sl .pv{opacity:0;transition:opacity .08s}
+#board .sl:hover .pv{opacity:.55}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend">The rings belong to nobody: on your turn you play a ring from the row nearest to you that holds one (shaded in your colour, with dashed outlines on the rings that can move). Click a ring, then click where it should end: green dots mark the empty spaces it can reach (bounces off other rings are worked out for you), orange circles mark rings it can land on to bump them, and a green throne means the ring can reach the enemy throne. After choosing a ring to bump, click the empty space where it goes. During setup, click a ring size beside your throne, then a space on your starting line. Rings are seen from above: one tier is a single, two tiers a double, three tiers a triple. The gold path marks the last move. Untick “Show highlights” to show only the board and pieces (moves are entered the same way).</p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="setup" aria-label="Setup"><option value="place" selected>Players place their rings</option><option value="random">Random setup</option></select>
+  <select id="vr" aria-label="Variant"><option value="1" selected>Standard: take the throne once</option><option value="3">Game of Kings: take it 3 times</option></select>
+</div>
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <select id="side" aria-label="Your side"></select>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+  <label class="f"><input type="checkbox" id="showHL" checked> Show highlights</label>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="status" aria-live="polite"></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening moves <input id="simR" type="number" min="0" max="20" value="4"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - Gygès rules, board graph, move generation (with bounces and bumps)
+   2. ENGINE           - minimax (beam-limited) computer opponent, simulations
+   3. INTERFACE        - SVG board, click handling, controls
+   Board: 36 spaces, index r*6+c, r = 0 is North's starting line (row 6), r = 5 is South's (row 1).
+   Node 36 is North's throne, node 37 South's throne; each throne is linked to the 6 spaces of the line in front of it.
+   Every connector (edge) has an id; a ring may use each connector only once per turn, bounces included.
+   b[i] = height of the ring on space i (0 empty, 1 single, 2 double, 3 triple). Rings are neutral.
+   Sides: 0 = South (moves first, attacks North's throne), 1 = North.
+   A state is {b, turn, ph:"p" placing | "m" moving | "r" repositioning a ring that took a throne (Game of Kings),
+               res:[[singles,doubles,triples] left to place per side], cap:[thrones taken], hold:height being repositioned,
+               w:winner (-1 none, 0 South, 1 North, 2 draw), mv:last move, ev:description}.
+   A move is {t:"p" place | "m" to an empty space | "b" land and bump | "w" take the throne | "r" reposition,
+              p:from, q:end, z:where the bumped ring goes, h:height placed, path:nodes visited}.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var K=1,SETUP="place",NT=36,ST=37,NN=38,CX=[],CY=[],ADJ=[],NE=0,GOAL=[NT,ST],
+    SIZE=["","single","double","triple"];
+(function(){
+  var i,r,c;for(i=0;i<NN;i++)ADJ.push([]);
+  function link(a,b){ADJ[a].push(b,NE);ADJ[b].push(a,NE);NE++}
+  for(r=0;r<6;r++)for(c=0;c<6;c++){i=r*6+c;if(c<5)link(i,i+1);if(r<5)link(i,i+6)}
+  for(c=0;c<6;c++){link(NT,c);link(ST,30+c)}
+  for(i=0;i<36;i++){CX[i]=i%6;CY[i]=Math.floor(i/6)}
+  CX[NT]=2.5;CY[NT]=-1.55;CX[ST]=2.5;CY[ST]=6.55;
+})();
+var GAME={
+  title:"Gygès",
+  subtitle:function(){return "Claude Leroy’s game of neutral rings (1984). 6×6 board, 12 rings shared by both players"+(K>1?"; Game of Kings: take the enemy throne "+K+" times.":"; land a ring on the enemy throne to win.")},
+  sides:[{name:"South",color:"#3aa0c8",dark:"#1d6f91",home:"row 1"},{name:"North",color:"#d0556a",dark:"#962c40",home:"row 6"}],
+  rules:[
+  {h:"Board and rings",items:[
+    "36 spaces in 6 rows of 6, linked to their orthogonal neighbours by connectors. Each player has a throne space behind their starting line, linked to all 6 spaces of that line. South sits at the bottom (row 1), North at the top (row 6).",
+    "12 rings of three heights: 4 singles, 4 doubles, 4 triples. The rings belong to nobody: either player may move any ring, as long as it is on the right line.",
+    "Setup: each player puts 2 singles, 2 doubles and 2 triples on their starting line, in any order. Here the players place them one at a time, South first (or choose a random setup). South makes the first move."]},
+  {h:"Which ring you may move",items:[
+    "You must move a ring from the line nearest to you that holds at least one ring. At the start that is your starting line; once it is empty, the next line, and so on.",
+    "If no ring on that line can make a legal move, you play from the next line that holds a ring."]},
+  {h:"Moving a ring",items:[
+    "A ring moves exactly as many spaces as its height (1, 2 or 3), forwards, backwards, left or right along the connectors, turning as you like.",
+    "It may not pass through an occupied space, and it may not use the same connector twice in one turn (bounces included). It may come back through a space it has already crossed, by a different connector.",
+    "If it ends on an empty space, the turn is over.",
+    {t:"If it ends on a space holding another ring, you choose:",sub:[
+      "Bounce: move on from there by as many spaces as the height of the ring you landed on. If you land on another ring, you may bounce again.",
+      "Bump: leave your ring there and move the ring you landed on to any empty space, except a space behind the line of rings nearest to your opponent (between that line and their throne)."]},
+    "A ring may never enter its mover’s own throne, and it may only enter the enemy throne with its very last step."]},
+  {h:"End of the game",items:[
+    "You win when a ring ends your entire move on your opponent’s throne.",
+    "Defaults chosen here, as the printed rules do not cover them: a move must change the position (a ring cannot loop back to its own space), the same position for the third time with the same player to move is a draw, and a player with no legal move at all draws the game."]},
+  {h:"Variant: Game of Kings",items:[
+    "When you take the enemy throne, your opponent takes the winning ring off the throne and puts it on any empty space, following the bumping rule (not behind the line of rings nearest to you). This does not count as a turn: you then play again.",
+    "The first player to take the enemy throne three times wins."]}],
+  stats:function(s,i){
+    if(s.ph==="p"){var r=s.res[i];return{big:r[0]+r[1]+r[2],text:"· "+GAME.sides[i].home+" · rings to place:"}}
+    var f=front(s.b,i);return{big:s.cap[i]+(K>1?"/"+K:""),text:"· plays row "+(f<0?"–":6-f)+" · thrones taken:"}},
+  describe:function(s){return s.ev||""}
+};
+function cn(i){return i===NT?"North’s throne":i===ST?"South’s throne":String.fromCharCode(97+i%6)+(6-Math.floor(i/6))}
+function rowsFrom(P){return P===0?[5,4,3,2,1,0]:[0,1,2,3,4,5]}
+// the line of rings nearest to player Y (-1 if the board is empty)
+function front(b,Y){var R=rowsFrom(Y),k,c;for(k=0;k<6;k++)for(c=0;c<6;c++)if(b[R[k]*6+c])return R[k];return -1}
+// every way the ring on p can travel for player P. f(type,q,path): type 0 ends on empty q, 1 lands on the ring on q, 2 takes the throne.
+var MASK=[0,0,0];
+function explore(b,P,p,f){
+  var h=b[p],used=new Uint8Array(NE),path=[p],seen={},g=GOAL[P],m=MASK;m[0]=m[1]=m[2]=0;
+  b[p]=0;
+  function seg(pos,left){
+    var A=ADJ[pos],k,q,e,key;
+    for(k=0;k<A.length;k+=2){q=A[k];e=A[k+1];if(used[e])continue;
+      if(q>=36){if(q===g&&left===1){path.push(q);f(2,q,path);path.pop()}continue}
+      if(!b[q]){
+        if(left===1){path.push(q);f(0,q,path);path.pop()}
+        else{used[e]=1;m[e>>5]^=1<<(e&31);path.push(q);seg(q,left-1);path.pop();used[e]=0;m[e>>5]^=1<<(e&31)}
+      }else if(left===1){
+        used[e]=1;m[e>>5]^=1<<(e&31);path.push(q);f(1,q,path);
+        key=q+","+m[0]+","+m[1]+","+m[2];
+        if(!seen[key]){seen[key]=1;seg(q,b[q])}
+        path.pop();used[e]=0;m[e>>5]^=1<<(e&31);
+      }
+    }
+  }
+  seg(p,h);b[p]=h;
+}
+// empty spaces allowed for a ring repositioned by player X: not behind the line of rings nearest to X's opponent
+function allowed(b,X){
+  var Y=1-X,f=front(b,Y),out=[],i,r;
+  for(i=0;i<36;i++)if(!b[i]){r=Math.floor(i/6);if(f<0||(Y===1?r>=f:r<=f))out.push(i)}
+  return out;
+}
+function genMoves(s){
+  var b=s.b,P=s.turn,R=rowsFrom(P),out=[],k,c,p,q;
+  for(k=0;k<6;k++){
+    for(c=0;c<6;c++){p=R[k]*6+c;if(!b[p])continue;
+      var ends={},lands={},win=null;
+      explore(b,P,p,function(t,q,path){
+        if(t===2){if(!win||path.length<win.length)win=path.slice()}
+        else if(t===0){if(q!==p&&(!ends[q]||path.length<ends[q].length))ends[q]=path.slice()}
+        else if(!lands[q]||path.length<lands[q].length)lands[q]=path.slice();
+      });
+      if(win)out.push({t:"w",p:p,q:GOAL[P],path:win});
+      for(q in ends)out.push({t:"m",p:p,q:+q,path:ends[q]});
+      for(q in lands){q=+q;var b2=b.slice();b2[q]=b[p];b2[p]=0;
+        allowed(b2,P).forEach(function(z){out.push({t:"b",p:p,q:q,z:z,path:lands[q]})})}
+    }
+    if(out.length)return out;   // the nearest line holding a ring that can move
+  }
+  return out;
+}
+// summary of player P's options (as if P were to move): can a ring take the throne, how many end squares, how many landings
+var ST1=new Int32Array(36),ST2=new Int32Array(36),STAMP=0;
+function reach(b,P){
+  var R=rowsFrom(P),k,c,p,o={win:0,n:0,l:0};
+  for(k=0;k<6;k++){
+    for(c=0;c<6;c++){p=R[k]*6+c;if(!b[p])continue;
+      var st=++STAMP,w=0;
+      explore(b,P,p,function(t,q){
+        if(t===2)w=1;
+        else if(t===0){if(q!==p&&ST1[q]!==st){ST1[q]=st;o.n++}}
+        else if(ST2[q]!==st){ST2[q]=st;o.l++}
+      });
+      o.win+=w;
+    }
+    if(o.n+o.l+o.win)return o;
+  }
+  return o;
+}
+function mk(b,turn,ph,res,cap,hold,mv,ev){return{b:b,turn:turn,ph:ph,res:res,cap:cap,hold:hold,w:-1,mv:mv,ev:ev||"",thr:null,k:null}}
+function shuffle(a){for(var i=a.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1)),t=a[i];a[i]=a[j];a[j]=t}return a}
+function newState(){
+  var b=new Int8Array(36);
+  if(SETUP==="random"){
+    [5,0].forEach(function(r){shuffle([1,1,2,2,3,3]).forEach(function(h,c){b[r*6+c]=h})});
+    return mk(b,0,"m",[[0,0,0],[0,0,0]],[0,0],0,null,"Rings set up at random.");
+  }
+  return mk(b,0,"p",[[2,2,2],[2,2,2]],[0,0],0,null,"");
+}
+function key(s){return s.k||(s.k=Array.prototype.join.call(s.b,"")+s.turn+s.ph+s.cap.join(","))}
+function legal(s){
+  if(s.w>=0)return[];
+  var P=s.turn,out=[],c,h;
+  if(s.ph==="p"){var r=P===0?5:0;
+    for(h=1;h<=3;h++)if(s.res[P][h-1])for(c=0;c<6;c++)if(!s.b[r*6+c])out.push({t:"p",q:r*6+c,h:h});
+    return out}
+  if(s.ph==="r")return allowed(s.b,P).map(function(z){return{t:"r",z:z}});
+  return genMoves(s);
+}
+function apply(s,m){
+  var b=s.b.slice(),P=s.turn,O=1-P,sd=GAME.sides,nm=sd[P].name,cap=s.cap,ns,txt,h,y,bo;
+  if(m.t==="p"){
+    var res=[s.res[0].slice(),s.res[1].slice()];b[m.q]=m.h;res[P][m.h-1]--;
+    var lo=function(X){return res[X][0]+res[X][1]+res[X][2]},nt=lo(O)?O:lo(P)?P:-1;
+    txt=nm+" placed a "+SIZE[m.h]+" on "+cn(m.q)+".";
+    if(nt<0)return mk(b,0,"m",res,cap,0,{place:m.q},txt+" Setup complete: South moves first.");
+    return mk(b,nt,"p",res,cap,0,{place:m.q},txt);
+  }
+  if(m.t==="r"){
+    b[m.z]=s.hold;
+    return mk(b,O,"m",s.res,cap,0,{place:m.z},nm+" repositioned "+sd[O].name+"’s "+SIZE[s.hold]+" on "+cn(m.z)+". "+sd[O].name+" plays again.");
+  }
+  h=b[m.p];b[m.p]=0;
+  bo=m.path.filter(function(n,i){return i>0&&i<m.path.length-1&&n<36&&n!==m.p&&s.b[n]});
+  txt=nm+" moved the "+SIZE[h]+" from "+cn(m.p)+(bo.length?", bounced off "+bo.map(cn).join(", "):"");
+  var mv={path:m.path};
+  if(m.t==="m"){b[m.q]=h;txt+=" to "+cn(m.q)+"."}
+  else if(m.t==="b"){y=b[m.q];b[m.q]=h;b[m.z]=y;mv.bump=[m.q,m.z];txt+=", landed on the "+SIZE[y]+" at "+cn(m.q)+" and bumped it to "+cn(m.z)+"."}
+  else{
+    cap=cap.slice();cap[P]++;txt+=" onto "+cn(m.q);
+    if(cap[P]>=K){ns=mk(b,P,"m",s.res,cap,0,mv,txt+": "+nm+" wins!");ns.w=P;ns.thr=[m.q,h];return ns}
+    ns=mk(b,O,"r",s.res,cap,h,mv,txt+" ("+cap[P]+" of "+K+"). "+sd[O].name+" must reposition the ring.");ns.thr=[m.q,h];return ns;
+  }
+  return mk(b,O,"m",s.res,cap,0,mv,txt);
+}
+
+/* ================================ 2. ENGINE ================================ */
+var AIW={N:1,L:1.5,W:14,C:400};
+function ev(s){   // value from South's point of view
+  if(s.w>=0)return s.w===2?0:s.w===0?1000:-1000;
+  if(s.ph==="p")return 0;
+  var M=s.ph==="r"?1-s.turn:s.turn,a=reach(s.b,0),b=reach(s.b,1),me=M?b:a,sg=M?-1:1,v=AIW.C*(s.cap[0]-s.cap[1]);
+  if(me.win)return v+sg*(K-s.cap[M]>1?AIW.C*.8:900);   // the player to move takes the throne now
+  return v+AIW.N*(a.n-b.n)+AIW.L*(a.l-b.l)-sg*AIW.W*Math.min(2,M?a.win:b.win);
+}
+var BEAM=[0,0,8,5],NOISE=[0,6,.6,.15];
+function val1(ns,P){return ns.w>=0?(ns.w===2?0:ns.w===P?1001:-1001):(P===0?1:-1)*ev(ns)}
+function term(ns,d,P){return ns.w===2?0:(ns.w===P?1:-1)*(1000+d)}
+function nega(s,d,al,be){
+  if(s.w>=0)return term(s,d,s.turn);
+  if(d===0)return (s.turn===0?1:-1)*ev(s);
+  var ms=legal(s),best=-1e9,P=s.turn,i,v,ns;
+  if(!ms.length)return 0;
+  if(s.ph==="m")for(i=0;i<ms.length;i++)if(ms[i].t==="w"&&s.cap[P]+1>=K)return 1000+d;   // takes the throne
+  if(d===1){for(i=0;i<ms.length;i++){v=val1(apply(s,ms[i]),P);if(v>best)best=v}return best}
+  ms.forEach(function(m){m.ns=apply(s,m);m.v=val1(m.ns,P)});
+  ms.sort(function(a,b){return b.v-a.v});ms=ms.slice(0,BEAM[3]);
+  for(i=0;i<ms.length;i++){v=child(ms[i].ns,d-1,al,be,P);if(v>best)best=v;if(best>al)al=best;if(al>=be)break}
+  return best;
+}
+function child(ns,d,al,be,P){return ns.w>=0?term(ns,d,P):ns.turn===P?nega(ns,d,al,be):-nega(ns,d,-be,-al)}
+function aiMove(s){
+  var ms=legal(s),lv=+$("level").value,P=s.turn,best=-1e9,pick=null,i,v;
+  if(!ms.length)return null;
+  if(s.ph==="p")return ms[Math.floor(Math.random()*ms.length)];   // setup: rings are placed at random
+  for(i=0;i<ms.length;i++)if(ms[i].t==="w"&&s.cap[P]+1>=K)return ms[i];    // a move that wins right now
+  ms.forEach(function(m){m.ns=apply(s,m);m.v=val1(m.ns,P)+Math.random()*.5});
+  if(lv>1){ms.sort(function(a,b){return b.v-a.v});ms=ms.slice(0,BEAM[2])}
+  var t0=Date.now();
+  for(i=0;i<ms.length;i++){
+    if(lv===3&&i>=3&&Date.now()-t0>1800)break;   // time limit: the best-ordered candidates are searched first
+    v=(lv===1?ms[i].v:child(ms[i].ns,lv-1,-1e9,1e9,P))+Math.random()*NOISE[lv];
+    if(v>best){best=v;pick=ms[i]}
+  }
+  return pick;
+}
+// end checks made when a move is actually played: no legal move, or the third repetition, is a draw
+function seal(ns,count){
+  if(ns.w>=0)return ns;
+  if(ns.ph==="m"&&count(key(ns))>=3){ns.w=2;ns.ev=(ns.ev+" The same position has now occurred three times: draw.").trim()}
+  else if(!legal(ns).length){ns.w=2;ns.ev=(ns.ev+" "+GAME.sides[ns.turn].name+" has no legal move: draw.").trim()}
+  return ns;
+}
+var sim=null,LOCK=["setup","vr","mode","side","level","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast"];
+function runSim(){   // computer vs computer, to look for first/second-player advantage
+  if(sim){sim.stop=true;return}
+  var CAP=400,me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
+      done=0,w=[0,0,0],un=0,g=newState(),plies=0,mp=0,seen={},lvName=$("level").options[$("level").selectedIndex].text,nm=GAME.sides.map(function(x){return x.name});
+  LOCK.forEach(function(i){$(i).disabled=true});
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function finish(stopped){
+    sim=null;$("sim").textContent="Simulation";
+    ["setup","vr","mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("side").disabled=$("mode").value==="2p";
+    var mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games"+(K>1?" (Game of Kings)":"")+" at "+lvName+" level (computer vs computer), "+(SETUP==="random"?"random setup":"rings placed at random")+", first "+RND+" moves random.\n"+
+      "First player ("+nm[0]+") won "+pc(w[0])+" ("+w[0]+" games, margin ±"+mg+" points at 95% confidence). Second player ("+nm[1]+") won "+pc(w[1])+" ("+w[1]+" games)."+(w[2]?" Draws: "+w[2]+".":"")+(un?" Unfinished after "+CAP+" moves: "+un+".":"");
+    render();
+  }
+  function cnt(k){return seen[k]||0}
+  function stepSim(){
+    if(me.stop){finish(true);return}
+    var t0=Date.now(),m,ms;
+    while(Date.now()-t0<40){
+      if(g.w>=0||plies>=CAP){
+        if(g.w>=0)w[g.w]++;else un++;
+        done++;g=newState();plies=0;mp=0;seen={};
+        if(done>=TOTALG){finish(false);return}
+        continue;
+      }
+      if(g.ph==="m"&&mp<RND){ms=legal(g);m=ms[Math.floor(Math.random()*ms.length)]}
+      else m=aiMove(g);
+      if(!m){g.w=2;continue}
+      if(g.ph==="m")mp++;
+      g=apply(g,m);seen[key(g)]=cnt(key(g))+1;seal(g,cnt);plies++;
+    }
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG;
+    setTimeout(stepSim,0);
+  }
+  stepSim();
+}
+
+/* =============================== 3. INTERFACE =============================== */
+var hist,redo=[],view=null,over,busy,note="",sel=null,psel=0;   // view: null = live position, otherwise the index being reviewed
+var GREEN="#2e9e4f",GOLD="#e0a800",HI="#f08a24",LINE="#b98a63",WOOD="#5a2c1c";
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}   // every position, including those that can still be redone
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";sel=null;render();
+}
+// Undo/Redo while reviewing: leave review and play on from the reviewed position (in computer mode, from the nearest position where it is the human's turn)
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if($("mode").value==="ai"){
+    j=k;while(j>=0&&j<Ln.length&&Ln[j].w<0&&Ln[j].turn!==+$("side").value)j+=dir;
+    if(j>=0&&j<Ln.length)k=j;
+  }
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";sel=null;over=false;render();maybeAI();
+}
+function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").value}
+function start(){
+  K=+$("vr").value;SETUP=$("setup").value;
+  $("gsub").textContent=GAME.subtitle();
+  hist=[newState()];redo=[];view=null;note="";sel=null;psel=0;$("level").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI();
+}
+function seen(k){var n=0;hist.forEach(function(x){if(x.ph==="m"&&key(x)===k)n++});return n}
+function ring(h,x,y,ht,sc){   // a wooden tiered ring seen from above: 1, 2 or 3 tiers
+  sc=sc||1;var R=ht===1?[.37]:ht===2?[.37,.22]:[.37,.27,.16],k,r,yy;
+  h.push('<circle cx="'+(x+.05*sc)+'" cy="'+(y+.09*sc)+'" r="'+(.39*sc)+'" fill="#000" fill-opacity=".4"/>');
+  for(k=0;k<R.length;k++){r=R[k]*sc;yy=y-.055*k*sc;
+    h.push('<circle cx="'+x+'" cy="'+(yy+.05*sc)+'" r="'+r+'" fill="#8f5c2c"/>');
+    h.push('<circle cx="'+x+'" cy="'+yy+'" r="'+r+'" fill="url(#gw)" stroke="#6b421d" stroke-width="'+(.022*sc)+'"/>');
+  }
+  if(ht===3)h.push('<circle cx="'+x+'" cy="'+(y-.11*sc)+'" r="'+(.05*sc)+'" fill="#f3d9aa" stroke="#7a4d22" stroke-width="'+(.015*sc)+'"/>');
+}
+function render(){
+  var br=browsing(),s=shown(),sd=GAME.sides,h=[],P=s.turn,i,k,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,mv=s.mv,
+      HL=$("showHL").checked;
+  over=s.w>=0;
+  var canAct=!br&&!over&&humanTurn()&&!busy,ms=canAct?legal(s):[],dots={},lands={},win=false,zs={},movable={};
+  h.push('<svg viewBox="-1.45 -3 7.9 11" role="img" aria-label="Gygès board">');
+  h.push('<defs><radialGradient id="gw" cx="40%" cy="35%" r="75%"><stop offset="0" stop-color="#f6dcae"/><stop offset=".6" stop-color="#e2b77e"/><stop offset="1" stop-color="#c8955a"/></radialGradient>'+
+    '<linearGradient id="gb" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6a3524"/><stop offset="1" stop-color="#4a2316"/></linearGradient></defs>');
+  h.push('<rect x="-.78" y="-2.55" width="6.56" height="10.1" rx=".28" fill="#2c140c"/>');
+  h.push('<rect x="-.72" y="-2.5" width="6.44" height="10" rx=".25" fill="url(#gb)"/>');
+  (function(){   // coordinates: letters = columns (top and bottom), numbers = rows (left and right), row 1 at the bottom (South)
+    function lab(x,y,t){h.push('<text x="'+x+'" y="'+y+'" font-size=".32" text-anchor="middle" dominant-baseline="central" fill="var(--mute)" pointer-events="none">'+t+'</text>')}
+    for(var c=0;c<6;c++){var Lt=String.fromCharCode(97+c);lab(c,-2.78,Lt);lab(c,7.78,Lt)}
+    for(var r=0;r<6;r++){lab(-1.07,r,6-r);lab(6.07,r,6-r)}
+  })();
+  // active line in the mover's colour
+  if(HL&&!over&&!br&&s.ph==="m"){var fr=-1;ms.forEach(function(m){fr=Math.floor(m.p/6);movable[m.p]=1});
+    if(!canAct)fr=front(s.b,P);
+    if(fr>=0)h.push('<rect x="-.55" y="'+(fr-.5)+'" width="6.1" height="1" rx=".5" fill="'+sd[P].color+'" fill-opacity=".28" stroke="'+sd[P].color+'" stroke-opacity=".7" stroke-width=".04"/>');
+  }
+  // engraved connectors, fans to the thrones, spaces and thrones
+  function seg(a,b,ra,rb){var dx=CX[b]-CX[a],dy=CY[b]-CY[a],L=Math.sqrt(dx*dx+dy*dy);
+    h.push('<line x1="'+(CX[a]+dx/L*ra)+'" y1="'+(CY[a]+dy/L*ra)+'" x2="'+(CX[b]-dx/L*rb)+'" y2="'+(CY[b]-dy/L*rb)+'" stroke="'+LINE+'" stroke-width=".05"/>')}
+  for(i=0;i<36;i++){if(i%6<5)seg(i,i+1,.4,.4);if(i<30)seg(i,i+6,.4,.4)}
+  for(k=0;k<6;k++){seg(NT,k,.6,.4);seg(ST,30+k,.6,.4)}
+  for(i=0;i<36;i++)h.push('<circle cx="'+CX[i]+'" cy="'+CY[i]+'" r=".4" fill="#4b2417" stroke="'+LINE+'" stroke-width=".05"/>');
+  [NT,ST].forEach(function(t,j){var side=j?0:1;
+    h.push('<circle cx="'+CX[t]+'" cy="'+CY[t]+'" r=".6" fill="#4b2417" stroke="'+LINE+'" stroke-width=".06"/>');
+    if(HL)h.push('<circle cx="'+CX[t]+'" cy="'+CY[t]+'" r=".5" fill="'+sd[side].color+'" fill-opacity=".22" stroke="'+sd[side].color+'" stroke-width=".05" stroke-opacity=".8"/>');
+  });
+  // last move: gold path (and gold dashes to the space of a bumped ring)
+  if(mv&&HL){
+    if(mv.path){
+      h.push('<polyline points="'+mv.path.map(function(q){return CX[q]+','+CY[q]}).join(' ')+'" fill="none" stroke="'+GOLD+'" stroke-width=".07" stroke-linecap="round" stroke-linejoin="round" stroke-opacity=".9"/>');
+      [mv.path[0],mv.path[mv.path.length-1]].forEach(function(q){h.push('<circle cx="'+CX[q]+'" cy="'+CY[q]+'" r="'+(q>=36?.6:.47)+'" fill="none" stroke="'+GOLD+'" stroke-width=".07"/>')});
+      if(mv.bump){var a=mv.bump[0],z=mv.bump[1];
+        h.push('<line x1="'+CX[a]+'" y1="'+CY[a]+'" x2="'+CX[z]+'" y2="'+CY[z]+'" stroke="'+GOLD+'" stroke-width=".05" stroke-dasharray=".12 .09"/>');
+        h.push('<circle cx="'+CX[z]+'" cy="'+CY[z]+'" r=".47" fill="none" stroke="'+GOLD+'" stroke-width=".06" stroke-dasharray=".12 .09"/>')}
+    }
+    if(mv.place!=null)h.push('<circle cx="'+CX[mv.place]+'" cy="'+CY[mv.place]+'" r=".47" fill="none" stroke="'+GOLD+'" stroke-width=".07"/>');
+  }
+  // what the human can do now
+  if(canAct&&s.ph==="m"){
+    if(sel&&!ms.some(function(m){return m.p===sel.p}))sel=null;
+    if(sel)ms.forEach(function(m){if(m.p!==sel.p)return;
+      if(m.t==="m")dots[m.q]=1;else if(m.t==="w")win=true;else{lands[m.q]=1;if(sel.q===m.q)zs[m.z]=1}});
+  }else sel=null;
+  if(canAct&&s.ph==="r")ms.forEach(function(m){zs[m.z]=1});
+  if(canAct&&s.ph==="p"){if(!s.res[P][psel])psel=s.res[P].findIndex(function(x){return x>0});
+    ms.forEach(function(m){dots[m.q]=1})}
+  // rings
+  for(i=0;i<36;i++)if(s.b[i])ring(h,CX[i],CY[i],s.b[i]);
+  if(s.thr)ring(h,CX[s.thr[0]],CY[s.thr[0]],s.thr[1]);
+  // setup: rings still to place, beside each throne
+  if(s.ph==="p")[0,1].forEach(function(X){var y=X?-1.55:6.55;
+    for(k=0;k<3;k++){var x=3.5+k*.72,n=s.res[X][k];
+      if(n){ring(h,x,y,k+1,.82);h.push('<text x="'+(x+.28)+'" y="'+(y+.32)+'" font-size=".22" font-weight="700" fill="#f4e3c8" pointer-events="none">×'+n+'</text>')}
+      if(canAct&&X===P&&n){
+        if(HL&&k===psel)h.push('<circle cx="'+x+'" cy="'+y+'" r=".38" fill="none" stroke="'+HI+'" stroke-width=".06"/>');
+        h.push('<circle data-r="'+k+'" cx="'+x+'" cy="'+y+'" r=".38" fill="#000" fill-opacity="0" style="cursor:pointer"/>')}
+    }});
+  if(HL){
+    if(canAct&&s.ph==="m")for(k in movable)if(!sel||+k!==sel.p)h.push('<circle cx="'+CX[k]+'" cy="'+CY[k]+'" r=".47" fill="none" stroke="'+sd[P].color+'" stroke-width=".06" stroke-dasharray=".12 .08"/>');
+    if(sel)h.push('<circle cx="'+CX[sel.p]+'" cy="'+CY[sel.p]+'" r=".48" fill="none" stroke="'+HI+'" stroke-width=".08"/>');
+    if(sel&&sel.q!=null)h.push('<circle cx="'+CX[sel.q]+'" cy="'+CY[sel.q]+'" r=".48" fill="'+HI+'" fill-opacity=".18" stroke="'+HI+'" stroke-width=".08"/>');
+    else for(k in lands)h.push('<circle cx="'+CX[k]+'" cy="'+CY[k]+'" r=".45" fill="none" stroke="'+HI+'" stroke-width=".06" stroke-dasharray=".1 .06"/>');
+    if(win){var g=GOAL[P];h.push('<circle cx="'+CX[g]+'" cy="'+CY[g]+'" r=".55" fill="'+GREEN+'" fill-opacity=".35" stroke="'+GREEN+'" stroke-width=".08"/>')}
+    var dd=sel&&sel.q!=null||s.ph==="r"?zs:dots;
+    for(k in dd)h.push('<circle cx="'+CX[k]+'" cy="'+CY[k]+'" r=".13" fill="'+GREEN+'" fill-opacity=".85" stroke="#0b3d18" stroke-width=".03" pointer-events="none"/>');
+  }
+  // click targets
+  for(i=0;i<NN;i++)h.push('<circle data-i="'+i+'" cx="'+CX[i]+'" cy="'+CY[i]+'" r="'+(i<36?.49:.62)+'" fill="#000" fill-opacity="0" style="cursor:pointer"/>');
+  h.push('</svg>');
+  $("board").innerHTML=h.join("");
+  var names=sd.map(function(x){return x.name}),st,O=names[1-P];
+  for(i=0;i<2;i++){var t=GAME.stats(s,i);$("s"+i).textContent=t.big;$("d"+i).textContent=t.text;
+    $("p"+i).className="pl"+(!over&&s.turn===i?" on":"")}
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)st=s.w===2?"Game over: draw.":"Game over: "+names[s.w]+" wins.";
+  else if(!humanTurn())st=names[P]+" to move (computer thinking…)";
+  else if(s.ph==="p")st=names[P]+": place a "+SIZE[psel+1]+" on your starting line ("+sd[P].home+"); click a ring beside your throne to pick another size.";
+  else if(s.ph==="r")st=names[P]+": put "+O+"’s "+SIZE[s.hold]+" back on an empty space (green dots), not behind "+O+"’s nearest line of rings.";
+  else if(sel&&sel.q!=null)st=names[P]+": choose an empty space for the bumped "+SIZE[s.b[sel.q]]+" (green dots), or click "+cn(sel.q)+" again to go back.";
+  else if(sel)st=names[P]+": choose where the "+SIZE[s.b[sel.p]]+" on "+cn(sel.p)+" ends: an empty space (green dot), a ring to bump (orange)"+(win?", or "+O+"’s throne":"")+".";
+  else{var fr2=-1;ms.forEach(function(m){fr2=Math.floor(m.p/6)});
+    st=names[P]+" to move: play a ring from row "+(6-fr2)+(fr2!==front(s.b,P)?" (no ring on your nearest line can move)":"")+"."}
+  $("status").textContent=st;
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT;
+}
+function play(ns){seal(ns,function(k){return seen(k)+1});hist.push(ns);redo=[];note="";sel=null;render();maybeAI()}
+function click(i){
+  if(over||busy||browsing()||!humanTurn())return;
+  var s=cur(),ms=legal(s),P=s.turn,f;note="";
+  if(s.ph==="p"){
+    f=ms.filter(function(m){return m.q===i&&m.h===psel+1});
+    if(f.length){play(apply(s,f[0]));return}
+    note=i<36&&s.b[i]?"That space is taken.":"Place your rings on your starting line ("+GAME.sides[P].home+").";render();return;
+  }
+  if(s.ph==="r"){
+    f=ms.filter(function(m){return m.z===i});
+    if(f.length){play(apply(s,f[0]));return}
+    note="The ring must go on an empty space that is not behind "+GAME.sides[1-P].name+"’s nearest line of rings.";render();return;
+  }
+  if(sel&&sel.q!=null){
+    if(i===sel.q){sel={p:sel.p};render();return}
+    f=ms.filter(function(m){return m.t==="b"&&m.p===sel.p&&m.q===sel.q&&m.z===i});
+    if(f.length){play(apply(s,f[0]));return}
+    note="The bumped ring must go on an empty space that is not behind "+GAME.sides[1-P].name+"’s nearest line of rings.";render();return;
+  }
+  if(sel){
+    if(i===sel.p){sel=null;render();return}
+    f=ms.filter(function(m){return m.p===sel.p&&m.q===i});
+    if(f.length){
+      if(f[0].t!=="b"){play(apply(s,f[0]));return}
+      sel={p:sel.p,q:i};render();return;
+    }
+  }
+  if(ms.some(function(m){return m.p===i})){sel={p:i};render();return}
+  if(i<36&&s.b[i]){var fr=front(s.b,P),r=Math.floor(i/6);
+    note=r===fr||ms.length&&r===Math.floor(ms[0].p/6)?"That ring has no legal move.":"You must play a ring from the nearest line to you that holds one (row "+(6-Math.floor(ms[0].p/6))+")."}
+  else if(sel)note="The selected ring cannot end there.";
+  else note="Click one of the rings you may move first.";
+  sel=sel&&!(i<36&&s.b[i])?sel:null;render();
+}
+function maybeAI(){
+  if(over||$("mode").value!=="ai"||cur().turn===+$("side").value)return;
+  busy=true;render();
+  setTimeout(function(){
+    var c=cur(),m=aiMove(c);busy=false;
+    if(m){var ns=apply(c,m);seal(ns,function(k){return seen(k)+1});hist.push(ns);redo=[]}else{c.w=2;c.ev="No legal move: the game is a draw."}
+    render();maybeAI();
+  },60);
+}
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+function li(x){return"<li>"+(typeof x==="string"?x:x.t+"<ul>"+x.sub.map(li).join("")+"</ul>")+"</li>"}
+$("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+$("side").innerHTML=GAME.sides.map(function(x,i){return'<option value="'+i+'">You are '+x.name+(i?"":" (first)")+'</option>'}).join("");
+for(var i=0;i<2;i++)$("n"+i).textContent=GAME.sides[i].name;
+$("board").onclick=function(e){var t=e.target.closest("[data-i],[data-r]");if(!t)return;
+  if(t.hasAttribute("data-r")){psel=+t.getAttribute("data-r");note="";render();return}
+  click(+t.getAttribute("data-i"))};
+$("new").onclick=start;$("sim").onclick=runSim;$("showHL").onchange=render;
+$("mode").onchange=$("side").onchange=$("setup").onchange=$("vr").onchange=start;
+function aiSide(){return $("mode").value==="ai"&&cur().turn!==+$("side").value}
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  hist.push(redo.pop());
+  while(redo.length&&aiSide())hist.push(redo.pop());
+  note="";sel=null;render();
+};
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;note="";sel=null;render();maybeAI();
+};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+start();
+})();
+</script>
+</body>
+</html>
