@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>GIPF</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--panel:#1f271c;--line:#37422f}
+[hidden]{display:none!important}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1080px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:860px){.layout{grid-template-columns:minmax(0,600px) minmax(300px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:100%;max-width:600px;margin:0 auto;touch-action:manipulation}
+#board .sl{cursor:pointer}
+#board .sl .pv{opacity:0;transition:opacity .08s}
+#board .sl:hover .pv{opacity:.6}
+#board .ck{cursor:pointer}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend">A turn has two steps, as in the rules: click one of the 24 black dots at the edge (step 1), then click a green spot next to it to push the piece in (step 2). Hovering a green spot shows where the pieces end up. When you must remove rows that cross each other, orange rings mark them: click a piece of the row you want, then press “Remove row”; orange crosses mark what will go. The gold ring marks the dot used in the last move, a gold outline the piece brought in, dashed gold outlines the pieces it pushed and gold dots the spots just emptied. Untick “Show highlights” to show only the board and pieces.</p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="vr" aria-label="Pieces per player"><option value="0" selected>15 pieces each</option><option value="w1">Handicap: White 16, Black 15</option><option value="w2">Handicap: White 17, Black 15</option><option value="w3">Handicap: White 18, Black 15</option><option value="b1">Handicap: Black 16, White 15</option><option value="b2">Handicap: Black 17, White 15</option><option value="b3">Handicap: Black 18, White 15</option></select>
+</div>
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <select id="side" aria-label="Your side"></select>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+  <label class="f"><input type="checkbox" id="showHL" checked> Show highlights</label>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="status" aria-live="polite"></div>
+<div class="bar" id="rmbar" hidden><button class="ctl primary" id="rmgo">Remove row</button></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening moves <input id="simR" type="number" min="0" max="20" value="4"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - GIPF basic rules, hexagonal geometry (37 spots, 24 dots, 21 lines), pushes, row removal
+   2. ENGINE           - iterative-deepening alpha-beta over "full moves" (all consecutive decisions of one player), simulations
+   3. INTERFACE        - SVG board, click handling, controls
+   Cells: cube coordinates (x,y,z), x+y+z=0, radius <= 4: 61 cells. Radius <= 3 are spots (play area), radius 4 the dots.
+   Columns A..I are x = -4..4 (vertical lines); within a column points are numbered from the bottom (E1 faces White).
+   A state is {b:cell values (0 empty, 1 White, 2 Black), res:[reserve W,B], cap:[pieces of W,B captured], turn,
+               ph:0 push / 1 choose a row to remove, cause:player whose push is being resolved, stage:0 cause's rows, 1 other's, 2 done,
+               w:winner (-1 none), mv:{by,dot,to,sh:pushed spots,rem:emptied spots}, ev:text}.
+   A decision is a push (dot entry) or, when crossing rows leave a choice, the row to remove. Each decision is one history step.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var HC="0",HH=Math.sqrt(3)/2,NC=0,CX=[],CY=[],CZ=[],PX=[],PY=[],RAD=[],NAME=[],ISSPOT=[],SPOTS=[],DOTS=[],NB=[],ENT=[],ENTBY={},LINES=[],CW=[],IDM={};
+var DIR=[[0,1,-1],[1,0,-1],[1,-1,0],[0,-1,1],[-1,0,1],[-1,1,0]];
+var NM=["White","Black"],LN=["white","black"];
+var GAME={
+  title:"GIPF",
+  subtitle:function(){var h=handi();return "Kris Burm’s 1996 game, the first of the GIPF project. Basic rules: "+(h[0]===h[1]?"15 pieces each":"handicap game, White "+(h[0]+3)+" pieces, Black "+(h[1]+3))+". Push pieces in from the edge; four of a colour in a row are taken off. Run your opponent out of pieces to win."},
+  sides:[{name:"White"},{name:"Black"}],
+  rules:[
+  {h:"Board",items:[
+    "The board has 37 spots (the crossings of the play area) and 24 black dots at the ends of its 21 lines. Dots are not part of the play area; a piece waits on a dot only before it is pushed in.",
+    "Columns are lettered A–I from left to right and points numbered from the bottom of each column, so the dots run A1–A5, B1 and B6, … E1 and E9 … I1–I5. E1 points at White."]},
+  {h:"Start",items:[
+    "Each player has 15 pieces. Three of each colour start on the six corner spots, colours alternating (Black on E8, B2 and H2; White on E2, B5 and H5), so each player has 12 in the reserve.",
+    "For a handicap, the weaker player may take 1, 2 or 3 extra pieces in the reserve (the selector above the board).",
+    "White moves first."]},
+  {h:"A turn",items:[
+    "Every turn you must bring one piece from your reserve into play, in two steps: put it on any of the 24 dots, then push it along a line onto the next spot.",
+    "If that spot is occupied, the piece there (of either colour) moves one spot further along the line, and so on: the whole unbroken chain moves one spot, then the new piece takes the cleared spot.",
+    "A piece may never be pushed off the play area onto the dot at the far end, so a line that is completely full cannot be pushed into."]},
+  {h:"Taking pieces",items:[
+    "As soon as 4 pieces of one colour stand next to each other on a line, the player of that colour must take them off, together with every piece that directly extends that row on the same line (up to the first empty spot), whatever its colour.",
+    "Pieces of your own colour go back to your reserve; pieces of the other colour are captured and lost to your opponent.",
+    "It does not matter who caused the row: it is always taken by the player whose colour forms the four. Rows that do not cross are all taken; if two rows of the same colour cross, that player chooses which one to take (the other is then usually broken).",
+    "If both players have rows to take, the player who made the push takes first. Taking pieces is not a turn: after it the game goes on as normal."]},
+  {h:"End",items:[
+    "A player who has no piece left in the reserve when it is their turn cannot bring a piece into play and loses the game. There are no draws.",
+    "Recycling your own pieces back to the reserve keeps you alive, but the only way to win is by capturing your opponent’s pieces."]},
+  {h:"Computer",items:[
+    "Easy looks at its own move only, Medium also looks at your best reply, and Hard searches deeper for up to about 1.5 seconds (0.3 seconds a move in simulations).",
+    "Simulations count a game as unfinished after 600 decisions."]}],
+  stats:function(s,i){var n=0;for(var k=0;k<SPOTS.length;k++)if(s.b[SPOTS[k]]===i+1)n++;
+    return{big:s.res[i],text:"· "+n+" in play · "+s.cap[i]+" lost · reserve:"}},
+  describe:function(s){return s.ev||""}
+};
+function handi(){var e=[0,0];if(HC!=="0")e[HC.charAt(0)==="w"?0:1]=+HC.charAt(1);return[12+e[0],12+e[1]]}
+function build(){
+  var x,y,z,i,d;
+  for(x=-4;x<=4;x++)for(y=-4;y<=4;y++){z=-x-y;if(Math.abs(z)>4)continue;IDM[x+","+y]=CX.length;CX.push(x);CY.push(y);CZ.push(z)}
+  NC=CX.length;
+  for(i=0;i<NC;i++){PX.push(CX[i]*HH);PY.push(-(CY[i]-CZ[i])/2);RAD.push(Math.max(Math.abs(CX[i]),Math.abs(CY[i]),Math.abs(CZ[i])));
+    ISSPOT.push(RAD[i]<=3);(RAD[i]<=3?SPOTS:DOTS).push(i);CW.push([3,2,1,0,0][RAD[i]])}
+  for(i=0;i<NC;i++)NB.push(DIR.map(function(v){var k=IDM[(CX[i]+v[0])+","+(CY[i]+v[1])];return k===undefined?-1:k}));
+  for(x=-4;x<=4;x++){var col=[];for(i=0;i<NC;i++)if(CX[i]===x)col.push(i);
+    col.sort(function(a,b){return PY[b]-PY[a]});col.forEach(function(c,k){NAME[c]="ABCDEFGHI".charAt(x+4)+(k+1)})}
+  DOTS.forEach(function(c){ENTBY[c]=[];
+    for(d=0;d<6;d++){var n=NB[c][d];if(n<0||!ISSPOT[n])continue;var L=[];while(n>=0&&ISSPOT[n]){L.push(n);n=NB[n][d]}
+      ENTBY[c].push(ENT.length);ENT.push({dot:c,d:d,line:L,end:n});if(d<3)LINES.push(L)}});
+}
+build();
+function at(x,y){return IDM[x+","+y]}
+function newState(){
+  var b=new Uint8Array(NC),r=handi();
+  [[0,3,1],[3,0,0],[3,-3,1],[0,-3,0],[-3,0,1],[-3,3,0]].forEach(function(p){b[at(p[0],p[1])]=p[2]+1});
+  return{b:b,res:r,cap:[0,0],turn:0,ph:0,cause:1,stage:2,w:-1,mv:null,ev:""};
+}
+function clone(s){return{b:s.b.slice(),res:s.res.slice(),cap:s.cap.slice(),turn:s.turn,ph:s.ph,cause:s.cause,stage:s.stage,w:-1,mv:s.mv,ev:""}}
+// every row of player P: an unbroken occupied stretch of a line that holds 4 or more P pieces next to each other
+function findRows(b,P){
+  var out=[],p=P+1;
+  for(var l=0;l<LINES.length;l++){var L=LINES[l],seg=[],run=0,hit=false;
+    for(var i=0;i<=L.length;i++){var c=i<L.length?L[i]:-1;
+      if(c>=0&&b[c]){seg.push(c);if(b[c]===p){if(++run>=4)hit=true}else run=0}
+      else{if(hit)out.push(seg);seg=[];run=0;hit=false}}}
+  return out;
+}
+function crossing(rows){
+  for(var i=0;i<rows.length;i++)for(var j=i+1;j<rows.length;j++)for(var k=0;k<rows[i].length;k++)if(rows[j].indexOf(rows[i][k])>=0)return true;
+  return false;
+}
+function removeRow(st,P,row){
+  var back=0,capt=0,b=st.b,m=st.mv||{rem:[]};
+  row.forEach(function(c){var q=b[c]-1;if(q===P){st.res[P]++;back++}else{st.cap[q]++;capt++}b[c]=0});
+  st.mv={by:m.by,dot:m.dot,to:m.to,sh:m.sh,rem:(m.rem||[]).concat(row)};
+  st.ev=(st.ev+" "+NM[P]+" took a row of "+row.length+" ("+NAME[row[0]]+"–"+NAME[row[row.length-1]]+"): "+back+" back to the reserve"+(capt?", "+capt+" "+LN[1-P]+" captured":"")+".").trim();
+}
+// resolve the rows after a push or a removal: the pusher's rows first, then the other player's
+function settle(st){
+  while(st.stage<2){
+    var P=st.stage?1-st.cause:st.cause,rows=findRows(st.b,P);
+    if(!rows.length){st.stage++;continue}
+    if(!crossing(rows)){rows.forEach(function(r){removeRow(st,P,r)});continue}
+    st.turn=P;st.ph=1;return st;
+  }
+  var Q=1-st.cause;st.turn=Q;st.ph=0;
+  if(st.res[Q]<=0){st.w=st.cause;st.ev=(st.ev+" "+NM[Q]+" has no piece left in the reserve: "+NM[st.cause]+" wins.").trim()}
+  return st;
+}
+function openAt(s,e){var L=ENT[e].line;for(var k=0;k<L.length;k++)if(!s.b[L[k]])return k;return -1}
+function push(s,e){
+  var P=s.turn,E=ENT[e],L=E.line,k=openAt(s,e),i;
+  if(k<0)return null;
+  var st=clone(s),b=st.b;
+  for(i=k;i>0;i--)b[L[i]]=b[L[i-1]];
+  b[L[0]]=P+1;st.res[P]--;st.cause=P;st.stage=0;
+  st.mv={by:P,dot:E.dot,to:L[0],sh:L.slice(1,k+1),rem:[]};
+  st.ev=NM[P]+" pushed in at "+NAME[E.dot]+"–"+NAME[L[0]]+(k?", moving "+k+" piece"+(k>1?"s":"")+" along":"")+".";
+  return settle(st);
+}
+function applyRm(s,row){var st=clone(s);removeRow(st,s.turn,row);return settle(st)}
+function legal(s){
+  var out=[],e,ns;if(s.w>=0)return out;
+  if(s.ph===1){findRows(s.b,s.turn).forEach(function(r){out.push({row:r,ns:applyRm(s,r)})});return out}
+  for(e=0;e<ENT.length;e++){ns=push(s,e);if(ns)out.push({e:e,ns:ns})}
+  return out;
+}
+
+/* ================================ 2. ENGINE ================================ */
+var WIN=1e5,DEADLINE=0,ABORT=false,NODES=0;
+function hkey(s){return String.fromCharCode.apply(null,s.b)+s.res.join()+s.turn+s.ph+s.w}
+// all distinct results of the consecutive decisions of the player to move, until the other player must decide (or the game ends)
+function fullMoves(s){
+  var P=s.turn,out=[],seen={};
+  (function rec(st,seq){
+    if(st.w>=0||st.turn!==P){var k=hkey(st);if(!seen[k]){seen[k]=1;out.push({ns:st,seq:seq})}return}
+    legal(st).forEach(function(m){rec(m.ns,seq.concat([m.ns]))});
+  })(s,[]);
+  return out;
+}
+// evaluation for player P: pieces still owned (reserve + board), central spots, open lines of 2-3 own pieces, reserve danger
+function ev(s,P){
+  var b=s.b,on=[0,0],pos=[0,0],th=[0,0],i,j,k,v,q,L,n0,n1;
+  for(i=0;i<SPOTS.length;i++){v=b[SPOTS[i]];if(!v)continue;q=v-1;on[q]++;pos[q]+=CW[SPOTS[i]]}
+  for(i=0;i<LINES.length;i++){L=LINES[i];
+    for(j=0;j+4<=L.length;j++){n0=0;n1=0;for(k=0;k<4;k++){v=b[L[j+k]];if(v===1)n0++;else if(v===2)n1++}
+      if(!n1&&n0>=2)th[0]+=n0===3?3:.6;else if(!n0&&n1>=2)th[1]+=n1===3?3:.6}}
+  function side(q){var r=s.res[q],sc=10*(r+on[q])+.6*pos[q]+th[q];if(r<5)sc-=(5-r)*(5-r)*2.5;return sc}
+  return side(P)-side(1-P)+(s.turn===P?2:-2);
+}
+function nega(s,d,al,be){
+  if((++NODES&127)===0&&DEADLINE&&Date.now()>DEADLINE)ABORT=true;
+  if(ABORT)return 0;
+  var P=s.turn;
+  if(d<=0)return ev(s,P);
+  var ms=fullMoves(s),best=-1e9,i,v,m;
+  if(!ms.length)return ev(s,P);
+  for(i=0;i<ms.length;i++){m=ms[i];m.v=m.ns.w>=0?(m.ns.w===P?WIN:-WIN):ev(m.ns,P)}
+  ms.sort(function(a,b){return b.v-a.v});
+  if(ms[0].v>=WIN)return WIN+d;
+  if(d===1)return ms[0].v;
+  for(i=0;i<ms.length;i++){m=ms[i];
+    v=m.ns.w>=0?(m.ns.w===P?WIN+d:-WIN-d):-nega(m.ns,d-1,-be,-al);
+    if(v>best)best=v;if(best>al)al=best;if(al>=be)break}
+  return best;
+}
+var BUDGET=1500;
+function aiMove(s,lv){
+  var ms=fullMoves(s),P=s.turn,i,v,best=-1e9,pick=null,D;
+  if(!ms.length)return null;
+  for(i=0;i<ms.length;i++)if(ms[i].ns.w===P)return ms[i];
+  ms.forEach(function(m){m.v=m.ns.w>=0?-WIN:ev(m.ns,P)});
+  if(lv===1){ms.forEach(function(m){v=m.v+Math.random()*8;if(v>best){best=v;pick=m}});return pick}
+  if(lv===2){ms.forEach(function(m){v=(m.ns.w>=0?-WIN:-nega(m.ns,1,-1e9,1e9))+Math.random()*1.5;if(v>best){best=v;pick=m}});return pick}
+  ms.forEach(function(m){m.v+=Math.random()*.5});
+  ms.sort(function(a,b){return b.v-a.v});pick=ms[0];
+  DEADLINE=Date.now()+BUDGET;ABORT=false;NODES=0;
+  for(D=2;D<=10;D++){
+    var al=-1e9,bv=-1e9,bp=null;
+    for(i=0;i<ms.length;i++){var m=ms[i];
+      v=m.ns.w>=0?-WIN-D:-nega(m.ns,D-1,-1e9,-al);
+      if(ABORT)break;
+      m.v=v;if(v>bv){bv=v;bp=m}if(v>al)al=v}
+    if(ABORT)break;
+    pick=bp;ms.sort(function(a,b){return b.v-a.v});
+    if(bv>=WIN||bv<=-WIN)break;
+  }
+  DEADLINE=0;ABORT=false;
+  return pick;
+}
+var sim=null,LOCK=["vr","mode","side","level","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast","rmgo"];
+function runSim(){   // computer vs computer, to look for first/second-player advantage
+  if(sim){sim.stop=true;return}
+  var CAP=600,me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
+      done=0,w=[0,0],un=0,g=newState(),plies=0,lv=+$("level").value,lvName=$("level").options[$("level").selectedIndex].text,nm=NM,keep=BUDGET;
+  LOCK.forEach(function(i){$(i).disabled=true});
+  BUDGET=300;
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function finish(stopped){
+    sim=null;BUDGET=keep;$("sim").textContent="Simulation";
+    ["vr","mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("side").disabled=$("mode").value==="2p";
+    var mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games ("+$("vr").options[$("vr").selectedIndex].text+") at "+lvName+" level (computer vs computer), first "+RND+" turns random.\n"+
+      "First player ("+nm[0]+") won "+pc(w[0])+" ("+w[0]+" games, margin ±"+mg+" points at 95% confidence). Second player ("+nm[1]+") won "+pc(w[1])+" ("+w[1]+" games)."+(un?" Unfinished: "+un+".":"");
+    render();
+  }
+  function stepSim(){
+    if(me.stop){finish(true);return}
+    var t0=Date.now(),m,ms;
+    while(Date.now()-t0<40){
+      if(g.w>=0||plies>=CAP){
+        if(g.w>=0)w[g.w]++;else un++;
+        done++;g=newState();plies=0;
+        if(done>=TOTALG){finish(false);return}
+        continue;
+      }
+      if(plies<RND){ms=fullMoves(g);m=ms[Math.floor(Math.random()*ms.length)]}
+      else m=aiMove(g,lv);
+      if(!m){g.w=1-g.turn;continue}
+      plies+=m.seq.length;g=m.ns;if(lv===3)break;
+    }
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG;
+    setTimeout(stepSim,0);
+  }
+  stepSim();
+}
+
+/* =============================== 3. INTERFACE =============================== */
+var hist,redo=[],view=null,over,busy,note="",selDot=-1,rsel=-1;   // view: null = live position, otherwise the index being reviewed
+var GOLD="#e0a800",GREEN="#2e9e4f",RMC="#e8672a",PR=.4;
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}   // every position, including those that can still be redone
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function clearSel(){selDot=-1;rsel=-1}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";clearSel();render();
+}
+// Undo/Redo while reviewing: leave review and play on from the reviewed position (in computer mode, from the nearest position where it is the human's turn)
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if($("mode").value==="ai"){
+    j=k;while(j>=0&&j<Ln.length&&Ln[j].w<0&&Ln[j].turn!==+$("side").value)j+=dir;
+    if(j>=0&&j<Ln.length)k=j;
+  }
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";clearSel();over=false;render();maybeAI();
+}
+function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").value}
+function start(){
+  HC=$("vr").value;
+  $("gsub").textContent=GAME.subtitle();
+  hist=[newState()];redo=[];view=null;note="";clearSel();$("level").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI();
+}
+function f3(v){return Math.round(v*1000)/1000}
+function hexp(R){var p=[];for(var k=0;k<6;k++){var a=(k*60-90)*Math.PI/180;p.push(f3(R*Math.cos(a))+","+f3(R*Math.sin(a)))}return p.join(" ")}
+var DEFS='<defs>'+
+  '<linearGradient id="gG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#d6d8da"/><stop offset="1" stop-color="#b9bcbf"/></linearGradient>'+
+  '<linearGradient id="gW" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fbfbfa"/><stop offset="1" stop-color="#e9eaea"/></linearGradient>'+
+  '<pattern id="pD" width=".16" height=".16" patternUnits="userSpaceOnUse"><circle cx=".08" cy=".08" r=".012" fill="#7d8287" fill-opacity=".35"/></pattern>'+
+  '<radialGradient id="gI" cx=".38" cy=".32" r=".8"><stop offset="0" stop-color="#fffdf4"/><stop offset=".55" stop-color="#f2ead2"/><stop offset="1" stop-color="#d9cca8"/></radialGradient>'+
+  '<radialGradient id="gIc" cx=".6" cy=".65" r=".7"><stop offset="0" stop-color="#f6efd9"/><stop offset="1" stop-color="#e2d6b4"/></radialGradient>'+
+  '<radialGradient id="gK" cx=".36" cy=".3" r=".8"><stop offset="0" stop-color="#6d6d6d"/><stop offset=".3" stop-color="#262626"/><stop offset="1" stop-color="#030303"/></radialGradient>'+
+  '<radialGradient id="gKc" cx=".62" cy=".66" r=".7"><stop offset="0" stop-color="#232323"/><stop offset="1" stop-color="#070707"/></radialGradient>'+
+  '<filter id="fSh" x="-40%" y="-40%" width="180%" height="180%"><feDropShadow dx=".04" dy=".09" stdDeviation=".055" flood-color="#000" flood-opacity=".4"/></filter>'+
+  '</defs>';
+// a piece as in the photograph: a thick disc with a raised rim and a recessed centre (ivory or glossy black)
+function piece(x,y,v,extra){
+  var k=v===2,side=k?"#000":"#b3a57f",o='<g'+(extra||"")+' pointer-events="none">';
+  o+='<circle cx="'+f3(x)+'" cy="'+f3(y+.07)+'" r="'+PR+'" fill="'+side+'" filter="url(#fSh)"/>';
+  o+='<circle cx="'+f3(x)+'" cy="'+f3(y)+'" r="'+PR+'" fill="url(#'+(k?"gK":"gI")+')" stroke="'+(k?"#000":"#a8996f")+'" stroke-width=".02"/>';
+  o+='<circle cx="'+f3(x)+'" cy="'+f3(y)+'" r="'+f3(PR*.68)+'" fill="url(#'+(k?"gKc":"gIc")+')" stroke="'+(k?"#4a4a4a":"#fffaea")+'" stroke-width=".035"/>';
+  o+='<circle cx="'+f3(x)+'" cy="'+f3(y+.012)+'" r="'+f3(PR*.68+.022)+'" fill="none" stroke="'+(k?"#000":"#c7b98f")+'" stroke-opacity=".7" stroke-width=".018"/>';
+  o+='<ellipse cx="'+f3(x-PR*.4)+'" cy="'+f3(y-PR*.5)+'" rx="'+f3(PR*.28)+'" ry="'+f3(PR*.12)+'" fill="#fff" fill-opacity="'+(k?.28:.55)+'" transform="rotate(-35 '+f3(x-PR*.4)+' '+f3(y-PR*.5)+')"/>';
+  return o+'</g>';
+}
+function ring(c,r,col,w,dash){return'<circle cx="'+f3(PX[c])+'" cy="'+f3(PY[c])+'" r="'+r+'" fill="none" stroke="'+col+'" stroke-width="'+w+'"'+(dash?' stroke-dasharray="'+dash+'"':'')+' pointer-events="none"/>'}
+function render(){
+  var br=browsing(),s=shown(),h=[],P=s.turn,i,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,mv=s.mv,HL=$("showHL").checked;
+  over=s.w>=0;
+  var canAct=!br&&!over&&humanTurn()&&!lock,tg={},rows=[];
+  if(canAct&&s.ph===0&&selDot>=0)ENTBY[selDot].forEach(function(e){var k=openAt(s,e);if(k>=0)tg[ENT[e].line[0]]={e:e,k:k}});
+  if(canAct&&s.ph===1){rows=findRows(s.b,P);if(rsel>=rows.length)rsel=-1}
+  h.push('<svg viewBox="-4.6 -5.2 9.2 10.4" role="img" aria-label="GIPF board" font-family="system-ui,sans-serif">'+DEFS);
+  // grey outer area, white play area with a fine dot texture
+  h.push('<polygon points="'+hexp(5.05)+'" fill="#9a9ea2" stroke="#9a9ea2" stroke-width=".2" stroke-linejoin="round" transform="translate(.03 .06)" opacity=".5"/>');
+  h.push('<polygon points="'+hexp(5)+'" fill="url(#gG)" stroke="#a9adb1" stroke-width=".05" stroke-linejoin="round"/>');
+  h.push('<polygon points="'+hexp(3)+'" fill="url(#gW)"/><polygon points="'+hexp(3)+'" fill="url(#pD)"/>');
+  // the 21 lines, dot to dot, and the dots
+  ENT.forEach(function(E){if(E.d<3)h.push('<line x1="'+f3(PX[E.dot])+'" y1="'+f3(PY[E.dot])+'" x2="'+f3(PX[E.end])+'" y2="'+f3(PY[E.end])+'" stroke="#111" stroke-width=".045"/>')});
+  DOTS.forEach(function(c){h.push('<circle cx="'+f3(PX[c])+'" cy="'+f3(PY[c])+'" r=".17" fill="#111"/>')});
+  // coordinates: the name of the end dot above and below every column, as in the rule book
+  (function(){
+    function lab(x,y,t){h.push('<text x="'+f3(x)+'" y="'+f3(y)+'" font-size=".26" font-weight="700" text-anchor="middle" dominant-baseline="central" fill="#4b5157" pointer-events="none">'+t+'</text>')}
+    for(var x=-4;x<=4;x++){var top=-1,bot=-1;for(var c=0;c<NC;c++)if(CX[c]===x){if(top<0||PY[c]<PY[top])top=c;if(bot<0||PY[c]>PY[bot])bot=c}
+      lab(PX[top],PY[top]-.45,NAME[top]);lab(PX[bot],PY[bot]+.45,NAME[bot])}
+  })();
+  // pieces
+  SPOTS.forEach(function(c){if(s.b[c])h.push(piece(PX[c],PY[c],s.b[c]))});
+  if(HL){
+    if(mv){
+      if(mv.dot>=0&&mv.dot!==undefined)h.push(ring(mv.dot,.27,GOLD,.07));
+      if(mv.to!==undefined&&s.b[mv.to])h.push(ring(mv.to,.47,GOLD,.07));
+      (mv.sh||[]).forEach(function(c){if(s.b[c])h.push(ring(c,.47,GOLD,.05,".14 .09"))});
+      (mv.rem||[]).forEach(function(c){if(!s.b[c])h.push('<circle cx="'+f3(PX[c])+'" cy="'+f3(PY[c])+'" r=".11" fill="'+GOLD+'" stroke="#6b5400" stroke-width=".02" pointer-events="none"/>')});
+    }
+    if(selDot>=0&&canAct)h.push(ring(selDot,.29,"#1d6fd6",.08));
+    rows.forEach(function(r,k){r.forEach(function(c){h.push(ring(c,.46,RMC,k===rsel?.1:.045))})});
+    if(rsel>=0)rows[rsel].forEach(function(c){var x=PX[c],y=PY[c],d=.16;
+      h.push('<path d="M'+f3(x-d)+' '+f3(y-d)+'L'+f3(x+d)+' '+f3(y+d)+'M'+f3(x+d)+' '+f3(y-d)+'L'+f3(x-d)+' '+f3(y+d)+'" stroke="'+RMC+'" stroke-width=".08" stroke-linecap="round" pointer-events="none"/>')});
+  }
+  // click targets: every dot and spot; push targets carry a green dot and a hover preview of the result
+  for(i=0;i<NC;i++){var x=f3(PX[i]),y=f3(PY[i]),t=tg[i];
+    if(t){var L=ENT[t.e].line,pv='<g class="pv">';
+      for(var j=0;j<=t.k;j++)pv+=piece(PX[L[j]],PY[L[j]],j?s.b[L[j-1]]:P+1);
+      pv+='</g>';
+      h.push('<g class="sl" data-i="'+i+'">'+(HL?pv+'<circle cx="'+x+'" cy="'+y+'" r=".13" fill="'+GREEN+'" stroke="#fff" stroke-opacity=".7" stroke-width=".03" pointer-events="none"/>':'')+
+        '<circle cx="'+x+'" cy="'+y+'" r=".5" fill="#000" fill-opacity="0"/></g>')}
+    else h.push('<circle class="ck" data-i="'+i+'" cx="'+x+'" cy="'+y+'" r="'+(ISSPOT[i]?.5:.42)+'" fill="#000" fill-opacity="0"/>');
+  }
+  h.push('</svg>');
+  $("board").innerHTML=h.join("");
+  var st;
+  for(i=0;i<2;i++){var tt=GAME.stats(s,i);$("s"+i).textContent=tt.big;$("d"+i).textContent=tt.text;
+    $("p"+i).className="pl"+(!over&&s.turn===i?" on":"")}
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)st="Game over: "+NM[s.w]+" wins.";
+  else if(!humanTurn())st=NM[P]+" to "+(s.ph?"take a row":"move")+" (computer thinking…)";
+  else if(s.ph===1)st=NM[P]+": your rows cross. "+(rsel<0?"Click a piece of the row you want to take.":"Press Remove row, or click another row.");
+  else if(selDot>=0)st=NM[P]+": click a green spot to push in from "+NAME[selDot]+", or choose another dot.";
+  else st=NM[P]+" to move: click a dot at the edge, then the spot to push into.";
+  $("status").textContent=st;
+  $("rmbar").hidden=!(canAct&&s.ph===1);
+  $("rmgo").disabled=lock||rsel<0;
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT;
+}
+function play(ns){hist.push(ns);redo=[];note="";clearSel();render();maybeAI()}
+function click(i){
+  if(over||busy||sim||browsing()||!humanTurn())return;
+  var s=cur(),P=s.turn,k;note="";
+  if(s.ph===1){
+    var rows=findRows(s.b,P),inr=[];
+    rows.forEach(function(r,n){if(r.indexOf(i)>=0)inr.push(n)});
+    if(!inr.length)note="Click a piece of one of the rows marked with orange rings.";
+    else{k=inr.indexOf(rsel);rsel=inr[(k+1)%inr.length]}
+    render();return;
+  }
+  if(ISSPOT[i]){
+    if(selDot>=0){var E=ENTBY[selDot].filter(function(e){return ENT[e].line[0]===i})[0];
+      if(E!==undefined){if(openAt(s,E)<0)note="That line is full: no piece may be pushed off the board.";else{play(push(s,E));return}}
+      else note="That spot is not next to "+NAME[selDot]+". Click a green spot, or another dot."}
+    else note="Start on a black dot at the edge (step 1), then click the spot to push into (step 2).";
+    render();return;
+  }
+  if(selDot===i){selDot=-1;render();return}
+  if(!ENTBY[i].some(function(e){return openAt(s,e)>=0})){note="Every line from "+NAME[i]+" is full: no piece may be pushed off the board.";selDot=-1;render();return}
+  selDot=i;render();
+}
+function maybeAI(){
+  if(over||sim||$("mode").value!=="ai"||cur().w>=0||cur().turn===+$("side").value)return;
+  busy=true;render();
+  setTimeout(function(){
+    var c=cur(),m=aiMove(c,+$("level").value);busy=false;
+    if(m){m.seq.forEach(function(x){hist.push(x)});redo=[]}
+    render();maybeAI();
+  },60);
+}
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+function li(x){return"<li>"+(typeof x==="string"?x:x.t+"<ul>"+x.sub.map(li).join("")+"</ul>")+"</li>"}
+$("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+$("side").innerHTML=GAME.sides.map(function(x,i){return'<option value="'+i+'">You are '+x.name+(i?"":" (first)")+'</option>'}).join("");
+for(var i=0;i<2;i++)$("n"+i).textContent=GAME.sides[i].name;
+$("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
+$("new").onclick=start;$("sim").onclick=runSim;$("showHL").onchange=render;
+$("rmgo").onclick=function(){
+  if(busy||sim||browsing()||rsel<0)return;
+  var s=cur();if(s.ph!==1)return;var rows=findRows(s.b,s.turn);if(rows[rsel])play(applyRm(s,rows[rsel]));
+};
+$("mode").onchange=$("side").onchange=$("vr").onchange=start;
+function aiSide(){return $("mode").value==="ai"&&cur().turn!==+$("side").value}
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  hist.push(redo.pop());
+  while(redo.length&&aiSide())hist.push(redo.pop());
+  note="";clearSel();render();
+};
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;note="";clearSel();render();maybeAI();
+};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+start();
+})();
+</script>
+</body>
+</html>
