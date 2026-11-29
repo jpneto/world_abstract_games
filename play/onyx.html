@@ -1,0 +1,516 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Onyx</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--panel:#1f271c;--line:#37422f}
+[hidden]{display:none!important}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1140px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:880px){.layout{grid-template-columns:minmax(0,680px) minmax(290px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:100%;max-width:680px;margin:0 auto;touch-action:manipulation}
+#board .sl{cursor:pointer}
+#board .sl .pv{opacity:0;transition:opacity .08s}
+#board .sl:hover .pv{opacity:.6}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend">Click an empty point to place a piece; hovering shows where it would go. Pieces go on the corners of the triangles and squares, or on the centre of a silver square while none of its four corners is occupied. Burgundy links the top and bottom edges (burgundy bars), Ivory links the left and right edges (ivory bars); corner points count for both edges. Completing a square with your two pieces on one diagonal and the opponent’s two on the other, while its centre is empty, captures the opponent’s pair. The gold ring marks the last piece placed, red dashed rings mark the points just emptied by a capture, and gold dots mark the winning chain. Untick “Show highlights” to show only the board and pieces.</p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="size" aria-label="Board size"><option value="12" selected>12×12 points (original)</option><option value="13">13×13 points</option><option value="15">15×15 points</option><option value="19">19×19 points</option></select>
+  <select id="vr" aria-label="Variant"><option value="0" selected>Swap rule (official)</option><option value="1">No swap rule</option></select>
+</div>
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <select id="side" aria-label="Your side"></select>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+  <button class="ctl" id="swap" hidden>Swap sides</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+  <label class="f"><input type="checkbox" id="showHL" checked> Show highlights</label>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="status" aria-live="polite"></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening moves <input id="simR" type="number" min="0" max="20" value="2"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - Onyx rules, board geometry (snub square grid), captures, connection test, moves
+   2. ENGINE           - edge-distance evaluation with virtual links, threat and capture scan, beam negamax, simulations
+   3. INTERFACE        - SVG board, click handling, controls
+   Board: N×N corner points (c,r), r=0 at the top, index r*N+c. Cells (i,j) between them: cells with i+j odd are the
+   silver squares (each also has a midpoint, index NPT+k); the others are split into two triangles by one diagonal
+   (anti-diagonal on even rows j, main diagonal on odd rows), so every point lies on exactly one such diagonal.
+   Links: all grid sides, the triangle diagonals, and each square midpoint to its four corners.
+   A state is {b: points (0 empty, 1 Burgundy, 2 Ivory), turn: 0 Burgundy / 1 Ivory, n: moves made,
+               sw: sides swapped (the players exchanged colours), lost: pieces captured from each colour,
+               w: winner (-1 none, 0/1, 2 draw), win: winning chain, mv: {t:"p"|"w", to, cap, by}, ev}.
+   Every placement and the swap are one history step each.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var N=12,NPT,NN,NB,NBS,MIDC,SQOF,EDG,PX,PY,BRG,ETP,START,VAR=0,INF=1e6,QS=2-Math.sqrt(3),
+    SRCM=[1,4],SNKM=[2,8];   // edge bits: 1 top, 2 bottom, 4 left, 8 right; Burgundy links 1-2, Ivory 4-8
+var GAME={
+  title:"Onyx",
+  subtitle:function(){return "Larry Back’s connection game with captures (2000). "+N+"×"+N+" points"+(N===12?" (the original board)":"")+(VAR===0?", with the swap rule":"")+". Burgundy links top and bottom, Ivory links left and right."},
+  sides:[{name:"Burgundy",color:"#7d1d32",dark:"#4a0e1c",hl:"#c46a7d",goal:"top–bottom"},{name:"Ivory",color:"#f3ecd6",dark:"#a89a76",hl:"#ffffff",goal:"left–right"}],
+  rules:[
+  {h:"Board",items:[
+    "The board is made of interlocking squares and triangles; each square is divided into four triangles by its diagonals, which cross at the square’s midpoint. Pieces are placed on the points: the corners of the triangles and squares, and the midpoints of the squares.",
+    "The original board has 12 points along each side. Larger boards (13, 15 and 19 points per side) give deeper but longer games.",
+    "Before the game, four Burgundy and four Ivory pieces are placed: Burgundy on the two outside corners of the middle square on the left side and on the right side, Ivory on the two outside corners of the middle square on the top side and on the bottom side."]},
+  {h:"Play",items:[
+    "Burgundy (the Black of the original rules) moves first. Players then alternate; on each move a player must place one piece of their colour on an empty point. Pieces never move.",
+    "A piece may not be placed on the midpoint of a square if any of that square’s four corners is occupied.",
+    "Burgundy wins with an unbroken chain of Burgundy pieces from a top edge point to a bottom edge point. Ivory wins with an unbroken chain of Ivory pieces from a left edge point to a right edge point. The four corner points of the board belong to both edges that meet there. Chains run along the lines of the board, including the lines from a square’s corners to its midpoint.",
+    "There is no draw rule: someone always wins in practice. (Repeated positions are possible only if both players cooperate.)"]},
+  {h:"Captures",items:[
+    "If the midpoint of a square is empty and a player places a piece on a corner of that square so that both players have two pieces on diagonally opposite corners, the opponent’s two pieces on that square are captured and removed. The points can be played again later.",
+    "Only the player who completes the square captures. A square whose midpoint is occupied can never produce a capture.",
+    "One piece can complete two squares at once; then all four captured pieces are removed."]},
+  {h:"Swap rule (official)",items:[
+    "In the official rules no colour is assigned at first: one player places a Burgundy piece, then the other player chooses which colour to continue with, and whoever is Ivory moves next.",
+    "Here that is played as a swap: after Burgundy’s first move, the second player may press Swap sides to take over Burgundy (and that piece); the first player then plays Ivory and moves next. Sides may be swapped only at that moment.",
+    "Choose “No swap rule” to play without it; Burgundy then has the first-move advantage."]},
+  {h:"Notation",items:[
+    "Corner points are named by column letter and row number (A1 is the bottom-left corner). A square’s midpoint is named by the two letters and two numbers of its corners, such as DE910. A move that captures one pair is followed by *, two pairs by **."]}],
+  stats:function(s,i){var n=0;for(var x=0;x<NN;x++)if(s.b[x]===i+1)n++;
+    return{big:n,text:"· lost "+s.lost[i]+" · pieces:"}},
+  describe:function(s){return s.ev||""}
+};
+function P2(c,r){return r*N+c}
+function build(n){
+  N=n;NPT=n*n;var c,r,i,j,x,y,k,mids=[],seen;
+  for(j=0;j<n-1;j++)for(i=0;i<n-1;i++)if((i+j)%2===1)mids.push([i,j]);
+  NN=NPT+mids.length;NB=[];NBS=[];for(x=0;x<NN;x++){NB.push([]);NBS.push({})}
+  function E(a,b){NB[a].push(b);NB[b].push(a);NBS[a][b]=1;NBS[b][a]=1}
+  for(r=0;r<n;r++)for(c=0;c<n;c++){if(c<n-1)E(P2(c,r),P2(c+1,r));if(r<n-1)E(P2(c,r),P2(c,r+1))}
+  for(j=0;j<n-1;j++)for(i=0;i<n-1;i++)if((i+j)%2===0){if(j%2===0)E(P2(i+1,j),P2(i,j+1));else E(P2(i,j),P2(i+1,j+1))}
+  MIDC=[];SQOF=[];for(x=0;x<NPT;x++)SQOF.push([]);
+  EDG=new Uint8Array(NN);PX=new Float64Array(NN);PY=new Float64Array(NN);
+  for(x=0;x<NPT;x++){c=x%n;r=(x/n)|0;EDG[x]=(r===0?1:0)|(r===n-1?2:0)|(c===0?4:0)|(c===n-1?8:0);PX[x]=c+(r%2)*QS;PY[x]=r+(c%2)*QS}
+  mids.forEach(function(m,k){var id=NPT+k,a=[P2(m[0],m[1]),P2(m[0]+1,m[1]),P2(m[0]+1,m[1]+1),P2(m[0],m[1]+1)];   // TL, TR, BR, BL
+    MIDC[id]=a;PX[id]=0;PY[id]=0;a.forEach(function(y){E(id,y);SQOF[y].push(id);PX[id]+=PX[y]/4;PY[id]+=PY[y]/4})});
+  // two-step links: y two steps from x with at least two common neighbours (an empty pair of them cannot both be cut)
+  BRG=[];ETP=[];
+  for(x=0;x<NN;x++){var cm={},L=[];
+    NB[x].forEach(function(z){NB[z].forEach(function(y){if(y!==x&&!NBS[x][y]){(cm[y]=cm[y]||[]).push(z)}})});
+    for(y in cm)if(cm[y].length>=2)L.push([+y,cm[y]]);
+    BRG[x]=L;L=[];
+    if(x<NPT)[1,2,4,8].forEach(function(e){if(EDG[x]&e)return;var t=NB[x].filter(function(z){return EDG[z]&e});if(t.length>=2)L.push([e,t])});
+    ETP[x]=L}
+  flat();
+  // starting pieces: the outside corners of the middle square of each side
+  function mid(side){var best=-1,bd=1e9,t,i2,j2,cc=(n-2)/2;
+    for(t=0;t<n-1;t++){i2=side==="L"?0:side==="R"?n-2:t;j2=side==="T"?0:side==="B"?n-2:t;
+      if((i2+j2)%2===1&&Math.abs(t-cc)<bd){bd=Math.abs(t-cc);best=t}}
+    return best}
+  var tL=mid("L"),tR=mid("R"),tT=mid("T"),tB=mid("B");
+  START=[[P2(0,tL),P2(0,tL+1),P2(n-1,tR),P2(n-1,tR+1)],[P2(tT,0),P2(tT+1,0),P2(tB,n-1),P2(tB+1,n-1)]];
+}
+function colL(c){return String.fromCharCode(65+c)}
+function cn(x){
+  if(x<NPT)return colL(x%N)+(N-((x/N)|0));
+  var a=MIDC[x],c=a[0]%N,r=(a[0]/N)|0;return colL(c)+colL(c+1)+(N-r-1)+(N-r)}
+function cornersEmpty(b,m){var a=MIDC[m];return !b[a[0]]&&!b[a[1]]&&!b[a[2]]&&!b[a[3]]}
+function canPlace(b,x){return !b[x]&&(x<NPT||cornersEmpty(b,x))}
+function mk(b,turn,n,sw,lost,mv,ev){return{b:b,turn:turn,n:n,sw:sw,lost:lost,w:-1,win:null,mv:mv,ev:ev||"",K:null}}
+function newState(){var b=new Uint8Array(NN);START[0].forEach(function(x){b[x]=1});START[1].forEach(function(x){b[x]=2});return mk(b,0,0,0,[0,0],null,"")}
+function canSwap(s){return VAR===0&&s.w<0&&s.n===1&&s.turn===1&&!!s.mv&&s.mv.t==="p"}
+// pieces removed when player me (1/2) has just placed on point x of board b (b already holds the new piece)
+function capsAt(b,x,me){
+  var out=[],op=3-me,i,k,a,m,L;
+  if(x>=NPT)return out;L=SQOF[x];
+  for(i=0;i<L.length;i++){m=L[i];if(b[m])continue;a=MIDC[m];k=a.indexOf(x);
+    if(b[a[(k+2)%4]]===me&&b[a[(k+1)%4]]===op&&b[a[(k+3)%4]]===op)out.push(a[(k+1)%4],a[(k+3)%4])}
+  return out}
+// the chain of player me through x, if it links that player's two edges
+function chainAt(b,x,me){
+  var P=me-1,q=[x],seen={},h,y,L,i,m=0;seen[x]=1;
+  for(h=0;h<q.length;h++){y=q[h];m|=EDG[y];L=NB[y];for(i=0;i<L.length;i++)if(b[L[i]]===me&&!seen[L[i]]){seen[L[i]]=1;q.push(L[i])}}
+  return (m&SRCM[P])&&(m&SNKM[P])?q:null}
+function place(s,x){
+  var P=s.turn,me=P+1,nm=GAME.sides[P].name,b=s.b.slice(),cap,lost=s.lost.slice(),ns,w,i,txt;
+  b[x]=me;cap=capsAt(b,x,me);
+  for(i=0;i<cap.length;i++)b[cap[i]]=0;
+  lost[1-P]+=cap.length;
+  txt=nm+" placed a piece on "+cn(x)+(cap.length?(cap.length>2?"**":"*")+", capturing "+GAME.sides[1-P].name+"’s "+cap.map(cn).join(", ")+".":".");
+  var mv={t:"p",to:[x],cap:cap,by:P};
+  w=chainAt(b,x,me);
+  if(w){ns=mk(b,P,s.n+1,s.sw,lost,mv,txt+" "+nm+" links "+GAME.sides[P].goal+" and wins!");ns.w=P;ns.win=w;return ns}
+  ns=mk(b,1-P,s.n+1,s.sw,lost,mv,txt);
+  for(i=0;i<NN;i++)if(canPlace(b,i))return ns;
+  ns.w=2;ns.ev=txt+" No legal move is left and nobody is linked: the game is a draw.";return ns}
+function swapIt(s){
+  var ns=mk(s.b,s.turn,s.n+1,1-s.sw,s.lost,{t:"w",to:s.mv.to.slice(),cap:[],by:1},"Sides swapped: the second player takes over Burgundy and its piece on "+cn(s.mv.to[0])+"; the first player now plays Ivory and moves next.");
+  return ns}
+function legalPts(s){var o=[],x;if(s.w>=0)return o;for(x=0;x<NN;x++)if(canPlace(s.b,x))o.push(x);return o}
+function randMove(s){var E=legalPts(s);return E.length?place(s,E[Math.floor(Math.random()*E.length)]):null}
+
+/* ================================ 2. ENGINE ================================ */
+/* Distances in half-pieces: an empty playable point costs 2, an own piece 0; enemy pieces and midpoints that can no
+   longer be played are walls. A point also links to each two-step partner with two empty common neighbours at its cost + 1
+   (two Burgundy pieces on opposite corners of a square with both other corners empty are linked this way: if Ivory takes
+   one corner, Burgundy takes the other, which joins them and prevents the capture). A point next to two empty edge points
+   is virtually on that edge. A player's speed is the cheapest chain through any point (top distance + bottom distance).
+   The threat scan finds every point that wins at once and every point that captures, for both players, so forced
+   blocks, captures that break a chain and double threats are seen one move deeper than the search depth. */
+var BK=[[],[],[],[]],EVM=1;
+function costs(b,me){
+  var C=new Int32Array(NN),x,op=3-me;
+  for(x=0;x<NN;x++)C[x]=b[x]===me?0:b[x]===op?INF:(x>=NPT&&!cornersEmpty(b,x))?INF:2;
+  return C}
+function dial(C,D,src,sd){
+  var i,j,k,x,n,nd,L,bk,cur=0,pend=0,cnt,z;
+  D.fill(INF);for(i=0;i<4;i++)BK[i].length=0;
+  for(i=0;i<src.length;i++){x=src[i];if(sd[i]<D[x]){D[x]=sd[i];BK[sd[i]&3].push(x);pend++}}
+  while(pend>0){bk=BK[cur&3];
+    for(j=0;j<bk.length;j++){x=bk[j];pend--;if(D[x]!==cur)continue;
+      L=NB[x];for(k=0;k<L.length;k++){n=L[k];if(C[n]>=INF)continue;nd=cur+C[n];if(nd<D[n]){D[n]=nd;BK[nd&3].push(n);pend++}}
+      L=BRG[x];for(k=0;k<L.length;k++){n=L[k][0];if(C[n]>=INF)continue;cnt=0;
+        for(z=0;z<L[k][1].length;z++)if(C[L[k][1][z]]===2)cnt++;
+        if(cnt<2)continue;nd=cur+C[n]+1;if(nd<D[n]){D[n]=nd;BK[nd&3].push(n);pend++}}}
+    bk.length=0;cur++;if(cur>4*NN+8)break}}
+function pot(b,P){
+  var me=P+1,C=costs(b,me),DS=new Int32Array(NN),DT=new Int32Array(NN),FV=new Int32Array(NN),F=INF,x,k;
+  [SRCM[P],SNKM[P]].forEach(function(e,t){var src=[],sd=[],E,cnt,z;
+    for(x=0;x<NN;x++){if(C[x]>=INF)continue;
+      if(EDG[x]&e){src.push(x);sd.push(C[x]);continue}
+      E=ETP[x];for(k=0;k<E.length;k++)if(E[k][0]===e){cnt=0;for(z=0;z<E[k][1].length;z++)if(C[E[k][1][z]]===2)cnt++;if(cnt>=2){src.push(x);sd.push(C[x]+1)}}}
+    dial(C,t?DT:DS,src,sd)});
+  for(x=0;x<NN;x++){FV[x]=C[x]>=INF||DS[x]>=INF||DT[x]>=INF?INF:DS[x]+DT[x]-C[x];if(FV[x]<F)F=FV[x]}
+  return{F:F,FV:FV}}
+// empty points where player me would win at once
+function wins1(b,me){
+  var P=me-1,G=new Int32Array(NN).fill(-1),gm=[],n=0,out=[],x,q,h,y,L,i,m;
+  for(x=0;x<NN;x++)if(b[x]===me&&G[x]<0){q=[x];G[x]=n;m=0;
+    for(h=0;h<q.length;h++){y=q[h];m|=EDG[y];L=NB[y];for(i=0;i<L.length;i++)if(b[L[i]]===me&&G[L[i]]<0){G[L[i]]=n;q.push(L[i])}}
+    gm.push(m);n++}
+  for(x=0;x<NPT;x++){if(b[x])continue;m=EDG[x];L=NB[x];   // a playable midpoint has no occupied neighbour, so it never wins at once
+    for(i=0;i<L.length;i++){y=L[i];if(b[y]===me)m|=gm[G[y]]}
+    if((m&SRCM[P])&&(m&SNKM[P]))out.push(x)}
+  return out}
+// empty corner points where player me would capture
+function caps1(b,me){
+  var out=[],op=3-me,x,a,k,e,ne;
+  for(x=NPT;x<NN;x++){if(b[x])continue;a=MIDC[x];ne=0;
+    for(k=0;k<4;k++)if(!b[a[k]]){ne++;e=k}
+    if(ne===1&&b[a[(e+2)%4]]===me&&b[a[(e+1)%4]]===op&&b[a[(e+3)%4]]===op&&out.indexOf(a[e])<0)out.push(a[e])}
+  return out}
+function cache(s){if(!s.K)s.K={p:[null,null],w:[null,null,null],c:[null,null,null]};return s.K}
+function P_(s,P){var K=cache(s);if(!K.p[P])K.p[P]=pot(s.b,P);return K.p[P]}
+function W_(s,me){var K=cache(s);if(!K.w[me])K.w[me]=wins1(s.b,me);return K.w[me]}
+function C_(s,me){var K=cache(s);if(!K.c[me])K.c[me]=caps1(s.b,me);return K.c[me]}
+function speed(A){return A.F>=INF?400:A.F}
+// electrical resistance between player P's two edges: own pieces almost conduct, empty playable points have
+// resistance 1, enemy pieces and dead midpoints are cut out. Many parallel routes give a low resistance.
+var VV=null,RG=null,NBO=null,NBF=null,GRAD=null;
+function flat(){   // flattened neighbour lists and a starting voltage gradient for each player
+  var x,k,n=0;NBO=new Int32Array(NN+1);for(x=0;x<NN;x++){NBO[x]=n;n+=NB[x].length}NBO[NN]=n;NBF=new Int32Array(n);
+  for(x=0;x<NN;x++)for(k=0;k<NB[x].length;k++)NBF[NBO[x]+k]=NB[x][k];
+  GRAD=[new Float64Array(NN),new Float64Array(NN)];for(x=0;x<NN;x++){GRAD[0][x]=1-PY[x]/(N-1+QS);GRAD[1][x]=1-PX[x]/(N-1+QS)}
+  VV=new Float64Array(NN);RG=new Float64Array(NN)}
+function resist(b,P){
+  var me=P+1,op=3-me,x,y,k,e,it,sum,gs,v,d,dm,rs,src=SRCM[P],snk=SNKM[P],I=0,EPS=.02,G0=GRAD[P];
+  for(x=0;x<NN;x++){RG[x]=b[x]===me?EPS:b[x]===op?-1:(x>=NPT&&!cornersEmpty(b,x))?-1:1;VV[x]=G0[x]}
+  for(it=0;it<300;it++){dm=0;
+    for(x=0;x<NN;x++){rs=RG[x];if(rs<0)continue;sum=0;gs=0;e=NBO[x+1];
+      for(k=NBO[x];k<e;k++){y=NBF[k];if(RG[y]<0)continue;d=1/(rs+RG[y]);sum+=d*VV[y];gs+=d}
+      if(EDG[x]&src){d=1/rs;sum+=d;gs+=d}
+      if(EDG[x]&snk)gs+=1/rs;
+      if(gs===0)continue;
+      v=VV[x]+1.8*(sum/gs-VV[x]);if(v<0)v=0;else if(v>1)v=1;
+      d=v-VV[x];if(d<0)d=-d;if(d>dm)dm=d;VV[x]=v}
+    if(dm<5e-4)break}
+  for(x=0;x<NN;x++)if(RG[x]>=0&&(EDG[x]&src))I+=(1-VV[x])/RG[x];
+  return I>1e-9?1/I:1e9}
+function R_(s,P){var K=cache(s);if(!K.r)K.r=[null,null];if(K.r[P]===null)K.r[P]=resist(s.b,P);return K.r[P]}
+function ev(s){   // value for the player to move
+  var me=s.turn+1,op=3-me,v,cm=C_(s,me).length,co=C_(s,op).length;
+  if(W_(s,me).length)return 900;                     // wins with the next piece
+  if(W_(s,op).length>=2&&!cm)return -900;            // two winning points for the opponent and no capture to break them
+  v=EVM===1?3*Math.log(R_(s,op-1)/R_(s,me-1)):EVM===2?1.5*Math.log(R_(s,op-1)/R_(s,me-1))+(speed(P_(s,op))-speed(P_(s,me)))/4:(speed(P_(s,op))-speed(P_(s,me)))/2;
+  v+=.35*Math.min(cm,2)-.2*Math.min(co,2);          // capture chances
+  return v}
+function val1(ns,P){return ns.w>=0?(ns.w===2?0:ns.w===P?1000:-1000):ns.turn===P?ev(ns):-ev(ns)}
+// best candidate moves for the player to move, sorted, each {ns, v}
+function cands(s,k,nz){
+  var P=s.turn,me=P+1,op=3-me,b=s.b,wm=W_(s,me),wo,A,Bp,pre=[],out=[],x,i,ns,ka,kb,sc,cm,co,force={};
+  if(wm.length)return[{ns:place(s,wm[0]),v:1000}];
+  wo=W_(s,op);cm=C_(s,me);co=C_(s,op);
+  cm.forEach(function(x){force[x]=1});co.forEach(function(x){force[x]=1});
+  if(wo.length){   // must stop an immediate win: block a winning point, or capture
+    wo.forEach(function(x){force[x]=1});
+    for(x in force){x=+x;if(wo.indexOf(x)>=0||cm.indexOf(x)>=0){ns=place(s,x);out.push({ns:ns,v:val1(ns,P)})}}
+    if(out.length)return out.sort(function(a,b){return b.v-a.v})}
+  A=P_(s,me);Bp=P_(s,op);
+  for(x=0;x<NN;x++)if(canPlace(b,x)){
+    ka=A.FV[x]>=INF?60:A.FV[x]-A.F;kb=Bp.FV[x]>=INF?60:Bp.FV[x]-Bp.F;
+    sc=Math.min(ka,kb)+.35*Math.min(Math.max(ka,kb),12);
+    if(force[x])sc-=4;
+    pre.push({x:x,k:sc+Math.random()*.01})}
+  pre.sort(function(a,b){return a.k-b.k});pre=pre.slice(0,k+6);
+  for(i=0;i<pre.length;i++){ns=place(s,pre[i].x);out.push({ns:ns,v:val1(ns,P)+(nz?Math.random()*nz:0)})}
+  out.sort(function(a,b){return b.v-a.v});
+  return out.slice(0,k)}
+var ROOT=[0,10,12,12],BEAM=[0,8,7,6],NOISE=[0,1.5,.3,.08],T0=0,TMAX=1500;
+function term(ns,d,P){return ns.w===2?0:(ns.w===P?1:-1)*(1000+d)}
+function nega(s,d,al,be){
+  if(d===0)return ev(s);
+  var ms=cands(s,BEAM[d],0),best=-1e9,i,v;
+  if(!ms.length)return 0;
+  if(d===1)return ms[0].v;
+  for(i=0;i<ms.length;i++){v=child(ms[i].ns,d-1,al,be);if(v>best)best=v;if(best>al)al=best;if(al>=be)break}
+  return best}
+function child(ns,d,al,be){return ns.w>=0?(ns.w===2?0:1000+d):-nega(ns,d,-be,-al)}   // a finished game here means the mover won (or a draw)
+function centrality(x){var m=(N-1)/2;return Math.max(Math.abs(PX[x]-m),Math.abs(PY[x]-m))/m}
+function openMove(s){   // with the swap rule: a modest first piece, neither central (it would be taken over) nor on the edge
+  var L=[],x;for(x=0;x<NPT;x++)if(canPlace(s.b,x)){var c=centrality(x);if(c>=.5&&c<=.75)L.push(x)}
+  return place(s,L[Math.floor(Math.random()*L.length)])}
+// returns the next state chosen by the computer, or null
+function aiMove(s){
+  var lv=+$("level").value,P=s.turn,ms,i,v,best=-1e9,pick=null,f;
+  if(s.w>=0)return null;
+  if(s.n===0&&VAR===0)return openMove(s);
+  if(canSwap(s)){f=s.mv.to[0];if(centrality(f)<(lv>1?.45:.3))return swapIt(s)}
+  ms=cands(s,ROOT[lv],NOISE[lv]);
+  if(!ms.length)return null;
+  if(ms[0].ns.w===P||ms.length===1||lv===1)return ms[0].ns;
+  T0=Date.now();
+  for(i=0;i<ms.length;i++){
+    if(lv===3&&i>=3&&Date.now()-T0>TMAX)break;
+    v=child(ms[i].ns,lv-1,-1e9,1e9)+Math.random()*NOISE[lv];
+    if(v>best){best=v;pick=ms[i]}}
+  return pick.ns}
+var sim=null,LOCK=["size","vr","mode","side","level","new","undo","redo","swap","simN","simR","nFirst","nPrev","nNext","nLast"];
+function runSim(){   // computer vs computer, to look for first/second-player advantage
+  if(sim){sim.stop=true;return}
+  var CAP=3*NN,me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?2:+$("simR").value)),
+      done=0,w=[0,0,0],fw=0,un=0,sw=0,caps=0,g=newState(),plies=0,len=0,lvName=$("level").options[$("level").selectedIndex].text,nm=GAME.sides.map(function(x){return x.name});
+  LOCK.forEach(function(i){$(i).disabled=true});
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function finish(stopped){
+    sim=null;$("sim").textContent="Simulation";
+    ["size","vr","mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("side").disabled=$("mode").value==="2p";
+    var mg=done?(196*Math.sqrt((fw/done)*(1-fw/done)/done)).toFixed(1):"0";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games on "+N+"×"+N+(VAR===0?" with the swap rule":" without the swap rule")+" at "+lvName+" level (computer vs computer), first "+RND+" moves random.\n"+
+      "First player won "+pc(fw)+" ("+fw+" games, margin ±"+mg+" points at 95% confidence). By colour: "+nm[0]+" "+w[0]+", "+nm[1]+" "+w[1]+"."+(w[2]?" Draws: "+w[2]+".":"")+
+      (VAR===0?" Sides swapped in "+sw+" games.":"")+" Average length: "+(done?(len/done).toFixed(0):"n/a")+" moves, "+(done?(caps/done).toFixed(1):"n/a")+" pieces captured per game."+(un?" Unfinished: "+un+".":"");
+    render()}
+  function stepSim(){
+    if(me.stop){finish(true);return}
+    var t0=Date.now(),ns;
+    while(Date.now()-t0<40){
+      if(g.w>=0||plies>=CAP){
+        if(g.w>=0){w[g.w]++;if(g.w<2&&(g.w===0)!==(g.sw===1))fw++;caps+=g.lost[0]+g.lost[1]}else un++;
+        done++;len+=plies;g=newState();plies=0;
+        if(done>=TOTALG){finish(false);return}
+        continue}
+      ns=plies<RND&&!(VAR===0&&plies<2)?randMove(g):aiMove(g);
+      if(!ns){plies=CAP;continue}
+      if(ns.mv&&ns.mv.t==="w")sw++;
+      g=ns;plies++}
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG;
+    setTimeout(stepSim,0)}
+  stepSim()}
+
+/* =============================== 3. INTERFACE =============================== */
+var hist,redo=[],view=null,over,busy,note="";   // view: null = live position, otherwise the index being reviewed
+var GOLD="#e0a800",RED="#d0342c",SILVER="#c4c7cc",SILVER2="#aeb2b8",TRI="#fbfaf5",LINEC="#22262b",FRAME="#2b2d31",SR=.27;
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}   // every position, including those that can still be redone
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function hcol(s){return (+$("side").value)^s.sw}   // the colour the human plays in state s (computer mode)
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";render()}
+// Undo/Redo while reviewing: leave review and play on from the reviewed position (in computer mode, from the nearest position where it is the human's turn)
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if($("mode").value==="ai"){
+    j=k;while(j>=0&&j<Ln.length&&Ln[j].w<0&&Ln[j].turn!==hcol(Ln[j]))j+=dir;
+    if(j>=0&&j<Ln.length)k=j}
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";over=false;render();maybeAI()}
+function humanTurn(){return $("mode").value==="2p"||cur().turn===hcol(cur())}
+function start(){
+  build(+$("size").value);VAR=+$("vr").value;
+  $("gsub").textContent=GAME.subtitle();
+  hist=[newState()];redo=[];view=null;note="";$("level").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI()}
+function f3(v){return Math.round(v*1000)/1000}
+function ring(x,r,clr,w,dash){return'<circle cx="'+f3(PX[x])+'" cy="'+f3(PY[x])+'" r="'+r+'" fill="none" stroke="'+clr+'" stroke-width="'+w+'"'+(dash?' stroke-dasharray="'+dash+'"':'')+' pointer-events="none"/>'}
+function piece(x,v,cls){
+  var sd=GAME.sides[v-1],cx=f3(PX[x]),cy=f3(PY[x]),o=['<g'+(cls?' class="'+cls+'"':'')+' pointer-events="none">'];
+  o.push('<circle cx="'+f3(PX[x]+.025)+'" cy="'+f3(PY[x]+.04)+'" r="'+SR+'" fill="#000" fill-opacity=".3"/>');
+  o.push('<circle cx="'+cx+'" cy="'+cy+'" r="'+SR+'" fill="url(#g'+v+')" stroke="'+sd.dark+'" stroke-width=".03"/>');
+  o.push('<ellipse cx="'+f3(PX[x]-.08)+'" cy="'+f3(PY[x]-.1)+'" rx=".09" ry=".055" fill="#fff" fill-opacity="'+(v===1?.35:.7)+'" transform="rotate(-30 '+f3(PX[x]-.08)+' '+f3(PY[x]-.1)+')"/>');
+  o.push('</g>');return o.join("")}
+function pts(a){return a.map(function(y){return f3(PX[y])+","+f3(PY[y])}).join(" ")}
+function render(){
+  var br=browsing(),s=shown(),sd=GAME.sides,g=[],P=s.turn,x,i,j,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,mv=s.mv,HL=$("showHL").checked,
+      W=N-1+QS,M=1.5,canAct,st,d=[],ai=$("mode").value==="ai";
+  over=s.w>=0;
+  canAct=!br&&!over&&humanTurn()&&!lock;
+  g.push('<svg viewBox="'+(-M)+' '+(-M)+' '+f3(W+2*M)+' '+f3(W+2*M)+'" role="img" aria-label="Onyx board" font-family="system-ui,sans-serif">');
+  g.push('<defs>'+[1,2].map(function(v){var c=sd[v-1];return'<radialGradient id="g'+v+'" cx="38%" cy="34%" r="70%"><stop offset="0" stop-color="'+c.hl+'"/><stop offset=".45" stop-color="'+c.color+'"/><stop offset="1" stop-color="'+c.dark+'"/></radialGradient>'}).join("")+
+    '<linearGradient id="sq" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#d9dbdf"/><stop offset=".5" stop-color="'+SILVER+'"/><stop offset="1" stop-color="'+SILVER2+'"/></linearGradient></defs>');
+  g.push('<rect x="'+f3(-1.05)+'" y="'+f3(-1.05)+'" width="'+f3(W+2.1)+'" height="'+f3(W+2.1)+'" rx=".25" fill="'+FRAME+'"/>');
+  g.push('<rect x="-.62" y="-.62" width="'+f3(W+1.24)+'" height="'+f3(W+1.24)+'" rx=".12" fill="#f4f1e8"/>');
+  // goal bars: Burgundy top and bottom, Ivory left and right
+  g.push('<rect x="0" y="-.58" width="'+f3(W)+'" height=".16" rx=".08" fill="'+sd[0].color+'"/><rect x="0" y="'+f3(W+.42)+'" width="'+f3(W)+'" height=".16" rx=".08" fill="'+sd[0].color+'"/>');
+  g.push('<rect x="-.58" y="0" width=".16" height="'+f3(W)+'" rx=".08" fill="'+sd[1].color+'" stroke="#8c7f5c" stroke-width=".04"/><rect x="'+f3(W+.42)+'" y="0" width=".16" height="'+f3(W)+'" rx=".08" fill="'+sd[1].color+'" stroke="#8c7f5c" stroke-width=".04"/>');
+  // cells: white triangles behind, silver squares on top
+  for(j=0;j<N-1;j++)for(i=0;i<N-1;i++)if((i+j)%2===0)g.push('<polygon points="'+pts([P2(i,j),P2(i+1,j),P2(i+1,j+1),P2(i,j+1)])+'" fill="'+TRI+'"/>');
+  for(x=NPT;x<NN;x++)g.push('<polygon points="'+pts(MIDC[x])+'" fill="url(#sq)"/>');
+  for(x=0;x<NN;x++)NB[x].forEach(function(y){if(y>x&&!(x<NPT&&y>=NPT))d.push("M"+f3(PX[x])+" "+f3(PY[x])+"L"+f3(PX[y])+" "+f3(PY[y]))});
+  for(x=NPT;x<NN;x++){var a=MIDC[x];d.push("M"+f3(PX[a[0]])+" "+f3(PY[a[0]])+"L"+f3(PX[a[2]])+" "+f3(PY[a[2]])+"M"+f3(PX[a[1]])+" "+f3(PY[a[1]])+"L"+f3(PX[a[3]])+" "+f3(PY[a[3]]))}
+  g.push('<path d="'+d.join("")+'" stroke="'+LINEC+'" stroke-width=".035" stroke-linecap="round" fill="none"/>');
+  // coordinates: letters above and below the columns, numbers beside the rows (row 1 at the bottom)
+  (function(){var fs=N>15?.36:.42,tx=function(x,y,t){g.push('<text x="'+f3(x)+'" y="'+f3(y)+'" font-size="'+fs+'" text-anchor="middle" dominant-baseline="central" fill="#d8d4c8" pointer-events="none">'+t+'</text>')},c,r;
+    for(c=0;c<N;c++){tx(PX[P2(c,0)],-.84,colL(c));tx(PX[P2(c,N-1)],W+.84,colL(c))}
+    for(r=0;r<N;r++){tx(-.84,PY[P2(0,r)],N-r);tx(W+.84,PY[P2(N-1,r)],N-r)}})();
+  for(x=0;x<NN;x++){
+    if(s.b[x])continue;
+    var rr=x<NPT?.42:.3;
+    if(canAct&&canPlace(s.b,x))g.push('<g class="sl" data-i="'+x+'">'+(HL?piece(x,P+1,"pv"):'')+'<circle cx="'+f3(PX[x])+'" cy="'+f3(PY[x])+'" r="'+rr+'" fill="#000" fill-opacity="0"/></g>');
+    else g.push('<circle data-i="'+x+'" cx="'+f3(PX[x])+'" cy="'+f3(PY[x])+'" r="'+rr+'" fill="#000" fill-opacity="0"/>')}
+  for(x=0;x<NN;x++)if(s.b[x])g.push('<g data-i="'+x+'">'+piece(x,s.b[x])+'</g>');
+  if(HL){
+    if(s.win)s.win.forEach(function(x){g.push('<circle cx="'+f3(PX[x])+'" cy="'+f3(PY[x])+'" r=".08" fill="'+GOLD+'" stroke="#5a4500" stroke-width=".02" pointer-events="none"/>')});
+    if(mv){mv.to.forEach(function(x){g.push(ring(x,SR+.06,GOLD,.07))});(mv.cap||[]).forEach(function(x){g.push(ring(x,SR-.02,RED,.05,".09 .06"))})}}
+  g.push('</svg>');
+  $("board").innerHTML=g.join("");
+  var names=sd.map(function(x){return x.name});
+  for(i=0;i<2;i++){var t=GAME.stats(s,i);$("s"+i).textContent=t.big;$("d"+i).textContent=(ai?(i===hcol(s)?"(you) ":"(computer) "):"")+t.text;
+    $("p"+i).className="pl"+(!over&&s.turn===i?" on":"");$("p"+i).style.borderLeft="8px solid "+(i?"#d9cfb2":sd[0].color);
+    $("n"+i).textContent=names[i]}
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)st=s.w===2?"Game over: draw.":"Game over: "+names[s.w]+" wins.";
+  else if(!humanTurn())st=names[P]+" to move (computer thinking…)";
+  else st=names[P]+" to move: place a piece (link "+sd[P].goal+").";
+  if(!br&&!over&&canSwap(s)&&humanTurn())st+=" Or press Swap sides to take over Burgundy"+(ai?" (you would then play Burgundy and the computer moves next as Ivory).":" (the players exchange colours and the first player moves next as Ivory).");
+  $("status").textContent=st;
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT;
+  $("swap").hidden=!(canAct&&canSwap(s));$("swap").disabled=lock;
+}
+function play(ns){hist.push(ns);redo=[];note="";render();maybeAI()}
+function click(i){
+  if(over||busy||sim||browsing()||!humanTurn())return;
+  var s=cur();note="";
+  if(s.b[i])note="That point is already taken.";
+  else if(!canPlace(s.b,i))note="You cannot place on the midpoint "+cn(i)+": one of that square’s corners is occupied.";
+  else{play(place(s,i));return}
+  render()}
+function maybeAI(){
+  if(over||sim||$("mode").value!=="ai"||cur().turn===hcol(cur()))return;
+  busy=true;render();
+  setTimeout(function(){
+    var c=cur(),ns=aiMove(c);busy=false;
+    if(ns){hist.push(ns);redo=[]}
+    render();maybeAI()},60)}
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+function li(x){return"<li>"+x+"</li>"}
+$("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+$("side").innerHTML=GAME.sides.map(function(x,i){return'<option value="'+i+'">You are '+x.name+(i?"":" (first)")+'</option>'}).join("");
+$("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
+$("new").onclick=start;$("sim").onclick=runSim;$("showHL").onchange=render;
+$("swap").onclick=function(){var s=cur();if(!over&&!busy&&!sim&&!browsing()&&humanTurn()&&canSwap(s))play(swapIt(s))};
+$("mode").onchange=$("side").onchange=$("size").onchange=$("vr").onchange=start;
+function aiSide(){return $("mode").value==="ai"&&cur().turn!==hcol(cur())}
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  hist.push(redo.pop());
+  while(redo.length&&aiSide())hist.push(redo.pop());
+  note="";render()};
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;note="";render();maybeAI()};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+start();
+})();
+</script>
+</body>
+</html>
