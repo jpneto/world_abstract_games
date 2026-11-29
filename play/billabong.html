@@ -1,0 +1,534 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Billabong</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--cell:#dfe3cf;--edge:#b9bfa3;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1080px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:860px){.layout{grid-template-columns:minmax(0,600px) minmax(300px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:100%;max-width:600px;margin:0 auto;touch-action:manipulation}
+#board .sl{cursor:pointer}
+#board .sl .pv{opacity:0;transition:opacity .08s}
+#board .sl:hover .pv{opacity:.55}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend">While placing, click any empty square to put a kangaroo there. Then click one of your kangaroos (dashed rings mark the ones that can move): green dots mark the squares it can walk to and green rings the squares it can jump to. After a jump, click another ring to keep jumping, click your kangaroo to end the turn, or click the black referee kangaroo (it marks the starting square) to start that kangaroo’s turn again. A filled ring means that jump or step finishes the course. A cream pouch shows a kangaroo that has crossed the start line. Finished kangaroos cool off in the billabong. The gold outlines and dots mark the last move. Untick “Show highlights” to show only the board and kangaroos (moves are entered the same way).</p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <select id="side" aria-label="Your side"></select>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+  <label class="f"><input type="checkbox" id="showHL" checked> Show highlights</label>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="status" aria-live="polite"></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening moves <input id="simR" type="number" min="0" max="20" value="4"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - Billabong rules, board geometry, laps, move generation
+   2. ENGINE           - alpha-beta (beam-limited) computer opponent, simulations
+   3. INTERFACE        - SVG board, click handling, controls
+   Board: 16 columns x 14 rows, square i = y*16+x (x,y from 0; shown as x+1,y+1 like the rules, 1,1 at top left).
+   The billabong covers x 6..9, y 6..7. The creek (start/finish line) runs between columns x=7 and x=8 from the
+   billabong down to the bottom edge. Clockwise travel crosses it westward. Every kangaroo carries a lap count:
+   +1 for each westward crossing, -1 for each eastward one. Lap 1 = crossed the start line, lap 2 = finished.
+   A move is {k:"p"|"w"|"j"|"x" (place, walk, jump chain, pass), f, t, lap, fin, path:[squares], piv:[pivots]}.
+   A state is {b:squares (0 empty, 1 Walnut, 2 Forest Green), lp:lap per square, turn, ph:"p" placing | "m" moving,
+               np:[placed], home:[finished], w:winner (-1 none, 0, 1, 2 draw), mv, ev, key}.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var W=16,H=14,NC=W*H,NK=5,PX=new Int8Array(NC),PY=new Int8Array(NC),POND=new Uint8Array(NC),D=new Int16Array(NC),LAP,
+    DX=[1,1,0,-1,-1,-1,0,1],DY=[0,1,1,1,0,-1,-1,-1];
+var GAME={
+  title:"Billabong",
+  subtitle:function(){return "Eric Solomon’s kangaroo race (1993). 16×14 board, five kangaroos each: cross the creek, hop clockwise round the billabong and cross the creek again."},
+  sides:[{name:"Walnut",color:"#7b4524",dark:"#2f1606"},{name:"Forest Green",color:"#228B22",dark:"#0b3d0e"}],
+  rules:[
+  {h:"Board and pieces",items:[
+    "The board has 16 columns and 14 rows. The billabong (the pond) fills the 4×2 squares in the middle, and the creek runs from it straight down to the bottom edge, between columns 8 and 9. The creek is the start and finish line.",
+    "Each player has five kangaroos: Walnut and Forest Green. Squares are named x,y as in the original rules: column 1–16 from the left, row 1–14 from the top."]},
+  {h:"Placing",items:[
+    "Walnut starts. The players take turns placing one kangaroo on any empty square (not in the billabong) until all ten are on the board.",
+    "Starting just before the start line is not always best: kangaroos further back can sometimes make long chains of jumps."]},
+  {h:"Moving",items:[
+    "Walnut moves first. On a turn a player moves one of their own kangaroos, either walking or jumping.",
+    "Walk: one square in any of the eight directions to an empty square.",
+    "Jump: along a row, column or diagonal over one other kangaroo of either colour (the pivot), landing the same distance beyond it. The squares between the jumper and the pivot, and between the pivot and the landing square, must be empty, and the landing square must be empty and on the board.",
+    "A jump may not pass over any part of the billabong. The diagonals that just touch its corners are allowed. Jumping over the creek is allowed.",
+    "After a jump the same kangaroo may keep jumping over other pivots in the same turn, as many times as it likes, and may stop after any jump. A turn is either one walk or a chain of jumps, never both.",
+    "When a kangaroo starts jumping, the black referee kangaroo marks its starting square for the rest of the turn. The referee counts as a kangaroo: it can be used as a pivot and cannot be landed on. The player may start the same kangaroo’s turn again, but may not switch to another kangaroo."]},
+  {h:"The race",items:[
+    "Each kangaroo must cross the start line, travel clockwise round the billabong, and cross the line again. Clockwise means crossing the creek from right to left.",
+    "Crossing the creek the wrong way (left to right) undoes a crossing, which then has to be made again.",
+    "A kangaroo that crosses the finish line is taken off at once and cools off in the billabong; if it was jumping, its turn ends there. It plays no further part, and it is no longer a pivot.",
+    "The first player to bring all five kangaroos home wins."]},
+  {h:"Choices made for this version",items:[
+    "The original rules name the colours Red and Green with Red first; here Walnut plays first.",
+    "If a player has no legal move they pass. The same position arising for the third time with the same player to move is a draw (the original rules have no draw).",
+    "The panel shows each side’s kangaroos home (the big number) and the walking distance still to go (every square counts as one step; jumps cover the ground faster)."]}],
+  stats:function(s,i){
+    if(s.ph==="p")return{big:s.home[i]+"/"+NK,text:"· "+s.np[i]+" placed"};
+    return{big:s.home[i]+"/"+NK,text:"· "+remain(s,i)+" steps left"}},
+  describe:function(s){return s.ev||""}
+};
+function onb(x,y){return x>=0&&y>=0&&x<W&&y<H}
+function nm(i){return (PX[i]+1)+","+(PY[i]+1)}
+// lap change when a kangaroo moves in a straight line from square a to square b: +1 crossing the creek westward
+function cross(a,b){
+  var ax=PX[a],bx=PX[b];if((ax<=7)===(bx<=7))return 0;
+  var yc=PY[a]+(7.5-ax)/(bx-ax)*(PY[b]-PY[a]);
+  return yc<=7.5?0:bx<ax?1:-1;
+}
+(function(){
+  var i,x,y,q=[],h,c,k,n;
+  for(i=0;i<NC;i++){x=PX[i]=i%W;y=PY[i]=(i/W)|0;POND[i]=x>=6&&x<=9&&y>=6&&y<=7?1:0}
+  D.fill(-1);for(y=8;y<H;y++){D[y*W+8]=1;q.push(y*W+8)}   // walking steps still needed to make the next clockwise crossing
+  for(h=0;h<q.length;h++){c=q[h];for(k=0;k<8;k++){x=PX[c]+DX[k];y=PY[c]+DY[k];if(!onb(x,y))continue;n=y*W+x;
+    if(POND[n]||D[n]>=0||cross(c,n))continue;D[n]=D[c]+1;q.push(n)}}
+  LAP=D[8*W+7];   // one full lap, from just past the line
+})();
+function need(i,lap){return D[i]+(lap>=1?0:(1-lap)*LAP)}   // walking steps still to go for a kangaroo
+function remain(s,P){var r=0,i;for(i=0;i<NC;i++)if(s.b[i]===P+1)r+=need(i,s.lp[i]);return r}
+// single jumps from square p on board b: flat list [landing, pivot, ...]
+function hops(b,p){
+  var out=[],px=PX[p],py=PY[p],k,d,e,x,y,n,piv,ok;
+  for(k=0;k<8;k++){piv=-1;
+    for(d=1;;d++){x=px+DX[k]*d;y=py+DY[k]*d;if(!onb(x,y))break;n=y*W+x;if(POND[n])break;if(b[n]){piv=n;break}}
+    if(piv<0)continue;ok=true;
+    for(e=d+1;e<=2*d;e++){x=px+DX[k]*e;y=py+DY[k]*e;if(!onb(x,y)){ok=false;break}n=y*W+x;if(POND[n]||b[n]){ok=false;break}}
+    if(ok)out.push(n,piv);
+  }
+  return out;
+}
+function walks(b,f){var out=[],k,x,y,n;
+  for(k=0;k<8;k++){x=PX[f]+DX[k];y=PY[f]+DY[k];if(!onb(x,y))continue;n=y*W+x;if(!POND[n]&&!b[n])out.push(n)}
+  return out}
+// every move of the kangaroo on square f: walks, and jump chains (one per distinct landing square and lap count)
+function kMoves(s,f,out){
+  var b=s.b,c0=s.lp[f],i,n,nc,wk=walks(b,f);
+  for(i=0;i<wk.length;i++){n=wk[i];nc=c0+cross(f,n);out.push({k:"w",f:f,t:n,lap:nc,fin:nc>=2,path:[f,n],piv:[]})}
+  var P=[f],C=[c0],PAR=[-1],PV=[-1],seen={},h,hp,j,q,finDone=false;seen[f*16+c0+8]=1;
+  function chain(h,q,pv,nc){var path=[q],piv=[pv];while(h>0){path.push(P[h]);piv.push(PV[h]);h=PAR[h]}path.push(f);
+    return{k:"j",f:f,t:q,lap:nc,fin:nc>=2,path:path.reverse(),piv:piv.reverse()}}
+  for(h=0;h<P.length;h++){hp=hops(b,P[h]);
+    for(j=0;j<hp.length;j+=2){q=hp[j];nc=C[h]+cross(P[h],q);if(nc<-4)nc=-4;
+      if(nc>=2){if(!finDone){finDone=true;out.push(chain(h,q,hp[j+1],nc))}continue}
+      var key=q*16+nc+8;if(seen[key])continue;seen[key]=1;
+      out.push(chain(h,q,hp[j+1],nc));P.push(q);C.push(nc);PAR.push(h);PV.push(hp[j+1]);
+    }
+  }
+  return out;
+}
+function keyOf(b,lp,turn,ph){var a=[ph,turn],i;for(i=0;i<NC;i++)a.push(b[i]?b[i]*10+lp[i]+5:0);return a.join("")}
+function mk(b,lp,turn,ph,np,home,mv,ev){return{b:b,lp:lp,turn:turn,ph:ph,np:np,home:home,w:-1,mv:mv,ev:ev||"",key:keyOf(b,lp,turn,ph)}}
+function newState(){return mk(new Int8Array(NC),new Int8Array(NC),0,"p",[0,0],[0,0],null,"")}
+function nameOf(s){return GAME.sides[s.turn].name}
+function legal(s){
+  var out=[],i,p=s.turn+1;if(s.w>=0)return out;
+  if(s.ph==="p"){for(i=0;i<NC;i++)if(!POND[i]&&!s.b[i])out.push({k:"p",t:i});return out}
+  for(i=0;i<NC;i++)if(s.b[i]===p)kMoves(s,i,out);
+  if(!out.length)out.push({k:"x"});
+  return out;
+}
+function notation(m){return m.k==="w"?"W "+nm(m.f)+" "+nm(m.t):"J "+nm(m.f)+" "+m.piv.map(nm).join(" ")}
+function apply(s,m){
+  var P=s.turn,b=s.b.slice(),lp=s.lp.slice(),np=s.np.slice(),home=s.home.slice(),who=nameOf(s),txt,ph=s.ph,ns,c0;
+  if(m.k==="p"){
+    b[m.t]=P+1;lp[m.t]=0;np[P]++;if(np[0]>=NK&&np[1]>=NK)ph="m";
+    txt=who+" placed a kangaroo on "+nm(m.t)+"."+(ph==="m"?" All kangaroos are placed: the race begins.":"");
+    return mk(b,lp,1-P,ph,np,home,{k:"p",t:m.t,path:[m.t],by:P},txt);
+  }
+  if(m.k==="x")return mk(b,lp,1-P,ph,np,home,{k:"x",path:[],by:P},who+" has no legal move and passes.");
+  c0=s.lp[m.f];b[m.f]=0;lp[m.f]=0;
+  if(m.fin)home[P]++;else{b[m.t]=P+1;lp[m.t]=m.lap}
+  txt=who+(m.k==="w"?" walked from "+nm(m.f)+" to "+nm(m.t):" jumped from "+nm(m.f)+" over "+m.piv.map(nm).join(", ")+" to "+nm(m.t))+" ("+notation(m)+").";
+  if(m.fin)txt+=" It crossed the finish line and is cooling off in the billabong.";
+  else if(c0<1&&m.lap>=1)txt+=" It crossed the start line.";
+  else if(m.lap<c0)txt+=" It crossed the creek the wrong way and must cross it again.";
+  else if(m.lap>c0)txt+=" It crossed the creek again, clockwise.";
+  ns=mk(b,lp,1-P,ph,np,home,{k:m.k,f:m.f,t:m.t,path:m.path,fin:m.fin,by:P},txt);
+  if(home[P]>=NK){ns.w=P;ns.ev+=" "+who+" has all five kangaroos home and wins!"}
+  return ns;
+}
+
+/* ================================ 2. ENGINE ================================ */
+var AIW={MAX:2,ISO:2},BIG=1e5;
+// value for player P: walking steps the opponent still needs minus own, plus a share of the gap between the
+// two rearmost kangaroos, minus a penalty for every kangaroo with no other kangaroo near enough to jump
+function score(b,lp,np,P){
+  var r=[0,0],mx=[0,0],iso=[0,0],L=[],i,j,o,v,a,c,ok;
+  for(i=0;i<NC;i++)if(b[i]){o=b[i]-1;v=need(i,lp[i]);r[o]+=v;if(v>mx[o])mx[o]=v;L.push(i)}
+  for(o=0;o<2;o++)if(np[o]<NK){r[o]+=(NK-np[o])*(LAP+1);if(LAP+1>mx[o])mx[o]=LAP+1}
+  for(i=0;i<L.length;i++){a=L[i];ok=false;
+    for(j=0;j<L.length&&!ok;j++)if(j!==i){c=L[j];if(Math.abs(PX[a]-PX[c])<=3&&Math.abs(PY[a]-PY[c])<=3)ok=true}
+    if(!ok)iso[b[a]-1]++}
+  return (r[1-P]-r[P])+AIW.MAX*(mx[1-P]-mx[P])+AIW.ISO*(iso[1-P]-iso[P]);
+}
+// value for the mover P right after move m, without building the new state
+function evAfter(s,m,P){
+  var b=s.b,lp=s.lp,v,sf,sl;
+  if(m.k==="x")return score(b,lp,s.np,P);
+  if(m.k==="p"){b[m.t]=P+1;s.np[P]++;v=score(b,lp,s.np,P);s.np[P]--;b[m.t]=0;return v}
+  if(m.fin&&s.home[P]+1>=NK)return BIG;
+  sf=b[m.f];sl=lp[m.f];b[m.f]=0;lp[m.f]=0;if(!m.fin){b[m.t]=P+1;lp[m.t]=m.lap}
+  v=score(b,lp,s.np,P);
+  if(!m.fin){b[m.t]=0;lp[m.t]=0}b[m.f]=sf;lp[m.f]=sl;
+  return v;
+}
+var BEAM=[0,0,12,20],IBEAM=40,NOISE=[0,4,.6,.2],DEAD=0,ABORT={};
+function nega(s,d,al,be){   // value of s for the player to move
+  if(s.w>=0)return s.w===2?0:s.w===s.turn?BIG+d:-BIG-d;
+  if(DEAD&&Date.now()>DEAD)throw ABORT;
+  var ms=legal(s),P=s.turn,best=-1e9,i,v;
+  for(i=0;i<ms.length;i++)ms[i].v=evAfter(s,ms[i],P);
+  if(d<=1){for(i=0;i<ms.length;i++)if(ms[i].v>best)best=ms[i].v;return best}
+  ms.sort(function(a,b){return b.v-a.v});if(ms.length>IBEAM)ms.length=IBEAM;
+  for(i=0;i<ms.length;i++){v=ms[i].v>=BIG?BIG+d:-nega(apply(s,ms[i]),d-1,-be,-al);if(v>best)best=v;if(best>al)al=best;if(al>=be)break}
+  return best;
+}
+function aiMove(s,lvIn){
+  var ms=legal(s),lv=lvIn||+$("level").value,P=s.turn,best=-1e9,pick=null,i,v,d,t0=Date.now();
+  if(!ms.length)return null;if(ms.length===1)return ms[0];
+  for(i=0;i<ms.length;i++){ms[i].v=evAfter(s,ms[i],P);if(ms[i].v>=BIG)return ms[i]}   // a move that wins right now
+  if(lv===1){for(i=0;i<ms.length;i++){v=ms[i].v+Math.random()*NOISE[1];if(v>best){best=v;pick=ms[i]}}return pick}
+  ms.forEach(function(m){m.v+=Math.random()*.3});
+  ms.sort(function(a,b){return b.v-a.v});ms=ms.slice(0,BEAM[lv]);
+  var maxD=lv===2?1:3;   // Medium: best move one ply ahead; Hard: three plies (odd depths, ending on the mover's own move, play this race best)DEAD=lv===3?t0+1700:0;
+  for(d=2;d<=maxD;d++){
+    var sc=[],bb=-1e9,bp=null,al=-1e9;
+    try{for(i=0;i<ms.length;i++){v=-nega(apply(s,ms[i]),d-1,-1e9,-al)+Math.random()*NOISE[lv];sc.push(v);if(v>bb){bb=v;bp=ms[i]}if(v>al)al=v}}
+    catch(e){if(e!==ABORT)throw e;break}
+    pick=bp;
+    for(i=0;i<ms.length;i++)ms[i].o=sc[i];ms.sort(function(a,b){return b.o-a.o});   // best first for the next depth
+    if(bb>=BIG/2||!DEAD&&d>=maxD)break;
+    if(DEAD&&(Date.now()-t0)*5>1700)break;   // the next depth would not finish in time
+  }
+  DEAD=0;
+  return pick||ms[0];
+}
+var sim=null,LOCK=["mode","side","level","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast"];
+function runSim(){   // computer vs computer, to look for first/second-player advantage
+  if(sim){sim.stop=true;return}
+  var CAP=600,me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
+      done=0,w=[0,0,0],un=0,g=newState(),plies=0,seen={},lvName=$("level").options[$("level").selectedIndex].text,nm2=GAME.sides.map(function(x){return x.name});
+  LOCK.forEach(function(i){$(i).disabled=true});
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function finish(stopped){
+    sim=null;$("sim").textContent="Simulation";
+    ["mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("side").disabled=$("mode").value==="2p";
+    var mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games at "+lvName+" level (computer vs computer), first "+RND+" placements random.\n"+
+      "First player ("+nm2[0]+") won "+pc(w[0])+" ("+w[0]+" games, margin ±"+mg+" points at 95% confidence). Second player ("+nm2[1]+") won "+pc(w[1])+" ("+w[1]+" games)."+(w[2]?" Draws: "+w[2]+".":"")+(un?" Unfinished after "+CAP+" moves: "+un+".":"");
+    render();
+  }
+  function stepSim(){
+    if(me.stop){finish(true);return}
+    var t0=Date.now(),m,ms;
+    while(Date.now()-t0<40){
+      if(g.w>=0||plies>=CAP){
+        if(g.w>=0)w[g.w]++;else un++;
+        done++;g=newState();plies=0;seen={};
+        if(done>=TOTALG){finish(false);return}
+        continue;
+      }
+      if(plies<RND){ms=legal(g);m=ms[Math.floor(Math.random()*ms.length)]}
+      else m=aiMove(g);
+      if(!m){g.w=2;continue}
+      g=m.ns||apply(g,m);plies++;
+      seen[g.key]=(seen[g.key]||0)+1;if(seen[g.key]>=3&&g.w<0)g.w=2;
+    }
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG;
+    setTimeout(stepSim,0);
+  }
+  stepSim();
+}
+
+/* =============================== 3. INTERFACE =============================== */
+var hist,redo=[],view=null,over,busy,note="",HL=true,ui={sel:-1,ch:null,lock:false};   // view: null = live position, otherwise the index being reviewed
+// ui.ch: jump in progress {f:start square (referee), c:current square, lap, path, piv}
+var GREEN="#1f8f45",GOLD="#e0a800",SELC="#ffffff",REF={color:"#1d1d1d",dark:"#000"};
+var ROO="M12,30 C13,25 19,21 26,20 L27,5 C30,7 32,12 32,18 L35,6 C39,9 39,15 37,20 C47,23 58,33 64,46 C68,55 71,63 76,70 C84,78 93,84 99,92 C91,93 81,89 72,85 C69,88 67,91 66,95 L28,95 C28,91 34,89 45,88 C44,80 42,73 40,67 C36,63 34,57 34,51 L25,55 L24,52 L32,46 C31,41 29,37 25,35 C19,35 13,34 12,30 Z";
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}   // every position, including those that can still be redone
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function clearUI(){ui={sel:-1,ch:null,lock:false}}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";clearUI();render();
+}
+// Undo/Redo while reviewing: leave review and play on from the reviewed position (in computer mode, from the nearest position where it is the human's turn)
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if($("mode").value==="ai"){
+    j=k;while(j>=0&&j<Ln.length&&Ln[j].w<0&&Ln[j].turn!==+$("side").value)j+=dir;
+    if(j>=0&&j<Ln.length)k=j;
+  }
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";over=false;clearUI();render();maybeAI();
+}
+function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").value}
+function start(){
+  $("gsub").textContent=GAME.subtitle();
+  hist=[newState()];redo=[];view=null;note="";clearUI();$("level").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI();
+}
+function roo(x,y,sd,sz,pouch,flip,op){
+  var k=sz/100,tx=flip?x+sz/2:x-sz/2,ty=y-sz*.53;
+  return'<ellipse cx="'+x+'" cy="'+(y+sz*.43)+'" rx="'+(sz*.36)+'" ry="'+(sz*.08)+'" fill="#3a1e05" fill-opacity=".28"/>'+
+    '<g transform="translate('+tx+','+ty+') scale('+(flip?-k:k)+','+k+')"'+(op?' opacity="'+op+'"':'')+'>'+
+    '<path d="'+ROO+'" fill="'+sd.color+'" stroke="'+sd.dark+'" stroke-width="3.2" stroke-linejoin="round"/>'+
+    '<path d="M47,87 C52,77 58,66 70,64" fill="none" stroke="'+sd.dark+'" stroke-width="2.6" stroke-linecap="round" stroke-opacity=".75"/>'+
+    '<circle cx="22" cy="26" r="2.4" fill="'+sd.dark+'"/>'+
+    (pouch?'<ellipse cx="44" cy="70" rx="7.5" ry="10" fill="#f6e6bd" stroke="'+sd.dark+'" stroke-width="1.6"/>':'')+'</g>';
+}
+function faceRight(i){return PY[i]<7}   // kangaroos face the clockwise way round the billabong
+function hash(i,k){var v=Math.sin(i*12.9898+k*78.233)*43758.5453;return v-Math.floor(v)}
+// what the human can do now: per square, a walk or jump target with the move it makes
+function targets(s){
+  var T={},P=s.turn,i,hp,n,nc;
+  if(ui.ch){hp=hops(s.b,ui.ch.c);
+    for(i=0;i<hp.length;i+=2){n=hp[i];nc=ui.ch.lap+cross(ui.ch.c,n);T[n]={j:1,piv:hp[i+1],lap:nc,fin:nc>=2}}
+    return T}
+  if(ui.sel<0)return T;
+  var f=ui.sel,c0=s.lp[f],wk=walks(s.b,f);
+  for(i=0;i<wk.length;i++){n=wk[i];nc=c0+cross(f,n);T[n]={j:0,lap:nc,fin:nc>=2}}
+  hp=hops(s.b,f);
+  for(i=0;i<hp.length;i+=2){n=hp[i];nc=c0+cross(f,n);T[n]={j:1,piv:hp[i+1],lap:nc,fin:nc>=2}}
+  return T;
+}
+function movable(s,i){return walks(s.b,i).length>0||hops(s.b,i).length>0}
+function render(){
+  var br=browsing(),s=shown(),sd=GAME.sides,h=[],P=s.turn,i,x,y,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,mv=s.mv,M=1.45;
+  HL=$("showHL").checked;over=s.w>=0;
+  var live=!br&&!over&&humanTurn()&&!busy&&!sim,T=live&&s.ph==="m"?targets(s):{},ch=live?ui.ch:null;
+  h.push('<svg viewBox="'+(-.5-M)+' '+(-.5-M)+' '+(W+2*M)+' '+(H+2*M)+'" role="img" aria-label="Billabong board">');
+  h.push('<defs><linearGradient id="bbw" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8fd6f7"/><stop offset=".55" stop-color="#4fb2ea"/><stop offset="1" stop-color="#3a98d8"/></linearGradient></defs>');
+  h.push('<rect x="-.78" y="-.78" width="'+(W+.56)+'" height="'+(H+.56)+'" rx=".22" fill="#b5692a"/>');
+  h.push('<rect x="-.55" y="-.55" width="'+(W+.1)+'" height="'+(H+.1)+'" fill="#c98540"/>');
+  // sandstone tiles in a checker pattern
+  for(i=0;i<NC;i++){if(POND[i])continue;x=PX[i];y=PY[i];
+    var lt=(x+y)%2===0,v=hash(i,1),fill=lt?(v<.5?"#f7e2a8":"#f4d998"):(v<.5?"#efb455":"#eaa94a");
+    h.push('<rect x="'+(x-.46)+'" y="'+(y-.46)+'" width=".92" height=".92" rx=".13" fill="'+fill+'"/>');
+    for(var p=0;p<2;p++)h.push('<ellipse cx="'+(x-.3+.6*hash(i,2+p))+'" cy="'+(y-.3+.6*hash(i,5+p))+'" rx="'+(.035+.04*hash(i,8+p))+'" ry=".028" fill="#a8641f" fill-opacity="'+(lt?.22:.3)+'"/>');
+  }
+  // the billabong and the creek (start/finish line)
+  h.push('<rect x="5.53" y="5.53" width="3.94" height="1.94" rx=".16" fill="url(#bbw)" stroke="#2f86c4" stroke-width=".05"/>');
+  h.push('<path d="M6.2,6.1 q.5,-.15 1,0 M8.1,6.9 q.5,-.15 1,0 M6.6,7.15 q.4,-.12 .8,0" fill="none" stroke="#d6f1fd" stroke-width=".04" stroke-linecap="round" stroke-opacity=".8"/>');
+  h.push('<line x1="7.5" y1="7.45" x2="7.5" y2="'+(H-.5)+'" stroke="#2f86c4" stroke-width=".15" stroke-linecap="round"/>');
+  h.push('<line x1="7.5" y1="7.45" x2="7.5" y2="'+(H-.55)+'" stroke="#8fd6f7" stroke-width=".06" stroke-linecap="round"/>');
+  (function(){   // coordinates as in the rules: columns 1–16 from the left, rows 1–14 from the top
+    var fs=.42;
+    function lab(x,y,t){h.push('<text x="'+x+'" y="'+y+'" font-size="'+fs+'" text-anchor="middle" dominant-baseline="central" fill="var(--mute)" pointer-events="none">'+t+'</text>')}
+    for(var c=0;c<W;c++){lab(c,-1.1,c+1);lab(c,H+.1,c+1)}
+    for(var r=0;r<H;r++){lab(-1.15,r,r+1);lab(W+.15,r,r+1)}
+  })();
+  // last move: gold outlines on its start and end squares, gold dots on the squares in between
+  if(HL&&mv&&mv.path.length){
+    var pt=mv.path.map(function(q){return PX[q]+","+PY[q]}).join(" ");
+    if(mv.path.length>1)h.push('<polyline points="'+pt+'" fill="none" stroke="#a87400" stroke-width=".07" stroke-dasharray=".18 .12"/>');
+    mv.path.forEach(function(q,k){
+      if(k===0||(k===mv.path.length-1&&!mv.fin))h.push('<rect x="'+(PX[q]-.45)+'" y="'+(PY[q]-.45)+'" width=".9" height=".9" rx=".13" fill="none" stroke="'+GOLD+'" stroke-width=".09"/>');
+      else h.push('<circle cx="'+PX[q]+'" cy="'+PY[q]+'" r=".11" fill="'+GOLD+'"/>');
+    });
+  }
+  // jump in progress: its path so far
+  if(HL&&ch){h.push('<polyline points="'+ch.path.map(function(q){return PX[q]+","+PY[q]}).join(" ")+'" fill="none" stroke="'+SELC+'" stroke-width=".07" stroke-dasharray=".2 .12"/>')}
+  // kangaroos
+  var mover=ch?ch.f:-1;
+  for(i=0;i<NC;i++)if(s.b[i]){
+    if(i===mover){h.push(roo(PX[i],PY[i],REF,.9,false,faceRight(i)));continue}
+    h.push(roo(PX[i],PY[i],sd[s.b[i]-1],.96,s.lp[i]>=1,faceRight(i)));
+  }
+  if(ch)h.push(roo(PX[ch.c],PY[ch.c],sd[P],.96,ch.lap>=1,faceRight(ch.c)));
+  // finished kangaroos cool off in the billabong (Walnut on the top half, Forest Green on the bottom half)
+  for(var o=0;o<2;o++)for(i=0;i<s.home[o];i++)h.push(roo(5.95+i*.77,6.05+o*.95,sd[o],.62,true,o===0));
+  if(HL&&live&&s.ph==="m"){
+    if(ui.sel<0&&!ch){for(i=0;i<NC;i++)if(s.b[i]===P+1&&movable(s,i))h.push('<circle cx="'+PX[i]+'" cy="'+PY[i]+'" r=".47" fill="none" stroke="'+SELC+'" stroke-width=".06" stroke-dasharray=".16 .1"/>')}
+    var sq=ch?ch.c:ui.sel;
+    if(sq>=0)h.push('<circle cx="'+PX[sq]+'" cy="'+PY[sq]+'" r=".48" fill="none" stroke="#2a1a08" stroke-width=".13" stroke-opacity=".5"/><circle cx="'+PX[sq]+'" cy="'+PY[sq]+'" r=".48" fill="none" stroke="'+SELC+'" stroke-width=".07"/>');
+    for(var t in T){t=+t;var g=T[t];
+      if(g.j)h.push('<circle cx="'+PX[t]+'" cy="'+PY[t]+'" r=".3" fill="'+GREEN+'" fill-opacity="'+(g.fin?.55:0)+'" stroke="'+GREEN+'" stroke-width=".08"/>');
+      else h.push('<circle cx="'+PX[t]+'" cy="'+PY[t]+'" r="'+(g.fin?.22:.14)+'" fill="'+GREEN+'" fill-opacity="'+(g.fin?.55:.8)+'"'+(g.fin?' stroke="'+GREEN+'" stroke-width=".07"':'')+'/>');
+    }
+  }
+  // click targets: one per square
+  for(i=0;i<NC;i++)if(!POND[i])h.push('<rect data-i="'+i+'" x="'+(PX[i]-.5)+'" y="'+(PY[i]-.5)+'" width="1" height="1" fill="#000" fill-opacity="0" style="cursor:pointer"/>');
+  h.push('</svg>');
+  $("board").innerHTML=h.join("");
+  var names=sd.map(function(x){return x.name}),st;
+  for(i=0;i<2;i++){var tt=GAME.stats(s,i);$("s"+i).textContent=tt.big;$("d"+i).textContent=tt.text;
+    $("p"+i).className="pl"+(!over&&s.turn===i?" on":"")}
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)st=s.w===2?"Game over: draw.":"Game over: "+names[s.w]+" wins.";
+  else if(!humanTurn())st=names[P]+" to move (computer thinking…)";
+  else if(s.ph==="p")st=names[P]+" to move: place kangaroo "+(s.np[P]+1)+" of "+NK+" on any empty square.";
+  else if(ch)st=names[P]+" is jumping ("+(ch.path.length-1)+" jump"+(ch.path.length>2?"s":"")+" so far): jump again, click the kangaroo to end the turn, or click the referee to start again.";
+  else if(ui.sel>=0)st=names[P]+": walk one square or jump with the kangaroo on "+nm(ui.sel)+(ui.lock?"":", or choose another kangaroo")+".";
+  else st=names[P]+" to move: click one of your kangaroos.";
+  $("status").textContent=st;
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT;
+}
+function push(ns){   // add a position to the game; the third time a position arises with the same player to move, it is a draw
+  var n=0;hist.forEach(function(x){if(x.key===ns.key)n++});
+  if(n>=2&&ns.w<0){ns.w=2;ns.ev+=" The same position has arisen for the third time: the game is a draw."}
+  hist.push(ns);redo=[];
+}
+function play(ns){push(ns);note="";clearUI();render();maybeAI()}
+function commitChain(){var c=ui.ch;play(apply(cur(),{k:"j",f:c.f,t:c.c,lap:c.lap,fin:c.lap>=2,path:c.path.slice(),piv:c.piv.slice()}))}
+function click(i){
+  if(over||busy||browsing()||!humanTurn()||sim)return;
+  var s=cur(),P=s.turn,p=P+1,T,g;note="";
+  if(s.ph==="p"){
+    if(s.b[i])note="That square is taken.";else{play(apply(s,{k:"p",t:i}));return}
+    render();return;
+  }
+  T=targets(s);g=T[i];
+  if(ui.ch){
+    var c=ui.ch;
+    if(i===c.c){commitChain();return}
+    if(i===c.f){ui.ch=null;ui.sel=c.f;note="Starting this kangaroo’s turn again.";render();return}
+    if(g){c.path.push(i);c.piv.push(g.piv);c.c=i;c.lap=g.lap;
+      if(g.lap>=2||!hops(s.b,i).length){commitChain();return}
+      render();return}
+    note="Jump over a kangaroo in a straight line, click your kangaroo to stop here, or click the referee to start again.";render();return;
+  }
+  if(ui.sel>=0){
+    if(g&&!g.j){play(apply(s,{k:"w",f:ui.sel,t:i,lap:g.lap,fin:g.fin,path:[ui.sel,i],piv:[]}));return}
+    if(g&&g.j){var f=ui.sel;ui.ch={f:f,c:i,lap:g.lap,path:[f,i],piv:[g.piv]};ui.lock=true;
+      if(g.lap>=2||!hops(s.b,i).length){commitChain();return}
+      render();return}
+    if(i===ui.sel){if(!ui.lock)ui.sel=-1;render();return}
+    if(s.b[i]===p){if(ui.lock)note="You have started this turn with the kangaroo on "+nm(ui.sel)+": you cannot switch to another.";
+      else if(movable(s,i))ui.sel=i;else note="That kangaroo is boxed in and cannot move.";render();return}
+  }
+  if(s.b[i]===p){if(movable(s,i))ui.sel=i;else note="That kangaroo is boxed in and cannot move.";}
+  else if(s.b[i])note="That is "+GAME.sides[s.b[i]-1].name+"’s kangaroo.";
+  else if(ui.sel>=0)note="The kangaroo on "+nm(ui.sel)+" cannot reach that square this turn.";
+  else note="Click one of your own kangaroos first.";
+  render();
+}
+function maybeAI(){
+  if(over||sim)return;
+  var c=cur();
+  if(c.ph==="m"&&humanTurn()){var ms=legal(c);   // a human with no legal move passes automatically
+    if(ms.length===1&&ms[0].k==="x"){busy=true;render();setTimeout(function(){busy=false;push(apply(cur(),ms[0]));render();maybeAI()},600)}
+    return}
+  if($("mode").value!=="ai"||c.turn===+$("side").value)return;
+  busy=true;render();
+  setTimeout(function(){
+    var c=cur(),m=aiMove(c);busy=false;
+    if(m)push(apply(c,m));else{c.w=2;c.ev="No legal move: the game is a draw."}
+    render();maybeAI();
+  },60);
+}
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+function li(x){return"<li>"+(typeof x==="string"?x:x.t+"<ul>"+x.sub.map(li).join("")+"</ul>")+"</li>"}
+$("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+$("side").innerHTML=GAME.sides.map(function(x,i){return'<option value="'+i+'">You are '+x.name+(i?"":" (first)")+'</option>'}).join("");
+for(var i=0;i<2;i++)$("n"+i).textContent=GAME.sides[i].name;
+$("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
+$("new").onclick=start;$("sim").onclick=runSim;$("showHL").onchange=render;
+$("mode").onchange=$("side").onchange=start;
+function aiSide(){return $("mode").value==="ai"&&cur().turn!==+$("side").value}
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  hist.push(redo.pop());
+  while(redo.length&&aiSide())hist.push(redo.pop());
+  note="";clearUI();render();
+};
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;note="";clearUI();render();maybeAI();
+};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+start();
+})();
+</script>
+</body>
+</html>
