@@ -1,0 +1,532 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Irensei</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--cell:#dfe3cf;--edge:#b9bfa3;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1080px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:860px){.layout{grid-template-columns:minmax(0,600px) minmax(300px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:100%;max-width:600px;margin:0 auto;touch-action:manipulation}
+#board .sl{cursor:pointer}
+#board .sl .pv{opacity:0;transition:opacity .08s}
+#board .sl:hover .pv{opacity:1}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend">Click an intersection to place a stone; hovering shows where it would go. The shaded band covers the two outer lines: stones there never count towards a winning row. The gold dot marks the last stone played and gold dashed circles mark where stones were just captured; a dashed line runs through a winning row. Small red crosses mark the points where the player to move may not play (Black’s overline points, suicide and ko). Letters name the columns (a–s), numbers the rows (1 at the bottom). Untick “Show highlights” to show only the board and stones.</p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="vr" aria-label="Opening rule"><option value="0" selected>Standard opening</option><option value="1">Swap</option><option value="2">Swap-5</option></select>
+  <button class="ctl" id="swap" hidden>Swap colours</button>
+</div>
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <select id="side" aria-label="Your side"></select>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+  <label class="f"><input type="checkbox" id="showLast" checked> Show highlights</label>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="status" aria-live="polite"></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening moves <input id="simR" type="number" min="0" max="20" value="4"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - Irensei rules (Go-style captures, ko, seven in a row in the inner 15×15), Swap and Swap-5 openings
+   2. ENGINE           - alpha-beta search over threat-ordered candidate moves (iterative deepening on Hard), simulations
+   3. INTERFACE        - SVG Go board, click handling, controls
+   Board: 19×19 intersections stored in a padded 21×21 array (value 3 = off-board wall) so scans stop at the edge.
+   Cell values: 0 empty, 1 Black, 2 White. Index k = (y+1)*21 + (x+1), y = 0 is the top row.
+   INN[k] = 1 for the inner 15×15 points (lines 3 to 17): only those count towards a row of seven.
+   A move is {k:cell, ns:resulting state}; a swap is also one history step.
+   A state is {b:board, turn:colour to move (0 Black, 1 White), cap:[stones captured by Black, White], n:stones placed,
+               sw:1 when the players have swapped colours, pb:board before the last move (for ko),
+               w:winner colour (-1 none, 0 Black, 1 White, 2 draw), mv, ev, line}.
+   Players: player 0 starts. who(s) is the player to move: in the Swap-5 opening player 0 places the first five stones.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var SZ=19,WW=SZ+2,NB=WW*WW,CEN,VAR=0,WIN=7,DIRS=[1,WW,WW+1,WW-1],D4=[1,-1,WW,-WW],CELLS=[],INN=new Uint8Array(NB);
+var VNAME=["the standard opening","the Swap opening","the Swap-5 opening"];
+function I(x,y){return (y+1)*WW+x+1}
+function XX(k){return k%WW-1}
+function YY(k){return Math.floor(k/WW)-1}
+for(var yy=0;yy<SZ;yy++)for(var xx=0;xx<SZ;xx++){CELLS.push(I(xx,yy));if(xx>=2&&xx<=SZ-3&&yy>=2&&yy<=SZ-3)INN[I(xx,yy)]=1}
+CEN=I(9,9);
+var GAME={
+  title:"Irensei",
+  subtitle:function(){return "Toki Higashi (1987). Go board 19×19: seven in a row inside the inner 15×15 area wins; stones are captured as in Go"+(VAR===1?"; Swap opening":VAR===2?"; Swap-5 opening":"")+"."},
+  sides:[{name:"Black"},{name:"White"}],
+  rules:[
+  {h:"Board and moves",items:[
+    "Irensei is played on a 19×19 Go board; stones go on the intersections. The board starts empty.",
+    "Black moves first. The players then alternate, placing one stone of their colour on any empty intersection. Passing is not allowed.",
+    "The two outer lines on each side (the shaded band) are part of the board: you may play there and capture there, but stones on those lines never count towards a winning row."]},
+  {h:"Captures (as in Go)",items:[
+    "The empty points next to a stone (up, down, left, right) are its liberties; stones of one colour that touch along the lines form a group that shares its liberties.",
+    "A group whose last liberty is filled by the opponent is captured and removed at once. The captured stones are counted on the score panels.",
+    "Suicide is not allowed: you may not play a stone that leaves its own group with no liberties, unless the move captures enemy stones (which frees liberties) or wins the game.",
+    "Ko: you may not play a move that recreates the board position as it was just before your opponent’s last move."]},
+  {h:"Winning",items:[
+    "You win by making a row of seven of your stones, horizontally, vertically or diagonally, inside the inner 15×15 area (lines 3 to 17). Stones on the two outer lines do not count: a row of seven there does not win, and they break a row.",
+    "White also wins with a longer row (an overline of eight or more).",
+    "Black may not make an overline: a Black row of eight or more inside the inner area is a foul (in the original rules Black loses by it), so those points are forbidden to Black and marked with red crosses. This holds even when the same move would also make exactly seven on another line.",
+    "If the player to move has no legal move at all, the game is a draw (in practice this does not happen)."]},
+  {h:"Opening rules (balancing options)",items:[
+    "Standard: Black (the first player) simply starts.",
+    "Swap: the first player places Black’s first stone anywhere on the board. The second player may then swap colours (press “Swap colours”), taking Black and leaving White to the first player, or simply play White’s stone. Either way White moves next.",
+    "Swap-5: the first player places the first five stones (Black, White, Black, White, Black) anywhere. The second player may then swap colours or keep White; either way White moves next."]}],
+  stats:function(s,i){var n=0;for(var j=0;j<CELLS.length;j++)if(s.b[CELLS[j]]===i+1)n++;
+    return{big:s.cap[i],text:"· captured:",n:n}},
+  describe:function(s){return s.ev||""}
+};
+function cn(k){return String.fromCharCode(97+XX(k))+(SZ-YY(k))}
+function cheb(a,b){return Math.max(Math.abs(XX(a)-XX(b)),Math.abs(YY(a)-YY(b)))}
+function cntI(b,k,d,c){var n=0;k+=d;while(INN[k]&&b[k]===c){n++;k+=d}return n}
+var FM=new Int32Array(NB),FST=0;
+function grp(b,k){   // the stones of the group at k and its number of liberties
+  var c=b[k],st=[k],libs=0,i=0,p,q,j,v;FST++;FM[k]=FST;
+  while(i<st.length){p=st[i++];for(j=0;j<4;j++){q=p+D4[j];if(FM[q]===FST)continue;v=b[q];
+    if(v===0){FM[q]=FST;libs++}else if(v===c){FM[q]=FST;st.push(q)}}}
+  return{st:st,libs:libs};
+}
+function same(a,b){for(var i=0;i<NB;i++)if(a[i]!==b[i])return false;return true}
+function mk(b,turn,cap,n,sw,pb,mv,ev){return{b:b,turn:turn,cap:cap,n:n,sw:sw,pb:pb,w:-1,mv:mv,ev:ev||"",line:null}}
+function newState(){var b=new Int8Array(NB).fill(3);for(var j=0;j<CELLS.length;j++)b[CELLS[j]]=0;return mk(b,0,[0,0],0,0,null,null,"")}
+function who(s){return VAR===2&&s.n<5?0:s.turn^s.sw}
+function canSwap(s){return s.w<0&&!!s.mv&&s.mv.t==="p"&&((VAR===1&&s.n===1)||(VAR===2&&s.n===5))}
+function swapIt(s){
+  var ns=mk(s.b,s.turn,s.cap,s.n,1,s.pb,{t:"s",to:s.mv.to,by:1,gone:[]},"The second player swapped colours: they now play Black and the first player plays White. White to move.");
+  return{k:-1,ns:ns};
+}
+// try to place a stone of the colour to move at k: {why:reason} when illegal, else {k, ns}
+function tryMove(s,k){
+  if(s.w>=0)return{why:"The game is over."};
+  if(s.b[k]!==0)return{why:"That point is already taken."};
+  var P=s.turn,c=P+1,o=2-P,b=s.b.slice(),gone=[],i,j,q,g,d,a,z,r,win=null,over=false;
+  b[k]=c;
+  for(i=0;i<4;i++){q=k+D4[i];if(b[q]===o){g=grp(b,q);if(!g.libs)for(j=0;j<g.st.length;j++){b[g.st[j]]=0;gone.push(g.st[j])}}}
+  if(INN[k])for(i=0;i<4;i++){d=DIRS[i];a=cntI(b,k,d,c);z=cntI(b,k,-d,c);r=1+a+z;
+    if(r===WIN||(r>WIN&&P===1)){if(!win)win=[k-z*d,k+a*d]}else if(r>WIN)over=true}
+  if(over)return{why:"Black may not make an overline (eight or more in a row), even if the move also makes seven on another line."};
+  if(!win){
+    if(!gone.length&&!grp(b,k).libs)return{why:"Suicide is not allowed: that stone would have no liberties."};
+    if(gone.length===1&&s.pb&&same(b,s.pb))return{why:"Ko: that would recreate the previous position. Play elsewhere first."};
+  }
+  var cap=s.cap.slice(),nm=GAME.sides[P].name,txt=nm+" played "+cn(k);cap[P]+=gone.length;
+  if(gone.length)txt+=", capturing "+gone.length+" stone"+(gone.length>1?"s":"");
+  txt+=".";
+  var ns=mk(b,1-P,cap,s.n+1,s.sw,s.b,{t:"p",to:k,by:P,gone:gone},txt);
+  if(win){ns.w=P;ns.line=win;ns.ev=txt+" "+nm+" has seven in a row and wins!"}
+  return{k:k,ns:ns};
+}
+function whyNot(s,k){return tryMove(s,k).why||""}
+// fast legality test: a point with an empty neighbour is legal unless Black could make an overline there
+function quickOK(s,k){
+  var b=s.b,i,e=false;if(b[k]!==0)return false;
+  for(i=0;i<4;i++)if(b[k+D4[i]]===0){e=true;break}
+  if(e&&!(s.turn===0&&INN[k]))return true;
+  if(e){var risky=false;for(i=0;i<4;i++){var d=DIRS[i];if(1+cntI(b,k,d,1)+cntI(b,k,-d,1)>WIN){risky=true;break}}if(!risky)return true}
+  return !tryMove(s,k).why;
+}
+function hasLegal(s){for(var j=0;j<CELLS.length;j++)if(quickOK(s,CELLS[j]))return true;return false}
+function fin(ns){   // after a move: a player with no legal move ends the game in a draw
+  if(ns.w<0&&!hasLegal(ns)){ns.w=2;ns.ev=(ns.ev+" "+GAME.sides[ns.turn].name+" has no legal move: the game is a draw.").trim()}
+  return ns;
+}
+function legal(s){var out=[];if(s.w>=0)return out;for(var j=0;j<CELLS.length;j++)if(quickOK(s,CELLS[j]))out.push(tryMove(s,CELLS[j]));return out}
+
+/* ================================ 2. ENGINE ================================ */
+// Every straight window of seven inner points is listed once; a window holding stones of only one colour is worth WV[count].
+var WINS,NW,CW,FA,FZ,WV=[0,1,4,14,45,160,900,0];
+function buildWins(){
+  var L=[],x,y,j,dd=[[1,0],[0,1],[1,1],[-1,1]],A=[],Z=[];CW=[];for(j=0;j<NB;j++)CW.push([]);
+  for(y=2;y<=SZ-3;y++)for(x=2;x<=SZ-3;x++)dd.forEach(function(v){
+    var ex=x+v[0]*(WIN-1),ey=y+v[1]*(WIN-1);if(ex<2||ex>SZ-3||ey>SZ-3)return;
+    var id=L.length/WIN;for(var t=0;t<WIN;t++){var k=I(x+v[0]*t,y+v[1]*t);L.push(k);CW[k].push(id)}
+    A.push(I(x-v[0],y-v[1]));Z.push(I(ex+v[0],ey+v[1]))});
+  WINS=Int16Array.from(L);NW=L.length/WIN;FA=Int16Array.from(A);FZ=Int16Array.from(Z);
+}
+buildWins();
+var M1=new Int32Array(NB),M2=new Int32Array(NB),STAMP=0;
+// window scores of both colours and the empty points that would complete a winning row for each
+function analyse(b){
+  var s1=0,s2=0,p1=[],p2=[],i,j,off,m,n,e,v;STAMP++;
+  for(i=0;i<NW;i++){off=i*WIN;m=0;n=0;e=-1;
+    for(j=0;j<WIN;j++){v=b[WINS[off+j]];if(v===1)m++;else if(v===2)n++;else e=WINS[off+j]}
+    if(n===0){if(m){
+      if(m===WIN-1&&((INN[FA[i]]&&b[FA[i]]===1)||(INN[FZ[i]]&&b[FZ[i]]===1)))continue;   // would be an overline for Black
+      s1+=WV[m];if(m===WIN-1&&M1[e]!==STAMP){M1[e]=STAMP;p1.push(e)}}}
+    else if(m===0){s2+=WV[n];if(n===WIN-1&&M2[e]!==STAMP){M2[e]=STAMP;p2.push(e)}}
+  }
+  return{s:[s1,s2],p:[p1,p2]};
+}
+// label all groups: GID[k] = group number + 1, GL[g] liberties, GSZ[g] size, GC[g] colour
+var GID=new Int32Array(NB),GL=[],GSZ=[],GC=[],LMK=new Int32Array(NB),LST=0,STK=new Int32Array(NB);
+function groups(b){
+  GID.fill(0);GL.length=0;GSZ.length=0;GC.length=0;
+  for(var i=0;i<CELLS.length;i++){var k=CELLS[i],c=b[k];if((c!==1&&c!==2)||GID[k])continue;
+    var g=GL.length,sp=0,libs=0,size=0,p,q,j,v;LST++;STK[sp++]=k;GID[k]=g+1;
+    while(sp){p=STK[--sp];size++;for(j=0;j<4;j++){q=p+D4[j];v=b[q];
+      if(v===0){if(LMK[q]!==LST){LMK[q]=LST;libs++}}else if(v===c&&!GID[q]){GID[q]=g+1;STK[sp++]=q}}}
+    GL.push(libs);GSZ.push(size);GC.push(c)}
+}
+function evalS(s){   // value for the player to move
+  var P=s.turn,Q=1-P,A=analyse(s.b),at=[0,0,0],i;
+  if(A.p[P].length)return 50000;
+  groups(s.b);for(i=0;i<GL.length;i++)if(GL[i]===1)at[GC[i]]+=GSZ[i];
+  if(A.p[Q].length>=2)return at[Q+1]?-12000:-40000;
+  return 1.2*A.s[P]-A.s[Q]+14*at[Q+1]-6*at[P+1]+3*(s.cap[P]-s.cap[Q]);
+}
+var CM=new Int32Array(NB),CST=0;
+function cands(s){   // empty points within two steps of any stone
+  var b=s.b,out=[],i,k,dx,dy,p;CST++;
+  for(i=0;i<CELLS.length;i++){k=CELLS[i];if(b[k]!==1&&b[k]!==2)continue;
+    for(dy=-2;dy<=2;dy++)for(dx=-2;dx<=2;dx++){p=k+dy*WW+dx;
+      if(b[p]===0&&CM[p]!==CST&&Math.abs(XX(p)-XX(k))<=2){CM[p]=CST;out.push(p)}}}
+  return out;
+}
+function qs(s,k){   // quick move-ordering score for the player to move playing at k (needs groups(s.b))
+  var b=s.b,P=s.turn,c=P+1,o=2-P,g=0,L=CW[k],i,j,off,m,n,v,q,gi,seen=[],emp=0,capt=false;
+  for(i=0;i<L.length;i++){off=L[i]*WIN;m=0;n=0;
+    for(j=0;j<WIN;j++){v=b[WINS[off+j]];if(v===c)m++;else if(v===o)n++}
+    if(n===0)g+=m+1===WIN?1e5:WV[m+1]-WV[m];else if(m===0)g+=n===WIN-1?5e4:WV[n]*.9}
+  for(i=0;i<4;i++){q=k+D4[i];v=b[q];if(v===0){emp++;continue}if(v===3)continue;
+    gi=GID[q]-1;if(seen.indexOf(gi)>=0)continue;seen.push(gi);
+    if(v===o){if(GL[gi]===1){g+=60+25*GSZ[gi];capt=true}else if(GL[gi]===2)g+=10}
+    else if(GL[gi]===1)g+=30+20*GSZ[gi];}
+  if(!emp&&!capt)g-=15;
+  if(!INN[k])g-=4;
+  return g;
+}
+// ordered candidate moves (at most beam of them), restricted to blocks and captures when the opponent threatens to win
+function genMoves(s,beam){
+  if(s.w>=0)return[];
+  var P=s.turn,Q=1-P,o=2-P,b=s.b,i,j,k,out=[],list,A,m;
+  list=cands(s);
+  if(!list.length)return[tryMove(s,CEN)];
+  list=list.filter(function(k){return quickOK(s,k)});
+  if(!list.length)list=CELLS.filter(function(k){return quickOK(s,k)});
+  if(!list.length)return[];
+  A=analyse(b);
+  for(i=0;i<A.p[P].length;i++){k=A.p[P][i];if(b[k]===0){m=tryMove(s,k);if(m.ns&&m.ns.w===P)return[m]}}
+  groups(b);
+  if(A.p[Q].length){
+    var f=[];
+    for(i=0;i<list.length;i++){k=list[i];
+      if(A.p[Q].indexOf(k)>=0){f.push(k);continue}
+      for(j=0;j<4;j++){var q=k+D4[j];if(b[q]===o&&GL[GID[q]-1]===1){f.push(k);break}}}
+    if(f.length)list=f;
+  }
+  var sc=list.map(function(k){return{k:k,q:qs(s,k)}});
+  sc.sort(function(a,b){return b.q-a.q});
+  for(i=0;i<sc.length&&out.length<beam;i++){m=tryMove(s,sc[i].k);if(m.why)continue;m.q=sc[i].q;out.push(m)}
+  return out;
+}
+var BEAM=8,ROOT=[0,10,12,16],NOISE=[0,250,12,0],DEPTH=0,DL=0,ABORT=false,NODES=0;
+function term(ns,d,P){return ns.w===2?0:(ns.w===P?1:-1)*(100000+d)}
+function nega(s,d,al,be){
+  if((++NODES&127)===0&&DL&&Date.now()>DL)ABORT=true;
+  if(ABORT)return 0;
+  if(d===0)return evalS(s);
+  var ms=genMoves(s,BEAM),best=-1e9,P=s.turn,i,v;
+  if(!ms.length)return 0;
+  for(i=0;i<ms.length;i++){v=ms[i].ns.w>=0?term(ms[i].ns,d,P):-nega(ms[i].ns,d-1,-be,-al);
+    if(v>best)best=v;if(best>al)al=best;if(al>=be)break}
+  return best;
+}
+function rootScores(s,ms,d){
+  var al=-1e9,sc=[],i,v,P=s.turn;
+  for(i=0;i<ms.length;i++){v=ms[i].ns.w>=0?term(ms[i].ns,d,P):-nega(ms[i].ns,d,-1e9,-al);
+    if(ABORT)return null;sc.push(v);if(v>al)al=v}
+  return sc;
+}
+function rndPick(L){return L[Math.floor(Math.random()*L.length)]}
+function openStone(s,lo,hi){   // a random empty inner point at Chebyshev distance lo..hi from the centre
+  var L=CELLS.filter(function(k){var d=cheb(k,CEN);return d>=lo&&d<=hi&&quickOK(s,k)});
+  return L.length?tryMove(s,rndPick(L)):null;
+}
+function wantSwap(s,lv){
+  if(lv===1&&Math.random()<.4)return Math.random()<.5;
+  if(VAR===1){var k=s.mv.to;return INN[k]&&cheb(k,CEN)<=4}
+  return evalS(s)<0;   // after five stones, White to move: swap when Black looks better
+}
+function aiMove(s,lv,budget){
+  var P=s.turn,ms,i,best,pick,sc,d,t0=Date.now();
+  if(canSwap(s)&&wantSwap(s,lv))return swapIt(s);
+  if(VAR===1&&s.n===0)return openStone(s,5,6);
+  if(VAR===2&&s.n<5)return openStone(s,0,3);
+  if(s.n===0)return openStone(s,0,lv===1?3:1);
+  ms=genMoves(s,ROOT[lv]);
+  if(!ms.length){var L=legal(s);return L.length?rndPick(L):null}
+  if(ms.length===1)return ms[0];
+  for(i=0;i<ms.length;i++)if(ms[i].ns.w===P)return ms[i];
+  if(lv===1){
+    best=-1e9;pick=ms[0];
+    for(i=0;i<ms.length;i++){var v=(ms[i].ns.w>=0?term(ms[i].ns,0,P):-evalS(ms[i].ns))+Math.random()*NOISE[1];
+      if(v>best){best=v;pick=ms[i]}}
+    return pick;
+  }
+  if(lv===2)budget=Math.min(budget||400,400);   // Medium: a short search with a little randomness
+  ABORT=false;DL=t0+(budget||1800);pick=ms[0];DEPTH=0;
+  for(d=1;d<=10;d++){
+    sc=rootScores(s,ms,d);if(!sc)break;
+    var idx=ms.map(function(m,j){return j});idx.sort(function(a,b){return sc[b]-sc[a]});
+    ms=idx.map(function(j){return ms[j]});sc=idx.map(function(j){return sc[j]});pick=ms[0];DEPTH=d;
+    if(lv===2){var nb=0;while(nb+1<ms.length&&sc[nb+1]>=sc[0]-NOISE[2]&&sc[nb+1]>-90000)nb++;pick=ms[Math.floor(Math.random()*(nb+1))]}
+    if(sc[0]>=90000||sc[0]<=-90000)break;
+    if(Date.now()-t0>(budget||1800)*.45)break;   // the next depth would not finish in time
+  }
+  DL=0;ABORT=false;return pick;
+}
+function randMove(s){   // a random legal stone near the others (used for simulation openings)
+  if(s.n===0)return openStone(s,0,3);
+  var L=cands(s).filter(function(k){return quickOK(s,k)});
+  if(!L.length)return legal(s)[0]||null;
+  return tryMove(s,rndPick(L));
+}
+var sim=null,LOCK=["vr","mode","side","level","new","undo","redo","swap","simN","simR","nFirst","nPrev","nNext","nLast"];
+function runSim(){   // computer vs computer, to look for first/second-player advantage
+  if(sim){sim.stop=true;return}
+  var CAP=400,me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
+      lv=+$("level").value,done=0,w=[0,0,0],pw=[0,0],un=0,swaps=0,len=0,capt=0,g=newState(),plies=0,lvName=$("level").options[$("level").selectedIndex].text;
+  LOCK.forEach(function(i){$(i).disabled=true});
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function finish(stopped){
+    sim=null;$("sim").textContent="Simulation";
+    ["vr","mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("side").disabled=$("mode").value==="2p";
+    var mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games with "+VNAME[VAR]+" at "+lvName+" level (computer vs computer), first "+RND+" stones random"+(lv===3?" (Hard thinks 0.3 s per move here instead of 1.8 s)":"")+".\n"+
+      "Black won "+pc(w[0])+" ("+w[0]+" games, margin ±"+mg+" points at 95% confidence). White won "+pc(w[1])+" ("+w[1]+" games)."+(w[2]?" Draws: "+w[2]+".":"")+(un?" Unfinished (over "+CAP+" moves): "+un+".":"")+
+      (VAR?"\nThe second player swapped in "+swaps+" games. First player won "+pc(pw[0])+", second player "+pc(pw[1])+".":"")+
+      (done?"\nAverage length: "+(len/done).toFixed(0)+" stones; average captured stones per game: "+(capt/done).toFixed(1)+".":"");
+    render();
+  }
+  function stepSim(){
+    if(me.stop){finish(true);return}
+    var t0=Date.now(),m;
+    while(Date.now()-t0<40){
+      if(g.w>=0||plies>=CAP){
+        if(g.w>=0){w[g.w]++;if(g.w<2)pw[g.w^g.sw]++}else un++;
+        if(g.sw)swaps++;len+=g.n;capt+=g.cap[0]+g.cap[1];
+        done++;g=newState();plies=0;
+        if(done>=TOTALG){finish(false);return}
+        continue;
+      }
+      m=plies<RND&&!canSwap(g)&&!(VAR===1&&g.n===0)?randMove(g):aiMove(g,lv,300);
+      if(!m){g.w=2;continue}
+      g=fin(m.ns);plies++;
+    }
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG;
+    setTimeout(stepSim,0);
+  }
+  stepSim();
+}
+
+/* =============================== 3. INTERFACE =============================== */
+var hist,redo=[],view=null,over,busy,note="";   // view: null = live position, otherwise the index being reviewed
+var GOLD="#e0a800",R=.47,M=1.25;
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";render();
+}
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if($("mode").value==="ai"){
+    j=k;while(j>=0&&j<Ln.length&&Ln[j].w<0&&who(Ln[j])!==+$("side").value)j+=dir;
+    if(j>=0&&j<Ln.length)k=j;
+  }
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";over=false;render();maybeAI();
+}
+function humanTurn(){return $("mode").value==="2p"||who(cur())===+$("side").value}
+function start(){
+  VAR=+$("vr").value;
+  $("gsub").textContent=GAME.subtitle();
+  hist=[newState()];redo=[];view=null;note="";$("level").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI();
+}
+function stone(x,y,P,pv){
+  return'<circle cx="'+x+'" cy="'+y+'" r="'+(pv?.44:R)+'" fill="url(#g'+(P?"W":"B")+')"'+(pv?' fill-opacity=".7" stroke="'+GOLD+'" stroke-width=".06" stroke-dasharray=".12 .08"':' stroke="'+(P?"#9aa0aa":"#000")+'" stroke-width=".02" filter="url(#fSh)"')+' pointer-events="none"/>';
+}
+function render(){
+  var br=browsing(),s=shown(),sd=GAME.sides,h=[],P=s.turn,i,k,x,y,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,mv=s.mv,HL=$("showLast").checked,L=SZ-1,W=L+2*M;
+  over=s.w>=0;
+  h.push('<svg viewBox="'+(-M)+' '+(-M)+' '+W+' '+W+'" role="img" aria-label="Irensei board">');
+  h.push('<defs><radialGradient id="gB" cx=".35" cy=".3" r=".75"><stop offset="0" stop-color="#6a6a6a"/><stop offset=".35" stop-color="#2a2a2a"/><stop offset="1" stop-color="#0a0a0a"/></radialGradient>'+
+    '<radialGradient id="gW" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#ffffff"/><stop offset=".55" stop-color="#eef0f4"/><stop offset="1" stop-color="#b9bec8"/></radialGradient>'+
+    '<linearGradient id="gWood" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#EDBE78"/><stop offset=".5" stop-color="#E6B26A"/><stop offset="1" stop-color="#DDA65C"/></linearGradient>'+
+    '<filter id="fGrain" x="0" y="0" width="1" height="1"><feTurbulence type="fractalNoise" baseFrequency=".9 .035" numOctaves="2" seed="7"/><feColorMatrix values="0 0 0 0 .45  0 0 0 0 .28  0 0 0 0 .1  0 0 0 .55 -.18"/><feComposite in2="SourceGraphic" operator="in"/></filter>'+
+    '<filter id="fSh" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx=".05" dy=".07" stdDeviation=".05" flood-color="#000" flood-opacity=".4"/></filter></defs>');
+  h.push('<rect x="'+(-M)+'" y="'+(-M)+'" width="'+W+'" height="'+W+'" rx=".2" fill="url(#gWood)" pointer-events="none"/>');
+  h.push('<rect x="'+(-M)+'" y="'+(-M)+'" width="'+W+'" height="'+W+'" rx=".2" fill="#fff" filter="url(#fGrain)" pointer-events="none"/>');
+  // light shading on the two outer rings of squares: rows of seven there do not count
+  h.push('<path d="M0 0H'+L+'V'+L+'H0Z M2 2V'+(L-2)+'H'+(L-2)+'V2Z" fill="#5a3810" fill-opacity=".17" fill-rule="evenodd" pointer-events="none"/>');
+  for(i=0;i<SZ;i++){
+    h.push('<line x1="0" y1="'+i+'" x2="'+L+'" y2="'+i+'" stroke="#6b4a22" stroke-width=".035" pointer-events="none"/>');
+    h.push('<line x1="'+i+'" y1="0" x2="'+i+'" y2="'+L+'" stroke="#6b4a22" stroke-width=".035" pointer-events="none"/>');}
+  [3,9,15].forEach(function(a){[3,9,15].forEach(function(c){h.push('<circle cx="'+a+'" cy="'+c+'" r=".08" fill="#6b4a22" pointer-events="none"/>')})});
+  (function(){   // coordinates: letters = columns (top and bottom), numbers = rows (left and right), row 1 at the bottom
+    function lab(x,y,t){h.push('<text x="'+x+'" y="'+y+'" font-size=".34" text-anchor="middle" dominant-baseline="central" fill="#6b4a22" pointer-events="none">'+t+'</text>')}
+    for(var c=0;c<SZ;c++){var Lt=String.fromCharCode(97+c);lab(c,-.9,Lt);lab(c,L+.9,Lt)}
+    for(var r=0;r<SZ;r++){lab(-.9,r,SZ-r);lab(L+.9,r,SZ-r)}
+  })();
+  var canAct=!br&&!over&&humanTurn()&&!busy&&!sim;
+  for(i=0;i<CELLS.length;i++){k=CELLS[i];if(s.b[k]===1||s.b[k]===2)h.push(stone(XX(k),YY(k),s.b[k]-1))}
+  if(HL){
+    if(mv&&mv.to>=0&&s.b[mv.to])h.push('<circle cx="'+XX(mv.to)+'" cy="'+YY(mv.to)+'" r=".13" fill="'+GOLD+'" stroke="#000" stroke-opacity=".45" stroke-width=".025" pointer-events="none"/>');
+    if(mv)mv.gone.forEach(function(k){if(!s.b[k])h.push('<circle cx="'+XX(k)+'" cy="'+YY(k)+'" r=".3" fill="none" stroke="'+GOLD+'" stroke-width=".06" stroke-dasharray=".1 .07" pointer-events="none"/>')});
+    if(s.line)h.push('<line x1="'+XX(s.line[0])+'" y1="'+YY(s.line[0])+'" x2="'+XX(s.line[1])+'" y2="'+YY(s.line[1])+'" stroke="#e0491b" stroke-opacity=".9" stroke-width=".12" stroke-dasharray=".25 .15" stroke-linecap="round" pointer-events="none"/>');
+    if(!over&&!br)for(i=0;i<CELLS.length;i++){k=CELLS[i];
+      if(s.b[k]===0&&!quickOK(s,k)){x=XX(k);y=YY(k);
+        h.push('<path d="M'+(x-.15)+' '+(y-.15)+'L'+(x+.15)+' '+(y+.15)+'M'+(x+.15)+' '+(y-.15)+'L'+(x-.15)+' '+(y+.15)+'" stroke="#c0281b" stroke-width=".07" stroke-linecap="round" pointer-events="none"/>')}}
+  }
+  // click targets with a hover preview of the stone
+  for(i=0;i<CELLS.length;i++){k=CELLS[i];x=XX(k);y=YY(k);
+    var ok=canAct&&HL&&quickOK(s,k);
+    h.push('<g class="sl" data-i="'+k+'">'+(ok?'<g class="pv">'+stone(x,y,P,true)+'</g>':'')+'<rect x="'+(x-.5)+'" y="'+(y-.5)+'" width="1" height="1" fill="#000" fill-opacity="0"/></g>');
+  }
+  h.push('</svg>');
+  $("board").innerHTML=h.join("");
+  var ai=$("mode").value==="ai",side=+$("side").value,st;
+  function owner(c){var p=c^s.sw;return ai?(p===side?"you":"computer"):"player "+(p+1)}
+  for(i=0;i<2;i++){var t=GAME.stats(s,i);$("s"+i).textContent=t.big;$("n"+i).textContent=sd[i].name;$("d"+i).textContent=owner(i)+" "+t.text;$("p"+i).title=t.n+" stones on the board";
+    $("p"+i).className="pl"+(!over&&s.turn===i?" on":"")}
+  var mover=ai?(who(s)===side?"You":"The computer"):"Player "+(who(s)+1);
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)st=s.w===2?"Game over: draw.":"Game over: "+sd[s.w].name+" ("+owner(s.w)+") wins.";
+  else if(!humanTurn())st=sd[P].name+" to move (computer thinking…)";
+  else if(VAR===2&&s.n<5)st=mover+": place opening stone "+(s.n+1)+" of 5 ("+sd[P].name+").";
+  else if(VAR===1&&s.n===0)st=mover+": place Black’s first stone anywhere.";
+  else if(canSwap(s))st=mover+": press “Swap colours” to take Black, or place a White stone to keep White.";
+  else st=sd[P].name+" ("+owner(P)+") to move: place a stone.";
+  $("status").textContent=st;
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("swap").hidden=!(canAct&&canSwap(s));$("swap").disabled=lock;
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT;
+}
+function play(ns){hist.push(fin(ns));redo=[];note="";render();maybeAI()}
+function click(k){
+  if(over||busy||sim||browsing()||!humanTurn())return;
+  var s=cur(),m=tryMove(s,k);note="";
+  if(!m.why){play(m.ns);return}
+  note=m.why;render();
+}
+function maybeAI(){
+  if(over||sim||$("mode").value!=="ai"||who(cur())===+$("side").value)return;
+  busy=true;render();
+  setTimeout(function(){
+    var c=cur(),m=aiMove(c,+$("level").value,1800);busy=false;
+    if(m){hist.push(fin(m.ns));redo=[]}else{c.w=2;c.ev="No legal move: the game is a draw."}
+    render();maybeAI();
+  },60);
+}
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+function li(x){return"<li>"+(typeof x==="string"?x:x.t+"<ul>"+x.sub.map(li).join("")+"</ul>")+"</li>"}
+$("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+$("side").innerHTML='<option value="0">You play first (Black)</option><option value="1">You play second (White)</option>';
+$("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
+$("new").onclick=start;$("sim").onclick=runSim;$("showLast").onchange=function(){render()};
+$("swap").onclick=function(){var s=cur();if(!over&&!busy&&!sim&&!browsing()&&humanTurn()&&canSwap(s))play(swapIt(s).ns)};
+$("mode").onchange=$("side").onchange=$("vr").onchange=start;
+function aiSide(){return $("mode").value==="ai"&&who(cur())!==+$("side").value}
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  hist.push(redo.pop());
+  while(redo.length&&aiSide())hist.push(redo.pop());
+  note="";render();
+};
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;note="";render();maybeAI();
+};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+start();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,575 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Abalone</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--panel:#1f271c;--line:#37422f}
+[hidden]{display:none!important}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1140px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:880px){.layout{grid-template-columns:minmax(0,680px) minmax(290px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:100%;max-width:660px;margin:0 auto;touch-action:manipulation}
+#board .sl{cursor:pointer}
+#board .sl .pv{opacity:0;transition:opacity .08s}
+#board .sl:hover .pv{opacity:.6}
+#board .ce{cursor:pointer}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend">Click one of your marbles to select it; click a neighbouring marble in line (or the marble two away) to select a column of two or three. Green dots then mark where the group can go: click a dot to move. For a sideways move the dot sits on one of the cells the column moves into; an orange ring on an enemy marble means a push (Sumito). Hovering a target shows the result. Rows are lettered A–I from the bottom, diagonals numbered 1–9. Gold rings mark the marbles moved in the last turn (dashed for pushed enemy marbles), gold dots the cells they left. Ejected marbles collect in the gutter. Untick “Show highlights” to show only the board and marbles.</p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="vr" aria-label="Starting setup"></select>
+</div>
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <select id="side" aria-label="Your side"></select>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+  <label class="f"><input type="checkbox" id="showHL" checked> Show highlights</label>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="status" aria-live="polite"></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening moves <input id="simR" type="number" min="0" max="20" value="4"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - Abalone rules, hexagonal geometry, setups, move generation, Ko rule
+   2. ENGINE           - iterative-deepening alpha-beta with transposition table and ejection quiescence, simulations
+   3. INTERFACE        - SVG board, marble selection and click handling, controls
+   Board: 61 cells in a padded 11x11 array (index r*11+c). Row r = 1..9 is A..I from the bottom, diagonal c = 1..9;
+   a cell is on the board when 1<=r,c<=9 and |r-c|<=4. Direction steps: E +1, W -1, NE +12, SW -12, NW +11, SE -11.
+   Cell values: 0 empty, 1 Black, 2 White, 3 the red centre stone (Pillar / Prince, never moves), 4 off the board.
+   A move is an integer: tail cell | dir<<7 | marbles<<10 | (lateral axis+1)<<12 | pushed<<15 | ejects<<17.
+   In-line moves name the rear marble as tail; lateral moves name the first marble of the column along its axis.
+   A state is {b: cells, turn: 0 Black / 1 White, cap: [white marbles ejected by Black, black ejected by White],
+               h1,h2: board hash, pr: previous state, q: moves since the last ejection, w: winner (-1, 0, 1, 2 draw), mv, ev}.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var OFF=4,PIL=3,CTR=5*11+5,DIRS=[1,-1,12,-12,11,-11],DNAME=["east","west","north-east","south-west","north-west","south-east"],
+    ONB=new Uint8Array(121),CD=new Int8Array(121),RW=new Int8Array(121),CL=new Int8Array(121),CELLS=[],WINN=6,QUIET=200,VAR=0;
+(function(){for(var r=0;r<11;r++)for(var c=0;c<11;c++){var i=r*11+c;RW[i]=r;CL[i]=c;
+  if(r>=1&&r<=9&&c>=1&&c<=9&&Math.abs(r-c)<=4){ONB[i]=1;CELLS.push(i);CD[i]=Math.max(Math.abs(r-5),Math.abs(c-5),Math.abs(r-c))}}})();
+function cn(i){return "ABCDEFGHI".charAt(RW[i]-1)+CL[i]}
+function cell(t){return (t.charCodeAt(0)-96)*11+(+t.slice(1))}
+var SETUPS=[
+  {name:"Belgian Daisies",note:"the setup used in official matches",
+   b:"i8 i9 h7 h8 h9 g7 g8 c2 c3 b1 b2 b3 a1 a2",w:"i5 i6 h4 h5 h6 g4 g5 c5 c6 b4 b5 b6 a4 a5"},
+  {name:"Standard",note:"the original setup",
+   b:"a1 a2 a3 a4 a5 b1 b2 b3 b4 b5 b6 c3 c4 c5",w:"i5 i6 i7 i8 i9 h4 h5 h6 h7 h8 h9 g5 g6 g7"},
+  {name:"Dutch Hazard",note:"15 marbles each, as drawn in the rules",
+   b:"h4 g3 g4 f2 f3 h9 g8 g9 f8 f9 a2 a3 a4 b3 b4",w:"i6 i7 i8 h6 h7 d1 d2 c1 c2 b1 d7 d8 c6 c7 b6"},
+  {name:"The Clearing",note:"the most dispersed setup",
+   b:"i5 i7 i9 g4 g9 f2 e9 d1 d7 c3 b1 b6 a2 a4",w:"i6 i8 h4 h9 g7 f3 f9 e1 d8 c1 c6 a1 a3 a5"},
+  {name:"The Pillar",note:"an immovable red Pillar on E5",pil:1,
+   b:"a1 a2 a3 a4 a5 b1 b2 b3 b4 b5 b6 c3 c4 c5",w:"i5 i6 i7 i8 i9 h4 h5 h6 h7 h8 h9 g5 g6 g7"},
+  {name:"The Prince",note:"an immovable red Prince on E5",pil:1,prince:1,
+   b:"a1 a2 a3 a4 a5 b1 b2 b3 b4 b5 b6 c3 c4 c5",w:"i5 i6 i7 i8 i9 h4 h5 h6 h7 h8 h9 g5 g6 g7"}];
+function SU(){return SETUPS[VAR]}
+var GAME={
+  title:"Abalone",
+  subtitle:function(){var u=SU();return "Michel Lalet and Laurent Levi’s marble-pushing game (1987). "+u.name+" setup ("+u.note+"). Push six enemy marbles off the board"+(u.prince?", or surround the Prince,":"")+" to win."},
+  sides:[{name:"Black"},{name:"White"}],
+  rules:[
+  {h:"Board and goal",items:[
+    "A hexagonal board of 61 cells, 5 on each side. Each player has 14 marbles (15 in Dutch Hazard). Black always moves first.",
+    "Players take turns moving their marbles, trying to push the opponent’s marbles off the board (eject them). The first player to eject 6 enemy marbles wins."]},
+  {h:"Moving",items:[
+    "On your turn move one marble, or a column of two or three of your marbles in a straight line, one cell in any of the six directions. You cannot pass, and never move more than three marbles of your own.",
+    "In-line: the column moves along its own line; every marble steps into the place of the one in front, and the front marble rolls into the empty cell ahead.",
+    "Sideways (lateral): the column moves as a unit in a direction across its line; every marble must land on an empty cell.",
+    "Moving marbles stay on the board and stay connected; they cannot be obstructed by other marbles of either colour (except when pushing, below)."]},
+  {h:"Pushing (Sumito) and ejecting",items:[
+    "A column moving in-line may push a smaller group of enemy marbles lying directly in front of it: 2 push 1, 3 push 1 or 3 push 2. A single marble never pushes, equal numbers never push, and sideways moves never push.",
+    "The pushed marbles must have an empty cell behind them, or the edge of the board. A push is blocked if one of your own marbles (or the red centre stone) is behind them.",
+    "If the last pushed marble is pushed over the edge, it is ejected and stays off the board for the rest of the game."]},
+  {h:"Ko rule (from the rules sheet)",items:[
+    "You may not recreate a board position that resulted from one of your own earlier moves. You may recreate one that resulted from your opponent’s move. As in the rules’ example, the starting position counts as the result of a move by the player who does not move first. Moves forbidden by this rule are simply not offered."]},
+  {h:"Setups",items:[
+    "Standard: each side fills its two back rows and the middle three cells of the third row.",
+    "Belgian Daisies (default, used in official matches): each side forms two ‘daisies’ of seven marbles, one on each side of the board.",
+    "Dutch Hazard: three triangles of five marbles each per side, around the board (15 each, as drawn in the rules).",
+    "The Clearing: the marbles are scattered around the rim, alternating colours, with one marble of each colour further in. Build your army before you fight.",
+    "The Pillar: the standard setup with a red Pillar on the centre cell E5. It never moves and cannot be pushed by any number of marbles; it blocks moves and pushes like a wall.",
+    "The Prince (Evan Koch, 2009): as The Pillar, but the red stone is the Prince. You also win at once if all six cells around the Prince hold marbles of your colour."]},
+  {h:"Choices made in this version",items:[
+    "If "+QUIET+" moves in a row (100 each) pass without an ejection, the game is a draw.",
+    "If the Ko rule leaves a player without any legal move, that player loses (they cannot pass).",
+    "If one move completes both a sixth ejection and a surrounded Prince, the player who moved wins."]},
+  {h:"Strategy hints (from the rules sheet)",items:[
+    "Advance quickly to the centre: central marbles are safe and mobile, edge marbles are vulnerable.",
+    "Keep your marbles together in solid groups with many lines of three; split the opponent into smaller groups and trap them at the edge.",
+    "Early on, position matters more than ejecting a marble or two; after three or four ejections the race for the sixth marble becomes everything."]}],
+  stats:function(s,i){var n=0;for(var k=0;k<61;k++)if(s.b[CELLS[k]]===i+1)n++;
+    return{big:s.cap[i]+"/"+WINN,text:"· "+n+" on board · ejections:"}},
+  describe:function(s){return s.ev||""}
+};
+// Zobrist keys for the board hash (side to move is added only inside the search)
+var Z1=new Int32Array(121*3),Z2=new Int32Array(121*3),ZT1=0,ZT2=0;
+(function(){var x=123456789;function rnd(){x^=x<<13;x^=x>>>17;x^=x<<5;return x|0}
+  for(var i=0;i<121;i++)for(var v=1;v<3;v++){Z1[i*3+v]=rnd();Z2[i*3+v]=rnd()}ZT1=rnd();ZT2=rnd()})();
+// the live position used by move generation and search
+var B=new Uint8Array(121),CAP=[0,0],TURN=0,H1=0,H2=0,PRINCE=false;
+function setc(i,v){var o=B[i];if(o===1||o===2){H1^=Z1[i*3+o];H2^=Z2[i*3+o]}B[i]=v;if(v===1||v===2){H1^=Z1[i*3+v];H2^=Z2[i*3+v]}}
+function load(s){B.set(s.b);CAP[0]=s.cap[0];CAP[1]=s.cap[1];TURN=s.turn;H1=s.h1;H2=s.h2;PRINCE=!!SU().prince}
+function enc(t,di,k,ax,pm,ej){return t|di<<7|k<<10|(ax+1)<<12|pm<<15|ej<<17}
+function mT(m){return m&127}function mD(m){return (m>>7)&7}function mK(m){return (m>>10)&3}function mA(m){return ((m>>12)&7)-1}function mP(m){return (m>>15)&3}function mE(m){return (m>>17)&1}
+// all moves for TURN into buf (ordering scores into ord); qo: ejecting pushes only
+function gen(buf,ord,qo){
+  var n=0,me=TURN+1,op=2-TURN,ci,i,di,D,k,nx,v,a,pm,ax,A,j,ok,g;
+  for(ci=0;ci<61;ci++){i=CELLS[ci];if(B[i]!==me)continue;
+    for(di=0;di<6;di++){D=DIRS[di];k=1;
+      for(;;){nx=i+k*D;v=B[nx];
+        if(v===me){k++;if(k>3)break;continue}
+        if(v===0){if(!qo){buf[n]=enc(i,di,k,-1,0,0);ord[n++]=(CD[i]-CD[nx])*10+k}break}
+        if(v===op&&k>=2){pm=1;a=nx+D;while(B[a]===op&&pm<3){pm++;a+=D}
+          if(pm<k&&(B[a]===0||B[a]===OFF)){
+            if(B[a]===OFF){buf[n]=enc(i,di,k,-1,pm,1);ord[n++]=100000+pm}
+            else if(!qo){buf[n]=enc(i,di,k,-1,pm,0);ord[n++]=50000+pm*100+(CD[a]>=4?300:0)}}}
+        break}}
+    if(qo)continue;
+    for(ax=0;ax<6;ax+=2){A=DIRS[ax];if(B[i+A]!==me)continue;
+      for(k=2;k<=3;k++){if(k===3&&B[i+2*A]!==me)break;
+        for(di=0;di<6;di++){if((di>>1)===(ax>>1))continue;D=DIRS[di];ok=true;g=0;
+          for(j=0;j<k;j++){if(B[i+j*A+D]!==0){ok=false;break}g+=CD[i+j*A]-CD[i+j*A+D]}
+          if(ok){buf[n]=enc(i,di,k,ax,0,0);ord[n++]=g*10+k}}}}}
+  return n}
+function make(m){
+  var t=mT(m),D=DIRS[mD(m)],k=mK(m),ax=mA(m),pm=mP(m),me=TURN+1,op=2-TURN,f,a,j,A;
+  if(ax<0){f=t+k*D;setc(t,0);
+    if(pm){a=f+pm*D;if(B[a]===OFF)CAP[TURN]++;else setc(a,op)}
+    setc(f,me)}
+  else{A=DIRS[ax];for(j=0;j<k;j++){setc(t+j*A,0);setc(t+j*A+D,me)}}
+  TURN^=1}
+function unmake(m){
+  TURN^=1;
+  var t=mT(m),D=DIRS[mD(m)],k=mK(m),ax=mA(m),pm=mP(m),me=TURN+1,op=2-TURN,f,a,j,A;
+  if(ax<0){f=t+k*D;
+    if(pm){a=f+pm*D;if(B[a]===OFF)CAP[TURN]--;else setc(a,0);setc(f,op)}else setc(f,0);
+    setc(t,me)}
+  else{A=DIRS[ax];for(j=k-1;j>=0;j--){setc(t+j*A+D,0);setc(t+j*A,me)}}}
+// winner after a move (-1 none): six ejections, or (The Prince) six same-coloured marbles around the centre
+function outcome(){
+  var mv=1-TURN,i,v;
+  if(CAP[mv]>=WINN)return mv;if(CAP[1-mv]>=WINN)return 1-mv;
+  if(PRINCE){v=B[CTR+1];if(v===1||v===2){for(i=1;i<6;i++)if(B[CTR+DIRS[i]]!==v)break;if(i===6)return v-1}}
+  return -1}
+function prinsur(){var v=B[CTR+1],i;if(v!==1&&v!==2)return false;for(i=1;i<6;i++)if(B[CTR+DIRS[i]]!==v)return false;return true}
+function mk(b,turn,cap,mv,ev,pr,q){return{b:b,turn:turn,cap:cap,w:-1,mv:mv,ev:ev||"",pr:pr,q:q,h1:H1,h2:H2}}
+function newState(){
+  var u=SU(),b=new Uint8Array(121),i;
+  for(i=0;i<121;i++)b[i]=ONB[i]?0:OFF;
+  u.b.split(" ").forEach(function(t){b[cell(t)]=1});u.w.split(" ").forEach(function(t){b[cell(t)]=2});
+  if(u.pil)b[CTR]=PIL;
+  H1=H2=0;for(i=0;i<121;i++)if(b[i]===1||b[i]===2){H1^=Z1[i*3+b[i]];H2^=Z2[i*3+b[i]]}
+  return mk(b,0,[0,0],null,"",null,0)}
+function key(){return H1+","+H2}
+// positions that resulted from earlier moves of player P (the Ko rule)
+function koSet(s,P){var o={},p=s;while(p){if((p.mv?p.mv.by:1-p.turn)===P)o[p.h1+","+p.h2]=1;p=p.pr}return o}   // the start position counts as made by the side not to move
+var GB=new Int32Array(400),GO=new Int32Array(400);
+// legal moves of state s (Ko rule applied), as move integers
+function legal(s){
+  if(s.w>=0)return[];
+  load(s);var n=gen(GB,GO,false),ko=koSet(s,s.turn),out=[],i,m;
+  for(i=0;i<n;i++){m=GB[i];make(m);if(!ko[key()])out.push(m);unmake(m)}
+  return out}
+// the own marbles a move takes, the cells they land on, and the cells they leave
+function parts(m){
+  var t=mT(m),D=DIRS[mD(m)],k=mK(m),ax=mA(m),pm=mP(m),A=ax<0?D:DIRS[ax],grp=[],to=[],from=[],push=[],j,ej=-1;
+  for(j=0;j<k;j++)grp.push(t+j*A);
+  if(ax<0){for(j=1;j<=k;j++)to.push(t+j*D);from.push(t);
+    for(j=1;j<=pm;j++){var c=t+(k+j)*D;if(ONB[c])push.push(c);else ej=c}}
+  else{grp.forEach(function(c){to.push(c+D);from.push(c)})}
+  return{grp:grp.sort(function(a,b){return a-b}),to:to,from:from,push:push,ej:ej,k:k,pm:pm,inl:ax<0,dir:mD(m)}}
+function apply(s,m){
+  var P=s.turn,nm=GAME.sides[P].name,on=GAME.sides[1-P].name.toLowerCase(),p=parts(m),txt,ns,o,b,q;
+  load(s);
+  txt=nm+" moved "+(p.k===1?"the marble on "+cn(p.grp[0]):p.k+" marbles ("+p.grp.map(cn).join(" ")+")")+(p.k>1?(p.inl?" in-line":" sideways"):"")+" to the "+DNAME[p.dir]+
+      (p.pm?", pushing "+p.pm+" "+on+" marble"+(p.pm>1?"s":"")+" ("+p.k+"-push-"+p.pm+" Sumito)"+(p.ej>=0?" and ejecting one":""):"")+".";
+  make(m);o=outcome();b=B.slice();q=p.ej>=0?0:s.q+1;
+  ns=mk(b,TURN,CAP.slice(),{by:P,m:m,to:p.to,from:p.from.filter(function(c){return p.to.indexOf(c)<0}),push:p.push,ej:p.ej},txt,s,q);
+  if(o>=0){ns.w=o;ns.ev=txt+" "+GAME.sides[o].name+(CAP[o]>=WINN?" has ejected "+WINN+" marbles":" surrounds the Prince")+" and wins!";return ns}
+  if(q>=QUIET){ns.w=2;ns.ev=txt+" "+QUIET+" moves without an ejection: the game is a draw.";return ns}
+  if(!legal(ns).length){ns.w=P;ns.ev=txt+" "+GAME.sides[1-P].name+" has no legal move (Ko rule) and loses."}
+  return ns}
+
+/* ================================ 2. ENGINE ================================ */
+var WIN=1000000,MATV=[0,1000,2050,3200,4500,6000,0],CEN=[18,14,9,3,-9],COH=3,PRC=4;
+// static value for TURN: ejections (rising as the game nears its end), centralisation and cohesion
+function evaluate(){
+  var s=[0,0],ci,i,v,x,c0=0,c1=0;
+  for(ci=0;ci<61;ci++){i=CELLS[ci];v=B[i];if(v!==1&&v!==2)continue;
+    x=CEN[CD[i]]+COH*((B[i+1]===v)+(B[i+12]===v)+(B[i+11]===v));
+    if(CD[i]===4){ // an edge marble with an enemy line of two behind it on the inside is in danger
+      for(var d=0;d<6;d++){var D=DIRS[d];if(B[i-D]===OFF&&B[i+D]===3-v&&B[i+2*D]===3-v){x-=12;break}}}
+    s[v-1]+=x}
+  if(PRINCE)for(var d2=0;d2<6;d2++){v=B[CTR+DIRS[d2]];if(v===1)c0++;else if(v===2)c1++}
+  var e=s[0]-s[1]+MATV[CAP[0]]-MATV[CAP[1]]+PRC*(c0*c0-c1*c1);
+  return (TURN?-e:e)+6}
+var TTN=1<<19,TTM=TTN-1,TK=new Int32Array(TTN),TV=new Int32Array(TTN),TM=new Int32Array(TTN),TD=new Int8Array(TTN),TF=new Int8Array(TTN);
+var HIS=new Int32Array(1<<18),KILL=new Int32Array(64*2),nodes=0,deadline=0,ABORT={},QMAX=4,LASTD=0;
+var MB=[],MO=[];for(var _i=0;_i<64;_i++){MB.push(new Int32Array(400));MO.push(new Int32Array(400))}
+function pick(buf,ord,n,i){var b=i,j,t;for(j=i+1;j<n;j++)if(ord[j]>ord[b])b=j;
+  if(b!==i){t=buf[i];buf[i]=buf[b];buf[b]=t;t=ord[i];ord[i]=ord[b];ord[b]=t}return buf[i]}
+function hkey(m){return m&0x3ffff}
+function qs(al,be,ply,qd){
+  if((++nodes&2047)===0&&Date.now()>deadline)throw ABORT;
+  var sp=evaluate(),buf,ord,n,i,mv,v,o;
+  if(sp>=be||qd>=QMAX)return sp;if(sp>al)al=sp;
+  buf=MB[ply];ord=MO[ply];n=gen(buf,ord,true);
+  for(i=0;i<n;i++){mv=pick(buf,ord,n,i);make(mv);o=outcome();
+    v=o>=0?(o===1-TURN?WIN-ply:-(WIN-ply)):-qs(-be,-al,ply+1,qd+1);
+    unmake(mv);if(v>sp){sp=v;if(v>al){al=v;if(al>=be)break}}}
+  return sp}
+function search(depth,al,be,ply){
+  if((++nodes&2047)===0&&Date.now()>deadline)throw ABORT;
+  if(depth<=0)return qs(al,be,ply,0);
+  var k1=(H1^(TURN?ZT1:0)),k2=(H2^(TURN?ZT2:0)),idx=k1&TTM,ttm=0,v,a0=al;
+  if(TK[idx]===k2){ttm=TM[idx];
+    if(TD[idx]>=depth){v=TV[idx];if(v>WIN-1000)v-=ply;else if(v<-WIN+1000)v+=ply;
+      if(TF[idx]===0)return v;if(TF[idx]===1&&v>=be)return v;if(TF[idx]===2&&v<=al)return v}}
+  var buf=MB[ply],ord=MO[ply],n=gen(buf,ord,false),i,mv,best=-WIN-1,bm=0,cnt=0,o,r,q1=KILL[ply*2],q2=KILL[ply*2+1];
+  if(!n)return -(WIN-ply);
+  for(i=0;i<n;i++){mv=buf[i];if(mv===ttm)ord[i]=1e6;else if(ord[i]<50000){if(mv===q1)ord[i]=40000;else if(mv===q2)ord[i]=39000;else ord[i]+=HIS[hkey(mv)]>>3}}
+  for(i=0;i<n;i++){mv=pick(buf,ord,n,i);make(mv);cnt++;o=outcome();
+    if(o>=0)v=o===1-TURN?WIN-ply-1:-(WIN-ply-1);
+    else if(cnt===1)v=-search(depth-1,-be,-al,ply+1);
+    else{r=(depth>=3&&cnt>4&&ord[i]<39000)?1:0;
+      v=-search(depth-1-r,-al-1,-al,ply+1);
+      if(v>al&&(r||v<be))v=-search(depth-1,-be,-al,ply+1)}
+    unmake(mv);
+    if(v>best){best=v;bm=mv;if(v>al){al=v;if(al>=be){
+      if(ord[i]<50000){HIS[hkey(mv)]+=depth*depth;if(KILL[ply*2]!==mv){KILL[ply*2+1]=KILL[ply*2];KILL[ply*2]=mv}}break}}}}
+  var sv=best;if(sv>WIN-1000)sv+=ply;else if(sv<-WIN+1000)sv-=ply;
+  if(TD[idx]<=depth||TK[idx]!==k2){TK[idx]=k2;TV[idx]=sv;TM[idx]=bm;TD[idx]=depth;TF[idx]=best<=a0?2:best>=be?1:0}
+  return best}
+var TIME=[0,0,500,1900],MAXD=[0,1,4,30],NOISE=[0,90,12,0];
+// choose a move (integer) for state s at level lv (1..3); tscale shortens thinking time (simulations)
+function aiMove(s,lv,tscale){
+  var ms=legal(s),i,v,best,bi,d,P=s.turn,root;
+  if(!ms.length)return null;
+  if(ms.length===1)return ms[0];
+  load(s);nodes=0;deadline=Date.now()+1e9;HIS.fill(0);KILL.fill(0);
+  root=ms.map(function(m){return{m:m,v:0,r:Math.random()*NOISE[lv]}});
+  for(i=0;i<root.length;i++){make(root[i].m);v=outcome();unmake(root[i].m);if(v===P)return root[i].m}
+  if(lv===1){QMAX=2;
+    for(i=0;i<root.length;i++){make(root[i].m);v=-qs(-WIN-1,WIN+1,1,0);unmake(root[i].m);root[i].v=v+root[i].r}
+    QMAX=4;best=-1e9;root.forEach(function(x){if(x.v>best){best=x.v;bi=x}});return bi.m}
+  deadline=Date.now()+TIME[lv]*(tscale||1);
+  // first ordering: ejections and pushes first, then by a one-ply look
+  root.forEach(function(x){make(x.m);x.v=-evaluate()+(mE(x.m)?5000:0);unmake(x.m)});
+  root.sort(function(a,b){return b.v-a.v});
+  var done=null;
+  try{
+    for(d=1;d<=MAXD[lv];d++){
+      var al=-WIN-1,res=[];
+      for(i=0;i<root.length;i++){make(root[i].m);
+        try{var th=al-NOISE[lv];
+          if(i===0)v=-search(d-1,-WIN-1,WIN+1,1);
+          else{v=-search(d-1,-th-1,-th,1);if(v>th)v=-search(d-1,-WIN-1,-th,1)}}finally{unmake(root[i].m)}
+        res.push(v);if(v>al)al=v}
+      for(i=0;i<root.length;i++)root[i].v=res[i];
+      root.sort(function(a,b){return b.v-a.v});done=root[0];LASTD=d;
+      if(al>WIN-1000||al<-WIN+1000)break;
+      if(Date.now()>deadline)break}
+  }catch(e){if(e!==ABORT)throw e}
+  load(s);
+  best=-1e9;bi=root[0];
+  root.forEach(function(x){var t=x.v+(Math.abs(x.v)<WIN-1000?x.r:0);if(t>best){best=t;bi=x}});
+  return (done?bi:root[0]).m}
+var sim=null,LOCK=["vr","mode","side","level","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast"],SIMT=.2;
+function runSim(){   // computer vs computer, to look for first/second-player advantage
+  if(sim){sim.stop=true;return}
+  var CAP2=1000,me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
+      lv=+$("level").value,done=0,w=[0,0,0],un=0,len=0,ej=0,g=newState(),plies=0,lvName=$("level").options[$("level").selectedIndex].text,nm=GAME.sides.map(function(x){return x.name});
+  LOCK.forEach(function(i){$(i).disabled=true});
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating "+SU().name+" at "+lvName+" level… 0/"+TOTALG;
+  function finish(stopped){
+    sim=null;$("sim").textContent="Simulation";
+    ["vr","mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("side").disabled=$("mode").value==="2p";
+    var mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games of "+SU().name+" at "+lvName+" level (computer vs computer"+(lv>1?", thinking time cut to "+Math.round(TIME[lv]*SIMT)+" ms a move":"")+"), first "+RND+" moves random.\n"+
+      "First player ("+nm[0]+") won "+pc(w[0])+" ("+w[0]+" games, margin ±"+mg+" points at 95% confidence). Second player ("+nm[1]+") won "+pc(w[1])+" ("+w[1]+" games)."+(w[2]?" Draws: "+w[2]+".":"")+
+      " Average length: "+(done?(len/done).toFixed(0):"n/a")+" moves, "+(done?(ej/done).toFixed(1):"n/a")+" marbles ejected per game."+(un?" Unfinished: "+un+".":"");
+    render()}
+  function stepSim(){
+    if(me.stop){finish(true);return}
+    var t0=Date.now(),m,ms;
+    while(Date.now()-t0<40){
+      if(g.w>=0||plies>=CAP2){
+        if(g.w>=0)w[g.w]++;else un++;
+        done++;len+=plies;ej+=g.cap[0]+g.cap[1];g=newState();plies=0;
+        if(done>=TOTALG){finish(false);return}
+        continue}
+      if(plies<RND){ms=legal(g);m=ms[Math.floor(Math.random()*ms.length)]}
+      else m=aiMove(g,lv,SIMT);
+      if(m==null){g.w=1-g.turn;continue}
+      g=apply(g,m);plies++;
+      if(lv>1)break}
+    $("simout").textContent="Simulating "+SU().name+" at "+lvName+" level… "+done+"/"+TOTALG+" (move "+plies+" of game "+(done+1)+")";
+    setTimeout(stepSim,0)}
+  stepSim()}
+
+/* =============================== 3. INTERFACE =============================== */
+var hist,redo=[],view=null,over,busy,note="",sel=[];   // view: null = live position, otherwise the index being reviewed
+var GOLD="#e0a800",GREEN="#2e9e4f",PUSHC="#f07a2a",SELC="#fff3c4",HH=Math.sqrt(3)/2,MR=.46,RP=5.1,RG=5.95,RF=6.9,CX=2.5,CY=4*HH;
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";sel=[];render()}
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if($("mode").value==="ai"){
+    j=k;while(j>=0&&j<Ln.length&&Ln[j].w<0&&Ln[j].turn!==+$("side").value)j+=dir;
+    if(j>=0&&j<Ln.length)k=j}
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";sel=[];over=false;render();maybeAI()}
+function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").value}
+function start(){
+  VAR=+$("vr").value;
+  $("gsub").textContent=GAME.subtitle();
+  hist=[newState()];redo=[];view=null;note="";sel=[];$("level").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI()}
+function f3(v){return Math.round(v*1000)/1000}
+function X(i){return CL[i]-RW[i]/2}
+function Y(i){return (9-RW[i])*HH}
+function hexp(R){var p=[];for(var k=0;k<6;k++){var a=k*Math.PI/3;p.push(f3(CX+R*Math.cos(a))+","+f3(CY+R*Math.sin(a)))}return p.join(" ")}
+var DEFS='<defs>'+
+  '<radialGradient id="gB" cx=".35" cy=".3" r=".75"><stop offset="0" stop-color="#6a6a6a"/><stop offset=".35" stop-color="#2a2a2a"/><stop offset="1" stop-color="#0a0a0a"/></radialGradient>'+
+  '<radialGradient id="gW" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#ffffff"/><stop offset=".55" stop-color="#eef0f2"/><stop offset="1" stop-color="#b9bec4"/></radialGradient>'+
+  '<radialGradient id="gR" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#f08a7c"/><stop offset=".45" stop-color="#c0261c"/><stop offset="1" stop-color="#5e0a06"/></radialGradient>'+
+  '<linearGradient id="gPlate" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#d49a5e"/><stop offset=".5" stop-color="#c78b50"/><stop offset="1" stop-color="#b87b43"/></linearGradient>'+
+  '<linearGradient id="gFrame" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#9a5a2e"/><stop offset=".5" stop-color="#83461f"/><stop offset="1" stop-color="#6a3517"/></linearGradient>'+
+  '<radialGradient id="gPit" cx=".6" cy=".66" r=".62"><stop offset="0" stop-color="#c98f55"/><stop offset=".6" stop-color="#ad723d"/><stop offset="1" stop-color="#6f4220"/></radialGradient>'+
+  '<radialGradient id="gGut" cx=".5" cy=".5" r=".5"><stop offset=".82" stop-color="#8f8a83"/><stop offset="1" stop-color="#6e6962"/></radialGradient>'+
+  '<filter id="fGrain" x="0" y="0" width="1" height="1"><feTurbulence type="fractalNoise" baseFrequency=".9 .04" numOctaves="2" seed="7"/>'+
+  '<feColorMatrix values="0 0 0 0 .42  0 0 0 0 .24  0 0 0 0 .08  0 0 0 .6 -.2"/><feComposite in2="SourceGraphic" operator="in"/></filter>'+
+  '<filter id="fGrain2" x="0" y="0" width="1" height="1"><feTurbulence type="fractalNoise" baseFrequency=".6 .03" numOctaves="2" seed="3"/>'+
+  '<feColorMatrix values="0 0 0 0 .2  0 0 0 0 .08  0 0 0 0 .02  0 0 0 .8 -.22"/><feComposite in2="SourceGraphic" operator="in"/></filter>'+
+  '<filter id="fSh" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx=".05" dy=".08" stdDeviation=".05" flood-color="#000" flood-opacity=".45"/></filter>'+
+  '</defs>';
+function marble(x,y,v,r,extra){
+  var g=v===1?"gB":v===2?"gW":"gR",st=v===1?"#000":v===2?"#9aa0aa":"#4a0805";
+  return '<circle cx="'+f3(x)+'" cy="'+f3(y)+'" r="'+r+'" fill="url(#'+g+')" stroke="'+st+'" stroke-width=".02" filter="url(#fSh)"'+(extra||"")+'/>'+
+    '<ellipse cx="'+f3(x-r*.32)+'" cy="'+f3(y-r*.4)+'" rx="'+f3(r*.26)+'" ry="'+f3(r*.14)+'" fill="#fff" fill-opacity="'+(v===2?.7:.38)+'" transform="rotate(-28 '+f3(x-r*.32)+' '+f3(y-r*.4)+')"'+(extra||"")+'/>'}
+// gutter slots for ejected marbles: black ones along the lower-left side, white ones along the upper-right side
+function traySpot(colour,j){
+  var nx=colour===1?-HH:HH,ny=colour===1?.5:-.5,ex=colour===1?.5:-.5,ey=colour===1?HH:-HH,ap=(RP+RG)/2*HH,t=(j-2.5)*.7;
+  return[CX+nx*ap+ex*t,CY+ny*ap+ey*t]}
+function selMoves(s,ms){   // legal moves of the current selection, each with its target cell
+  if(!sel.length)return[];
+  var key=sel.slice().sort(function(a,b){return a-b}).join(","),out=[];
+  ms.forEach(function(m){var p=parts(m);if(p.grp.join(",")===key)out.push({m:m,p:p,d:p.inl?[p.to[p.to.length-1]]:p.to.slice()})});
+  out.forEach(function(o){
+    var t=-1;for(var j=0;j<o.d.length&&t<0;j++){var c=o.d[j],sh=false;
+      out.forEach(function(x){if(x!==o&&x.d.indexOf(c)>=0)sh=true});if(!sh)t=c}
+    o.tg=t<0?o.d[0]:t});
+  return out}
+function render(){
+  var br=browsing(),s=shown(),sd=GAME.sides,h=[],P=s.turn,i,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,mv=s.mv,HL=$("showHL").checked;
+  over=s.w>=0;
+  var canAct=!br&&!over&&humanTurn()&&!lock,ms=canAct?legal(s):[],sm=canAct?selMoves(s,ms):[],tg={};
+  sm.forEach(function(o){tg[o.tg]=o});
+  var VW=RF+.12,VH=RF*HH+.12;
+  h.push('<svg viewBox="'+f3(CX-VW)+' '+f3(CY-VH)+' '+f3(2*VW)+' '+f3(2*VH)+'" role="img" aria-label="Abalone board" font-family="system-ui,sans-serif">'+DEFS);
+  // frame, gutter, plate (wood like the photograph: dark walnut frame, honey-coloured board)
+  h.push('<polygon points="'+hexp(RF)+'" fill="url(#gFrame)" stroke="#4a250f" stroke-width=".05" stroke-linejoin="round"/>');
+  h.push('<polygon points="'+hexp(RF)+'" fill="#fff" filter="url(#fGrain2)" pointer-events="none"/>');
+  h.push('<polygon points="'+hexp(RF-.12)+'" fill="none" stroke="#b9743f" stroke-opacity=".5" stroke-width=".05" stroke-linejoin="round"/>');
+  h.push('<polygon points="'+hexp(RG)+'" fill="#8d877f" stroke="#3e2210" stroke-width=".08" stroke-linejoin="round"/>');
+  h.push('<polygon points="'+hexp(RG-.05)+'" fill="none" stroke="#000" stroke-opacity=".25" stroke-width=".12" stroke-linejoin="round"/>');
+  h.push('<polygon points="'+hexp(RP+.06)+'" fill="#000" fill-opacity=".28" transform="translate(.06 .1)"/>');
+  h.push('<polygon points="'+hexp(RP)+'" fill="url(#gPlate)" stroke="#8a5428" stroke-width=".06" stroke-linejoin="round"/>');
+  h.push('<polygon points="'+hexp(RP)+'" fill="#fff" filter="url(#fGrain)" pointer-events="none"/>');
+  h.push('<polygon points="'+hexp(RP-.1)+'" fill="none" stroke="#e2b27a" stroke-opacity=".45" stroke-width=".04" stroke-linejoin="round"/>');
+  // carved pits
+  CELLS.forEach(function(c){h.push('<circle cx="'+f3(X(c))+'" cy="'+f3(Y(c))+'" r=".42" fill="url(#gPit)" stroke="#7a4a24" stroke-opacity=".7" stroke-width=".02"/>')});
+  // coordinates: row letters on the left, diagonal numbers along the bottom and lower right
+  (function(){
+    function lab(x,y,t){h.push('<text x="'+f3(x)+'" y="'+f3(y)+'" font-size=".3" font-weight="600" text-anchor="middle" dominant-baseline="central" fill="#6b4220" pointer-events="none">'+t+'</text>')}
+    for(var r=1;r<=9;r++){var c=r*11+Math.max(1,r-4);lab(X(c)-.8,Y(c),"ABCDEFGHI".charAt(r-1))}
+    for(var k=1;k<=9;k++){var e=Math.max(1,k-4)*11+k;lab(X(e)+.42,Y(e)+.72,k)}
+  })();
+  // marbles on the board
+  CELLS.forEach(function(c){var v=s.b[c];if(v)h.push(marble(X(c),Y(c),v,MR,' pointer-events="none"'))});
+  // ejected marbles in the gutter
+  var lostB=s.cap[1],lostW=s.cap[0],newEj=mv&&mv.ej>=0?(mv.by===0?2:1):0;
+  for(i=0;i<lostB;i++){var p=traySpot(1,i);h.push(marble(p[0],p[1],1,.3,' pointer-events="none"'))}
+  for(i=0;i<lostW;i++){p=traySpot(2,i);h.push(marble(p[0],p[1],2,.3,' pointer-events="none"'))}
+  if(HL){
+    if(mv){
+      mv.to.forEach(function(c){h.push('<circle cx="'+f3(X(c))+'" cy="'+f3(Y(c))+'" r=".49" fill="none" stroke="'+GOLD+'" stroke-width=".07" pointer-events="none"/>')});
+      mv.push.forEach(function(c){h.push('<circle cx="'+f3(X(c))+'" cy="'+f3(Y(c))+'" r=".49" fill="none" stroke="'+GOLD+'" stroke-width=".05" stroke-dasharray=".14 .09" pointer-events="none"/>')});
+      mv.from.forEach(function(c){h.push('<circle cx="'+f3(X(c))+'" cy="'+f3(Y(c))+'" r=".11" fill="'+GOLD+'" stroke="#6b5400" stroke-width=".02" pointer-events="none"/>')});
+      if(newEj){p=traySpot(newEj,(newEj===1?lostB:lostW)-1);h.push('<circle cx="'+f3(p[0])+'" cy="'+f3(p[1])+'" r=".34" fill="none" stroke="'+GOLD+'" stroke-width=".06" pointer-events="none"/>')}
+    }
+    sel.forEach(function(c){h.push('<circle cx="'+f3(X(c))+'" cy="'+f3(Y(c))+'" r=".5" fill="none" stroke="#3b2a10" stroke-opacity=".55" stroke-width=".13" pointer-events="none"/><circle cx="'+f3(X(c))+'" cy="'+f3(Y(c))+'" r=".5" fill="none" stroke="'+SELC+'" stroke-width=".07" pointer-events="none"/>')});
+  }
+  // click targets: every cell; targets of the selection carry a dot and a hover preview of the result
+  CELLS.forEach(function(c){
+    var o=tg[c],x=f3(X(c)),y=f3(Y(c));
+    if(o){
+      var pv='<g class="pv" pointer-events="none">';
+      o.p.to.forEach(function(t){pv+=marble(X(t),Y(t),P+1,MR*.92,' fill-opacity=".75"')});
+      o.p.push.forEach(function(t){pv+='<circle cx="'+f3(X(t))+'" cy="'+f3(Y(t))+'" r=".3" fill="none" stroke="'+PUSHC+'" stroke-width=".06" stroke-dasharray=".1 .07"/>'});
+      pv+='</g>';
+      h.push('<g class="sl" data-i="'+c+'">'+(HL?pv:''));
+      if(HL){if(o.p.pm)h.push('<circle cx="'+x+'" cy="'+y+'" r=".44" fill="none" stroke="'+PUSHC+'" stroke-width=".08" pointer-events="none"/>');
+        else h.push('<circle cx="'+x+'" cy="'+y+'" r=".14" fill="'+GREEN+'" fill-opacity=".85" stroke="#fff" stroke-opacity=".6" stroke-width=".025" pointer-events="none"/>')}
+      h.push('<circle cx="'+x+'" cy="'+y+'" r=".5" fill="#000" fill-opacity="0"/></g>')}
+    else h.push('<circle class="ce" data-i="'+c+'" cx="'+x+'" cy="'+y+'" r=".5" fill="#000" fill-opacity="0"/>')});
+  h.push('</svg>');
+  $("board").innerHTML=h.join("");
+  var names=sd.map(function(x){return x.name}),st;
+  for(i=0;i<2;i++){var t=GAME.stats(s,i);$("s"+i).textContent=t.big;$("d"+i).textContent=t.text;
+    $("p"+i).className="pl"+(!over&&s.turn===i?" on":"")}
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)st=s.w===2?"Game over: draw.":"Game over: "+names[s.w]+" wins.";
+  else if(!humanTurn())st=names[P]+" to move (computer thinking…)";
+  else if(sel.length)st=names[P]+": "+(sm.length?"click a target to move the selected marble"+(sel.length>1?"s":"")+", or add or remove marbles.":"the selected group cannot move; change the selection.");
+  else st=names[P]+" to move: select a marble or a column of two or three.";
+  $("status").textContent=st;
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT}
+function play(ns){hist.push(ns);redo=[];note="";sel=[];render();maybeAI()}
+// does the set of cells form a straight unbroken line?
+function inLine(a){
+  if(a.length<2)return true;a=a.slice().sort(function(x,y){return x-y});
+  var d=a[1]-a[0];if(d!==1&&d!==11&&d!==12)return false;
+  for(var j=2;j<a.length;j++)if(a[j]-a[j-1]!==d)return false;return true}
+function click(i){
+  if(over||busy||browsing()||!humanTurn())return;
+  var s=cur(),me=s.turn+1,ms=legal(s),sm=selMoves(s,ms),k,o=null;note="";
+  for(k=0;k<sm.length;k++)if(sm[k].tg===i)o=sm[k];
+  if(o){play(apply(s,o.m));return}
+  if(s.b[i]===me){
+    var at=sel.indexOf(i);
+    if(at>=0){var rest=sel.filter(function(c){return c!==i});sel=inLine(rest)?rest:[]}
+    else if(sel.length===1&&sel.length<3){
+      var d=i-sel[0],ad=Math.abs(d),mid;
+      if(ad===1||ad===11||ad===12)sel=[sel[0],i];
+      else if((ad===2||ad===22||ad===24)&&s.b[mid=sel[0]+d/2]===me)sel=[sel[0],mid,i];
+      else sel=[i]}
+    else if(sel.length===2&&inLine(sel.concat([i])))sel.push(i);
+    else sel=[i];
+    if(sel.length&&!selMoves(s,ms).length)note=sel.length===1?"That marble cannot move.":"That column cannot move.";
+  }else{
+    if(sel.length&&s.b[i])note="That is not a target for the selected marbles.";
+    sel=[]}
+  render()}
+function maybeAI(){
+  if(over||$("mode").value!=="ai"||cur().turn===+$("side").value)return;
+  busy=true;render();
+  setTimeout(function(){
+    var c=cur(),m=aiMove(c,+$("level").value);busy=false;
+    if(m!=null){hist.push(apply(c,m));redo=[]}
+    render();maybeAI()},60)}
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+function li(x){return"<li>"+(typeof x==="string"?x:x.t+"<ul>"+x.sub.map(li).join("")+"</ul>")+"</li>"}
+$("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+$("vr").innerHTML=SETUPS.map(function(u,i){return'<option value="'+i+'">'+u.name+(i?"":" (default)")+'</option>'}).join("");
+$("side").innerHTML=GAME.sides.map(function(x,i){return'<option value="'+i+'">You are '+x.name+(i?"":" (first)")+'</option>'}).join("");
+for(var i=0;i<2;i++)$("n"+i).textContent=GAME.sides[i].name;
+$("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
+$("new").onclick=start;$("sim").onclick=runSim;$("showHL").onchange=render;
+$("mode").onchange=$("side").onchange=$("vr").onchange=start;
+function aiSide(){return $("mode").value==="ai"&&cur().turn!==+$("side").value}
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  hist.push(redo.pop());
+  while(redo.length&&aiSide())hist.push(redo.pop());
+  note="";sel=[];render()};
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;note="";sel=[];render();maybeAI()};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+if(typeof window!=="undefined"&&window.__AB_TEST)window.__AB={newState:newState,legal:legal,apply:apply,aiMove:aiMove,parts:parts,cn:cn,cell:cell,setVar:function(v){VAR=v},
+  SETUPS:SETUPS,depth:function(){return LASTD},nodes:function(){return nodes},hist:function(){return hist},click:click,sel:function(){return sel}};
+start();
+})();
+</script>
+</body>
+</html>

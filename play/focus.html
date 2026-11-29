@@ -121,6 +121,7 @@ var GAME={
     "Pieces stack into piles of up to five. Whoever’s colour is on top controls the pile."]},
   {h:"Moving",items:[
     "Red moves first. On a turn you either move a pile you control, or enter one piece from your reserve.",
+    "No imitation: on their first turn, Blue may not copy Red’s first move. Because the starting position is symmetric, this forbids both mirror images of Red’s move: the one turned half-way round the board, and the one reflected from bottom to top (for example, after Red c2–c1, Blue may play neither f7–f8 nor c7–c8).",
     "A pile moves in a straight line up, down, left or right (never diagonally), exactly as many squares as there are pieces in it. It jumps over anything in between, which is not affected, and lands on an empty square or on top of any pile.",
     "You may instead lift only some pieces off the top of a pile you control and move them as many squares as the pieces lifted. The rest stay behind, and whoever is now on top of them controls them."]},
   {h:"Captures and reserves",items:[
@@ -180,7 +181,12 @@ function newState(){
     else{var blue=((r&1)===0)!==(((c-1)>>1)===1);b.push(1|(blue?8:0))}}   // rows 2,4,6: Red Red Blue Blue Red Red; rows 3,5,7: Blue Blue Red Red Blue Blue
   return mk(b,[0,0],[0,0],0,null,null,"");
 }
-function gen0(s){if(s.ml)return s.ml;var n=gen(s.b,s.r,s.turn,GB,0),a=[];for(var i=0;i<n;i++)a.push(GB[i]);return s.ml=a}
+// Blue may not imitate Red's first move: the two mirror images of that move (turned half-way round, or reflected top to bottom) are forbidden on Blue's first turn
+function at(c,r){return c<0||r<0||c>=SZ||r>=SZ?-1:ID[r*SZ+c]}
+function mirrors(m){var f=m&63,t=(m>>6)&63,n=m>>12;if(f===RES)return[];
+  return[at(SZ-1-SQC[f],SZ-1-SQR[f])|at(SZ-1-SQC[t],SZ-1-SQR[t])<<6|n<<12,at(SQC[f],SZ-1-SQR[f])|at(SQC[t],SZ-1-SQR[t])<<6|n<<12]}
+function forbidden(s){return s.pa&&!s.pa.pa&&s.mv?mirrors(s.mv.f|s.mv.t<<6|s.mv.n<<12):[]}
+function gen0(s){if(s.ml)return s.ml;var n=gen(s.b,s.r,s.turn,GB,0),a=[],fb=forbidden(s);for(var i=0;i<n;i++)if(fb.indexOf(GB[i])<0)a.push(GB[i]);return s.ml=a}
 function mvFrom(m){return m&63}
 function mvTo(m){return(m>>6)&63}
 function mvN(m){return m>>12}
@@ -211,7 +217,7 @@ var ZL=new Int32Array(N*0+64*256),ZH=new Int32Array(64*256),ZRL=new Int32Array(1
   for(var i=0;i<64*256;i++){ZL[i]=rnd();ZH[i]=rnd()}for(i=0;i<128;i++){ZRL[i]=rnd();ZRH[i]=rnd()}ZTL=rnd();ZTH=rnd()})();
 var TBITS=19,TSZ=1<<TBITS,TMASK=TSZ-1,TK=new Int32Array(TSZ),TL=new Int32Array(TSZ),TV=new Int32Array(TSZ),TM=new Int32Array(TSZ),TD=new Int8Array(TSZ),TF=new Int8Array(TSZ);
 var MB=new Int32Array(MAXP*256),MS=new Float64Array(MAXP*256),UND=new Int32Array(MAXP*8),HIST=new Int32Array(2*32768),KIL=new Int32Array(MAXP*2);
-var nodes=0,limit=1e9,deadline=1e15,abort=false;
+var nodes=0,limit=1e9,deadline=1e15,abort=false,FB=[];
 function load(s){
   var i;HL=0;HH=0;for(i=0;i<N;i++){SB[i]=s.b[i];HL^=ZL[i*256+SB[i]];HH^=ZH[i*256+SB[i]]}
   SR[0]=s.r[0];SR[1]=s.r[1];HL^=ZRL[SR[0]]^ZRL[64+SR[1]];HH^=ZRH[SR[0]]^ZRH[64+SR[1]];
@@ -276,6 +282,7 @@ function nega(d,al,be,ply,P){
   if(d<=0)return qs(al,be,ply,P,0);
   var base=ply*256,n=gen(SB,SR,P,MB,base),i,j,k,m,best=-1e9,bm=0,hb=P*32768;
   if(!n)return -(WIN-ply);
+  if(ply===1&&FB.length){for(i=0,j=0;i<n;i++)if(FB.indexOf(MB[base+i])<0)MB[base+j++]=MB[base+i];n=j}
   for(i=0;i<n;i++){m=MB[base+i];MS[base+i]=m===ttm?1e9:(m===KIL[ply*2]?5e5:m===KIL[ply*2+1]?4e5:0)+oscore(m,P)*1000+HIST[hb+(m&32767)]}
   for(i=0;i<n;i++){
     for(j=i+1,k=i;j<n;j++)if(MS[base+j]>MS[base+k])k=j;
@@ -297,6 +304,7 @@ var LV=[null,{d:1,nodes:2e5,ms:2000,noise:90,margin:0},{d:3,nodes:2.5e5,ms:2500,
 function aiMove(s,lv){
   var ms=legal(s),P=s.turn,L=LV[lv],i,v,d,al,pick=null,best;
   if(!ms.length)return null;
+  FB=[];
   if(ms.length===1)return ms[0];
   for(i=0;i<ms.length;i++)if(ms[i].ns.w===P)return ms[i];    // a move that wins right now
   load(s);nodes=0;abort=false;limit=L.nodes;deadline=Date.now()+L.ms;
@@ -308,7 +316,7 @@ function aiMove(s,lv){
     var res=[],bi=-1;al=-1e9;
     for(i=0;i<ms.length;i++){
       if(ms[i].ns.w===2)v=0;
-      else{make(ms[i].m,P,0);
+      else{make(ms[i].m,P,0);FB=s.pa?[]:mirrors(ms[i].m);
         var lo=L.margin||L.noise?-1e9:al;   // with a margin or noise every move gets a usable value
         if(L.margin&&al>-1e9)lo=al-L.margin-1;
         v=-nega(d-1,-1e9,-lo,1,1-P);unmake(ms[i].m,0)}
@@ -483,6 +491,7 @@ function click(i,tray){
     if(i===sel){sel=-1;render();return}
   }
   var x=s.b[i];
+  if(sel>=0&&forbidden(s).indexOf(sel|i<<6|Math.abs(SQC[i]-SQC[sel])+Math.abs(SQR[i]-SQR[sel])<<12)>=0){note="That would imitate Red’s first move, which Blue may not do on their first turn.";render();return}
   if(x&&topOf(x)===P)sel=i;
   else note=sel>=0?"That square cannot be reached from "+(sel===RES?"the reserve":sname(sel))+".":x?"That pile is controlled by "+nameOf(topOf(x))+".":"Click a pile you control"+(s.r[P]?" or your reserve":"")+" first.";
   render();
