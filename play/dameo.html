@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Dameo</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--cell:#dfe3cf;--edge:#b9bfa3;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1080px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:860px){.layout{grid-template-columns:minmax(0,600px) minmax(300px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:100%;max-width:600px;margin:0 auto;touch-action:manipulation}
+#board .sl{cursor:pointer}
+#board .sl .pv{opacity:0;transition:opacity .08s}
+#board .sl:hover .pv{opacity:.55}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend">Click one of your pieces, then the square to move to; orange dots mark the legal squares. To make a linear move, click the rearmost man of a straight line of your men, then the empty square just in front of the line. For a multiple capture, click each landing square in turn, or click the final square straight away when that leaves only one way to get there. When a capture is compulsory, only the pieces that can make a largest capture are ringed. A king has an inner ring. The gold outline marks the last move’s route and gold crosses the pieces it captured. Untick “Show highlights” to show only the board and pieces (moves are entered the same way).</p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <select id="side" aria-label="Your side"></select>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+  <label class="f"><input type="checkbox" id="showLast" checked> Show highlights</label>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="status" aria-live="polite"></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening moves <input id="simR" type="number" min="0" max="20" value="4"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - Dameo rules, board geometry, move generation
+   2. ENGINE           - alpha-beta computer opponent (iterative deepening, capture extension), simulations
+   3. INTERFACE        - SVG board, click handling, controls
+   Board: 8x8, all 64 squares used. Columns a-h (c = 0..7), rows 1-8 (r = 0..7, row 1 at the bottom, Light's side).
+   Square index i = r*8+c. Pieces: 0 empty, 1 Light man, 2 Light king, 3 Dark man, 4 Dark king.
+   Directions (dc,dr): 0 N, 1 NE, 2 NW, 3 E, 4 W, 5 S, 6 SE, 7 SW. Forward for Light = 0,1,2; for Dark = 5,6,7.
+   Captures are orthogonal only (0 N, 3 E, 4 W, 5 S).
+   A move descriptor is {p:[squares visited, origin first], c:[squares of captured pieces], k:key};
+   a linear move is p=[rearmost man, empty square in front of the line].
+   A state is {b:Int8Array(64), turn (0 Light, 1 Dark), w:winner (-1 none, 0 Light, 1 Dark, 2 draw), pa:previous state,
+               q:plies since the last capture or man move, key, ml/ma:cached legal moves (deduplicated / every route), mv, ev}.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var SZ=8,NSQ=64,RAY=[];
+var DRAW={rep:3,quiet:100,kings:true};   // threefold repetition; 100 plies (50 moves each) with no capture and no man move; one king each
+var D8=[[0,1],[1,1],[-1,1],[1,0],[-1,0],[0,-1],[1,-1],[-1,-1]],ORTH=[0,3,4,5],FWD=[[0,1,2],[5,6,7]],ALL8=[0,1,2,3,4,5,6,7];
+function COL(x){return x>2?1:0}
+function KING(x){return x===2||x===4}
+function MAN(P){return P?3:1}
+var GAME={
+  title:"Dameo",
+  subtitle:function(){return "Christian Freeling’s draughts game (2000). 8×8 board, all 64 squares in play, 18 men each. Lines of men move together, men capture orthogonally, kings fly."},
+  sides:[{name:"Light",fill:"#DCCFB4",edge:"#9c8f73",ring:"#a99878"},{name:"Dark",fill:"#36454F",edge:"#1a2228",ring:"#6a7d8a"}],
+  rules:[
+  {h:"Board",items:[
+    "An 8×8 board; every square is used. Each player has 18 men, set out in a trapezoid: Light fills row 1 (a–h), row 2 (b–g) and row 3 (c–f); Dark mirrors this on rows 8, 7 and 6.",
+    "The object is to leave the opponent without a legal move, by capturing all their pieces or by blocking them."]},
+  {h:"Moving",items:[
+    "Light moves first. Men move forward only: one square straight ahead or diagonally forward, to an empty square.",
+    "Linear move: a straight, unbroken line of your own men (a single man is a line of one) may move one square forward along its own line, straight or diagonally forward, if the square in front of the line is empty. Kings never take part in a linear move, and a king in the way blocks the line.",
+    "Kings move like a chess queen: any distance in any of the eight directions over empty squares."]},
+  {h:"Capturing",items:[
+    "Captures are compulsory and take precedence over ordinary moves. All captures are straight (orthogonal), never diagonal.",
+    "A man captures forwards, backwards and sideways by the short leap: over an adjacent enemy piece onto the empty square right behind it.",
+    "A king captures rookwise by the long leap: along a row or column, over any number of empty squares, over one enemy piece, onto any empty square beyond it.",
+    "If the capturing piece can go on capturing it must (a multiple capture). Majority rule: you must choose a capture that takes the most pieces, men and kings counting the same; among equal captures you choose freely.",
+    "Captured pieces are removed only when the turn is over. A piece may not be jumped twice, but empty squares may be crossed more than once. A captured piece still standing on the board blocks the capturing piece (the “Coup Turc”)."]},
+  {h:"Promotion",items:[
+    "A man that ends its move on the opponent’s back row (row 8 for Light, row 1 for Dark) becomes a king. In a linear move only the head man reaches the back row, so only it is promoted.",
+    "A man that passes the back row during a multiple capture and does not end its move there stays a man."]},
+  {h:"End of the game",items:[
+    "A player who cannot move on their turn loses, whether they have no pieces left or all of them are blocked.",
+    "Draw (added for this version, the rules only say draws come from mutual exhaustion of material): each player has only one king left, unless the king to move can capture the other king on that turn (then it must, and wins); or the same position with the same player to move occurs for the third time; or 50 moves by each player pass in a row with no capture and no man move."]}],
+  stats:function(s,i){var m=0,k=0,x;for(var j=0;j<NSQ;j++){x=s.b[j];if(x&&COL(x)===i){if(KING(x))k++;else m++}}
+    return{big:m+k,text:"· "+m+" m"+(m===1?"an":"en")+", "+k+" king"+(k===1?"":"s")+" · pieces:"}},
+  describe:function(s){return s.ev||""}
+};
+function build(){
+  if(RAY.length)return;
+  for(var i=0;i<NSQ;i++){RAY.push([]);var c=i&7,r=i>>3;
+    for(var d=0;d<8;d++){var a=[],x=c+D8[d][0],y=r+D8[d][1];
+      while(x>=0&&y>=0&&x<SZ&&y<SZ){a.push(y*8+x);x+=D8[d][0];y+=D8[d][1]}
+      RAY[i].push(a)}}
+}
+function sname(i){return String.fromCharCode(97+(i&7))+((i>>3)+1)}
+function nameOf(P){return GAME.sides[P].name}
+function promotes(x,i){return (x===1&&(i>>3)===7)||(x===3&&(i>>3)===0)}
+function mk(b,turn,pa,mv,ev,reset){
+  var s={b:b,turn:turn,w:-1,pa:pa,q:reset||!pa?0:pa.q+1,key:String.fromCharCode.apply(null,b)+turn,ml:null,ma:null,mv:mv,ev:ev||""};
+  if(DRAW.kings){var n=[0,0],o=0,x;for(var i=0;i<NSQ;i++){x=b[i];if(x){if(KING(x))n[COL(x)]++;else o++}}
+    if(!o&&n[0]===1&&n[1]===1&&!gen(s)[0].c.length){s.w=2;s.ev=(s.ev+" Each player has only one king left and the king to move cannot capture the other: the game is a draw.").trim();return s}}
+  if(DRAW.quiet&&s.q>=DRAW.quiet){s.w=2;s.ev=(s.ev+" "+(DRAW.quiet/2)+" moves each without a capture or a man move: the game is a draw.").trim();return s}
+  if(DRAW.rep&&s.q>=4){var c=1,a=pa,k=1;
+    for(;a&&k<=s.q;a=a.pa,k++)if(!(k&1)&&a.key===s.key&&++c>=DRAW.rep){s.w=2;s.ev=(s.ev+" The same position has occurred three times: the game is a draw.").trim();return s}}
+  if(!gen(s).length){s.w=1-turn;s.ev=(s.ev+" "+nameOf(turn)+" cannot move: "+nameOf(1-turn)+" wins!").trim()}
+  return s;
+}
+function newState(){
+  build();
+  var b=new Int8Array(NSQ);
+  for(var c=0;c<8;c++){b[c]=1;b[56+c]=3}
+  for(c=1;c<7;c++){b[8+c]=1;b[48+c]=3}
+  for(c=2;c<6;c++){b[16+c]=1;b[40+c]=3}
+  return mk(b,0,null,null,"");
+}
+// every capture route of the piece x standing (in thought) on square at. bb: board with the piece lifted off its origin;
+// captured pieces stay on bb until the turn ends (they block), cap marks them so they are not jumped twice.
+var CB={max:0,out:null};
+function capDFS(bb,cap,at,x,P,path,jumped){
+  var ext=false,k,d,r,o,t,y,n;
+  if(!KING(x)){
+    for(k=0;k<4;k++){r=RAY[at][ORTH[k]];if(r.length<2)continue;o=r[0];t=r[1];y=bb[o];
+      if(!y||COL(y)===P||cap[o]||bb[t])continue;
+      ext=true;cap[o]=1;path.push(t);jumped.push(o);capDFS(bb,cap,t,x,P,path,jumped);path.pop();jumped.pop();cap[o]=0}
+  }else{
+    for(k=0;k<4;k++){r=RAY[at][ORTH[k]];n=0;while(n<r.length&&!bb[r[n]])n++;
+      if(n>=r.length)continue;o=r[n];y=bb[o];if(COL(y)===P||cap[o])continue;
+      for(n++;n<r.length&&!bb[r[n]];n++){t=r[n];
+        ext=true;cap[o]=1;path.push(t);jumped.push(o);capDFS(bb,cap,t,x,P,path,jumped);path.pop();jumped.pop();cap[o]=0}
+    }
+  }
+  if(!ext&&jumped.length>=CB.max&&jumped.length){
+    if(jumped.length>CB.max){CB.max=jumped.length;CB.out=[]}
+    CB.out.push({p:path.slice(),c:jumped.slice()});
+  }
+}
+function mkey(m){return m.p[0]+">"+m.p[m.p.length-1]+":"+m.c.slice().sort(function(a,b){return a-b}).join(",")}
+function gen(s){
+  if(s.ml)return s.ml;
+  var b=s.b,P=s.turn,quiet=[],i,k,r,n,x,ds,bb=new Int8Array(b),cap=new Uint8Array(NSQ);
+  CB.max=0;CB.out=[];
+  for(i=0;i<NSQ;i++){x=b[i];if(!x||COL(x)!==P)continue;bb[i]=0;capDFS(bb,cap,i,x,P,[i],[]);bb[i]=x}
+  if(CB.max){
+    var all=CB.out,seen={},ded=[];
+    all.forEach(function(m){m.k=mkey(m);if(!seen[m.k]){seen[m.k]=1;ded.push(m)}});
+    s.ma=all;return s.ml=ded;
+  }
+  var man=MAN(P);
+  for(i=0;i<NSQ;i++){x=b[i];if(!x||COL(x)!==P)continue;
+    if(!KING(x)){ds=FWD[P];
+      for(k=0;k<3;k++){r=RAY[i][ds[k]];n=0;while(n<r.length&&b[r[n]]===man)n++;
+        if(n<r.length&&!b[r[n]])quiet.push({p:[i,r[n]],c:[],ln:n+1})}
+    }else for(k=0;k<8;k++){r=RAY[i][k];for(n=0;n<r.length&&!b[r[n]];n++)quiet.push({p:[i,r[n]],c:[]})}
+  }
+  quiet.forEach(function(m){m.k=m.p[0]+">"+m.p[1]});
+  s.ma=quiet;return s.ml=quiet;
+}
+function genAll(s){gen(s);return s.ma}
+function apply(s,m){
+  var b=new Int8Array(s.b),P=s.turn,p=m.p,from=p[0],to=p[p.length-1],x=b[from],i,txt,pro=false,nk=0;
+  b[from]=0;
+  for(i=0;i<m.c.length;i++){if(KING(b[m.c[i]]))nk++;b[m.c[i]]=0}
+  if(promotes(x,to)){x=KING(x)?x:x+1;pro=true}
+  b[to]=x;
+  var kind=KING(s.b[from])?"king":"man";
+  if(m.c.length)txt=nameOf(P)+"’s "+kind+" captured "+p.map(sname).join("×")+", taking "+(m.c.length===1?(nk?"a king":"a man"):m.c.length+" pieces"+(nk?" ("+nk+" king"+(nk>1?"s":"")+")":""));
+  else if(m.ln>1)txt=nameOf(P)+" moved a line of "+m.ln+" men "+sname(from)+"–"+sname(to);
+  else txt=nameOf(P)+" moved "+(kind==="king"?"a king ":"")+sname(from)+"–"+sname(to);
+  txt+=(pro?". The man is promoted to a king":"")+".";
+  return mk(b,1-P,s,{p:p,c:m.c,by:P,ln:m.ln||1},txt,m.c.length>0||kind==="man");
+}
+function legal(s){if(s.w>=0)return[];return gen(s).map(function(m){return{m:m,ns:apply(s,m)}})}
+
+/* ================================ 2. ENGINE ================================ */
+var AIW={K:3.2,A:.05,P:.35,C:.04,B:.06,M:.015};   // king value, man advance per row, man one step from promotion, centre, own man behind (support), mobility
+var CEN=(function(){var a=[];for(var i=0;i<64;i++){var c=i&7,r=i>>3;a.push(3.5-Math.max(Math.abs(c-3.5),Math.abs(r-3.5)))}return a})();
+function ev(s){   // value from Light's point of view
+  if(s.w>=0)return s.w===2?0:s.w===0?1000:-1000;
+  var b=s.b,v=0,i,x,P,adv,sg,bk,m=[0,0],k=[0,0];
+  for(i=0;i<NSQ;i++){x=b[i];if(!x)continue;P=COL(x);sg=P?-1:1;
+    if(KING(x)){k[P]++;v+=sg*(AIW.K+AIW.C*.5*CEN[i])}
+    else{m[P]++;adv=P?7-(i>>3):(i>>3);v+=sg*(1+AIW.A*adv+(adv===6?AIW.P:0)+AIW.C*CEN[i]);
+      bk=P?i+8:i-8;if(bk>=0&&bk<64&&b[bk]===x)v+=sg*AIW.B}
+  }
+  // with a material lead, trade down: the side ahead gains a little as total material falls
+  var t0=m[0]+AIW.K*k[0],t1=m[1]+AIW.K*k[1];
+  if(t0!==t1)v+=(t0-t1)*1.5/(t0+t1+4);
+  return v+(s.turn?-1:1)*AIW.M*gen(s).length;
+}
+var NOISE=[0,1.0,.12,.02],QX=8,nodes=0,deadline=1e15,abort=false,TLIM=1800;
+function nega(s,d,al,be,ply){
+  if(s.w>=0)return s.w===2?0:-(1000-ply);
+  if((++nodes&511)===0&&Date.now()>deadline)abort=true;
+  if(abort)return 0;
+  var ms=gen(s),sg=s.turn?-1:1;
+  if(d<=0&&(!ms[0].c.length||d<=-QX))return sg*ev(s);   // forced captures are searched on (up to QX extra plies)
+  if(ms.length===1&&d<=0)d=1;
+  var kids=ms.map(function(m){return apply(s,m)}),best=-1e9,i,v;
+  if(d>=2){kids.forEach(function(k){k.o=-(k.turn?-1:1)*ev(k)});kids.sort(function(a,b){return b.o-a.o})}
+  for(i=0;i<kids.length;i++){v=-nega(kids[i],d-1,-be,-al,ply+1);if(abort)return 0;
+    if(v>best)best=v;if(best>al)al=best;if(al>=be)break}
+  return best;
+}
+function aiMove(s){
+  var ms=legal(s),lv=+$("level").value,P=s.turn,i,v,best,pick=null,d;
+  if(!ms.length)return null;
+  if(ms.length===1)return ms[0];
+  for(i=0;i<ms.length;i++)if(ms[i].ns.w===P)return ms[i];    // a move that wins right now
+  nodes=0;deadline=1e15;abort=false;
+  ms.forEach(function(m){m.v=-nega(m.ns,0,-1e9,1e9,1);m.r=Math.random()*NOISE[lv]});
+  if(lv===1){best=-1e9;ms.forEach(function(m){if(m.v+m.r>best){best=m.v+m.r;pick=m}});return pick}
+  var maxD=lv===2?3:30;if(lv===3)deadline=Date.now()+TLIM;
+  for(d=2;d<=maxD;d++){
+    ms.sort(function(a,b){return b.v-a.v});
+    var al=-1e9,res=[];
+    for(i=0;i<ms.length;i++){v=-nega(ms[i].ns,d-1,-1e9,-(al-NOISE[lv])+.001,1);if(abort)break;res.push(v);if(v>al)al=v}
+    if(abort)break;   // the unfinished depth is discarded
+    for(i=0;i<ms.length;i++)ms[i].v=res[i];
+    if(al>900||al<-900)break;   // a forced result is found
+    if(lv===3&&Date.now()>deadline-TLIM*.55)break;   // the next depth would not finish in time
+  }
+  best=-1e9;ms.forEach(function(m){if(m.v+m.r>best){best=m.v+m.r;pick=m}});
+  return pick;
+}
+var sim=null,LOCK=["mode","side","level","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast"];
+function runSim(){   // computer vs computer, to look for first/second-player advantage
+  if(sim){sim.stop=true;return}
+  var CAP=500,me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
+      done=0,w=[0,0,0],un=0,g=newState(),plies=0,lvName=$("level").options[$("level").selectedIndex].text,nm=GAME.sides.map(function(x){return x.name});
+  LOCK.forEach(function(i){$(i).disabled=true});
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function finish(stopped){
+    sim=null;$("sim").textContent="Simulation";
+    ["mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("side").disabled=$("mode").value==="2p";
+    var mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games at "+lvName+" level (computer vs computer), first "+RND+" moves random.\n"+
+      "First player ("+nm[0]+") won "+pc(w[0])+" ("+w[0]+" games, margin ±"+mg+" points at 95% confidence). Second player ("+nm[1]+") won "+pc(w[1])+" ("+w[1]+" games)."+(w[2]?" Draws: "+w[2]+".":"")+(un?" Unfinished: "+un+".":"");
+    render();
+  }
+  function stepSim(){
+    if(me.stop){finish(true);return}
+    var t0=Date.now(),m,ms;
+    while(Date.now()-t0<40){
+      if(g.w>=0||plies>=CAP){
+        if(g.w>=0)w[g.w]++;else un++;
+        done++;g=newState();plies=0;
+        if(done>=TOTALG){finish(false);return}
+        continue;
+      }
+      if(plies<RND){ms=legal(g);m=ms[Math.floor(Math.random()*ms.length)]}
+      else m=aiMove(g);
+      if(!m){g.w=2;continue}
+      g=m.ns;plies++;
+    }
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG;
+    setTimeout(stepSim,0);
+  }
+  stepSim();
+}
+
+/* =============================== 3. INTERFACE =============================== */
+var hist,redo=[],view=null,over,busy,note="",sel=[];   // view: null = live position, otherwise the index being reviewed; sel: squares clicked so far this move
+var GOLD="#e0a800",HI="#e0803a",LSQ="#F2F0E6",DSQ="#285943";
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}   // every position, including those that can still be redone
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";sel=[];render();
+}
+// Undo/Redo while reviewing: leave review and play on from the reviewed position (in computer mode, from the nearest position where it is the human's turn)
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if($("mode").value==="ai"){
+    j=k;while(j>=0&&j<Ln.length&&Ln[j].w<0&&Ln[j].turn!==+$("side").value)j+=dir;
+    if(j>=0&&j<Ln.length)k=j;
+  }
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";sel=[];over=false;render();maybeAI();
+}
+function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").value}
+function start(){
+  build();
+  $("gsub").textContent=GAME.subtitle();
+  hist=[newState()];redo=[];view=null;note="";sel=[];$("level").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI();
+}
+function sx(i){return i&7}
+function sy(i){return 7-(i>>3)}
+function px(i){return sx(i)+.5}
+function py(i){return sy(i)+.5}
+function pre(m,a){if(m.p.length<a.length)return false;for(var k=0;k<a.length;k++)if(m.p[k]!==a[k])return false;return true}
+function drawPiece(h,i,x){
+  var sd=GAME.sides[COL(x)],cx=px(i),cy=py(i);
+  h.push('<circle cx="'+cx+'" cy="'+(cy+.04)+'" r=".38" fill="#000" fill-opacity=".28"/>');
+  h.push('<circle cx="'+cx+'" cy="'+cy+'" r=".38" fill="'+sd.fill+'" stroke="'+sd.edge+'" stroke-width=".035"/>');
+  h.push('<circle cx="'+cx+'" cy="'+cy+'" r=".3" fill="none" stroke="'+sd.edge+'" stroke-width=".018" stroke-opacity=".45"/>');
+  if(KING(x))h.push('<circle cx="'+cx+'" cy="'+cy+'" r=".17" fill="none" stroke="'+sd.ring+'" stroke-width=".075"/>');
+}
+function render(){
+  var br=browsing(),s=shown(),sd=GAME.sides,h=[],P=s.turn,i,k,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,mv=s.mv,M=.8;
+  over=s.w>=0;
+  h.push('<svg viewBox="'+(-M)+' '+(-M)+' '+(SZ+2*M)+' '+(SZ+2*M)+'" role="img" aria-label="Dameo board">');
+  h.push('<rect x="-.36" y="-.36" width="'+(SZ+.72)+'" height="'+(SZ+.72)+'" rx=".14" fill="#cfc8b6"/>');
+  h.push('<rect x="-.28" y="-.28" width="'+(SZ+.56)+'" height="'+(SZ+.56)+'" rx=".1" fill="#f8f6ef" stroke="#e2ddcf" stroke-width=".04"/>');
+  (function(){   // coordinates: letters = columns (top and bottom), numbers = rows (left and right), row 1 at the bottom
+    function lab(x,y,t){h.push('<text x="'+x+'" y="'+y+'" font-size=".3" text-anchor="middle" dominant-baseline="central" fill="var(--mute)" pointer-events="none">'+t+'</text>')}
+    for(var c=0;c<SZ;c++){var Lt=String.fromCharCode(97+c);lab(c+.5,-.58,Lt);lab(c+.5,SZ+.58,Lt)}
+    for(var r=0;r<SZ;r++){lab(-.58,SZ-r-.5,r+1);lab(SZ+.58,SZ-r-.5,r+1)}
+  })();
+  for(i=0;i<NSQ;i++)h.push('<rect x="'+sx(i)+'" y="'+sy(i)+'" width="1" height="1" fill="'+(((i&7)+(i>>3))%2===0?DSQ:LSQ)+'"/>');
+  h.push('<rect x="0" y="0" width="'+SZ+'" height="'+SZ+'" fill="none" stroke="#1d4031" stroke-width=".04"/>');
+  var HL=$("showLast").checked;
+  // last move: gold outlines on the route (and on the whole line of a linear move)
+  if(mv&&HL){
+    var sq=mv.p.slice();
+    if(mv.ln>1){var a=mv.p[0],b=mv.p[1],dx=Math.sign((b&7)-(a&7)),dy=Math.sign((b>>3)-(a>>3));sq=[];for(k=0;k<=mv.ln;k++)sq.push(a+k*(dy*8+dx))}
+    sq.forEach(function(q){h.push('<rect x="'+(sx(q)+.05)+'" y="'+(sy(q)+.05)+'" width=".9" height=".9" rx=".06" fill="none" stroke="'+GOLD+'" stroke-width=".07"/>')});
+  }
+  var canAct=!br&&!over&&humanTurn()&&!busy,ms=canAct?genAll(s):[],cand=[],nxt={},fin={};
+  if(canAct&&sel.length){cand=ms.filter(function(m){return pre(m,sel)});if(!cand.length)sel=[]}
+  if(canAct&&sel.length){
+    cand.forEach(function(m){nxt[m.p[sel.length]]=1;fin[m.p[m.p.length-1]]=1});
+    if(HL)sel.forEach(function(q){h.push('<rect x="'+(sx(q)+.05)+'" y="'+(sy(q)+.05)+'" width=".9" height=".9" rx=".06" fill="'+HI+'" fill-opacity=".25" stroke="'+HI+'" stroke-width=".06"/>')});
+    if(HL&&sel.length>1)h.push('<polyline points="'+sel.map(function(q){return px(q)+','+py(q)}).join(' ')+'" fill="none" stroke="'+HI+'" stroke-width=".06" stroke-dasharray=".12 .08"/>');
+  }else if(HL&&canAct&&ms.length&&ms[0].c.length){   // compulsory capture: ring the pieces that can make a largest capture
+    var seen={};ms.forEach(function(m){if(!seen[m.p[0]]){seen[m.p[0]]=1;h.push('<circle cx="'+px(m.p[0])+'" cy="'+py(m.p[0])+'" r=".47" fill="none" stroke="'+HI+'" stroke-width=".05" stroke-dasharray=".1 .07"/>')}});
+  }
+  for(i=0;i<NSQ;i++)if(s.b[i])drawPiece(h,i,s.b[i]);
+  if(mv&&HL){
+    if(mv.p.length>2||mv.c.length)h.push('<polyline points="'+mv.p.map(function(q){return px(q)+','+py(q)}).join(' ')+'" fill="none" stroke="'+GOLD+'" stroke-width=".06" stroke-linecap="round" stroke-linejoin="round" stroke-opacity=".85" pointer-events="none"/>');
+    mv.c.forEach(function(q){var x=px(q),y=py(q),e=.17;h.push('<path d="M'+(x-e)+' '+(y-e)+'L'+(x+e)+' '+(y+e)+'M'+(x+e)+' '+(y-e)+'L'+(x-e)+' '+(y+e)+'" stroke="'+GOLD+'" stroke-width=".08" stroke-linecap="round" pointer-events="none"/>')});
+  }
+  if(HL){
+    for(k in nxt)h.push('<circle cx="'+px(+k)+'" cy="'+py(+k)+'" r=".13" fill="'+HI+'" stroke="#fff" stroke-width=".03" pointer-events="none"/>');
+    for(k in fin)if(!nxt[k])h.push('<circle cx="'+px(+k)+'" cy="'+py(+k)+'" r=".11" fill="none" stroke="'+HI+'" stroke-width=".04" pointer-events="none"/>');
+  }
+  for(i=0;i<NSQ;i++)h.push('<rect data-i="'+i+'" x="'+sx(i)+'" y="'+sy(i)+'" width="1" height="1" fill="#000" fill-opacity="0" style="cursor:pointer"/>');
+  h.push('</svg>');
+  $("board").innerHTML=h.join("");
+  var names=sd.map(function(x){return x.name}),st;
+  for(i=0;i<2;i++){var t=GAME.stats(s,i);$("s"+i).textContent=t.big;$("d"+i).textContent=t.text;
+    $("p"+i).className="pl"+(!over&&s.turn===i?" on":"")}
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)st=s.w===2?"Game over: draw.":"Game over: "+names[s.w]+" wins.";
+  else if(!humanTurn())st=names[P]+" to move (computer thinking…)";
+  else{var g0=gen(s)[0],cap=g0.c.length;
+    if(sel.length>1)st=names[P]+": the capture goes on, choose the next landing square.";
+    else if(sel.length)st=names[P]+": choose where the piece on "+sname(sel[0])+" goes"+(cap?" (it must capture "+cap+")":"")+".";
+    else st=names[P]+" to move"+(cap?": a capture is compulsory, taking "+cap+" piece"+(cap>1?"s":"")+".":": pick one of your pieces.")}
+  $("status").textContent=st;
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT;
+}
+function play(ns){hist.push(ns);redo=[];note="";sel=[];render();maybeAI()}
+function sameKey(a){for(var k=1;k<a.length;k++)if(a[k].k!==a[0].k)return false;return a.length>0}
+function click(i){
+  if(over||busy||browsing()||!humanTurn())return;
+  var s=cur(),ms=genAll(s),x=s.b[i],cand,full;note="";
+  if(sel.length){
+    var a=sel.concat(i);cand=ms.filter(function(m){return pre(m,a)});
+    if(cand.length){
+      full=cand.filter(function(m){return m.p.length===a.length});   // (every route of a capture has the same length: majority rule)
+      if(full.length||sameKey(cand)){play(apply(s,full.length?full[0]:cand[0]));return}
+      sel=a;render();return;
+    }
+    // a click on the final square of the capture: accept it when it leaves only one outcome
+    var end=ms.filter(function(m){return pre(m,sel)&&m.p[m.p.length-1]===i});
+    if(end.length&&sameKey(end)){play(apply(s,end[0]));return}
+    if(end.length){note="Several captures end there: click the landing squares one by one.";render();return}
+    if(sel.length>1){note="That is not a landing square for this capture: the capture must go on.";render();return}
+    if(i===sel[0]){sel=[];render();return}
+  }
+  if(x&&COL(x)===s.turn){
+    if(ms.some(function(m){return m.p[0]===i}))sel=[i];
+    else{sel=[];note=ms[0].c.length?"A capture is compulsory, and this piece cannot make a largest capture (majority rule).":"This piece has no free square to move to."}
+  }else{
+    note=sel.length?"That is not a legal move for the piece on "+sname(sel[0])+".":x?"That piece belongs to "+nameOf(COL(x))+".":"Click one of your pieces first.";
+  }
+  render();
+}
+function maybeAI(){
+  if(over||$("mode").value!=="ai"||cur().turn===+$("side").value)return;
+  busy=true;render();
+  setTimeout(function(){
+    var c=cur(),m=aiMove(c);busy=false;
+    if(m){hist.push(m.ns);redo=[]}
+    render();maybeAI();
+  },60);
+}
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+function li(x){return"<li>"+(typeof x==="string"?x:x.t+"<ul>"+x.sub.map(li).join("")+"</ul>")+"</li>"}
+$("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+$("side").innerHTML=GAME.sides.map(function(x,i){return'<option value="'+i+'">You are '+x.name+(i?"":" (first)")+'</option>'}).join("");
+for(var i=0;i<2;i++)$("n"+i).textContent=GAME.sides[i].name;
+$("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
+$("new").onclick=start;$("sim").onclick=runSim;$("showLast").onchange=render;
+$("mode").onchange=$("side").onchange=start;
+function aiSide(){return $("mode").value==="ai"&&cur().turn!==+$("side").value}
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  hist.push(redo.pop());
+  while(redo.length&&aiSide())hist.push(redo.pop());
+  note="";sel=[];render();
+};
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;note="";sel=[];render();maybeAI();
+};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+start();
+})();
+</script>
+</body>
+</html>
