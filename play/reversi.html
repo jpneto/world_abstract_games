@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Reversi</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--cell:#dfe3cf;--edge:#b9bfa3;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1080px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:860px){.layout{grid-template-columns:minmax(0,600px) minmax(300px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:100%;max-width:600px;margin:0 auto;touch-action:manipulation}
+#board .sl{cursor:pointer}
+#board .sl .pv{opacity:0;transition:opacity .08s}
+#board .sl:hover .pv{opacity:.55}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend">Click an empty square to place a disc; hovering shows where it would go. In Reversi and Annexation the first four discs go on the four centre squares; after that a disc must outflank at least one enemy disc, and every outflanked disc turns over. Small dots mark the legal squares. The gold ring marks the disc placed in the last move and small gold dots mark the discs it turned over. Letters name the columns, numbers the rows (1 at the top, as in Othello notation). Untick “Show highlights” to show only the board and discs.</p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="vr" aria-label="Variant"><option value="0" selected>Reversi (1883)</option><option value="1">Annexation (cross board)</option><option value="2">Othello (modern rules)</option></select>
+</div>
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <select id="side" aria-label="Your side"></select>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+  <label class="f"><input type="checkbox" id="showLast" checked> Show highlights</label>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="status" aria-live="polite"></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening moves <input id="simR" type="number" min="0" max="20" value="4"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - Reversi / Annexation / Othello rules, board geometry, move generation
+   2. ENGINE           - alpha-beta computer opponent (iterative deepening on Hard), simulations
+   3. INTERFACE        - SVG board, click handling, controls
+   Board: W×H grid of squares, k = r*W + c, r = 0 is the top row. VALID marks the squares that exist
+   (all 64 on the 8×8 board; on the Annexation cross the four 4×4 corners are missing, leaving 80).
+   Cell values: 0 empty, 1 first player (Black / Green), 2 second player (White / Copper).
+   A move is {k:square, ns:resulting state}; every disc placed is one move (one history step). Passes are
+   automatic: when the player to move has no legal move the turn goes straight back, and the note says so.
+   A state is {b:cells, turn, w:winner (-1 none, 0, 1, 2 draw), mv:{to, fl:flipped squares, by}, ev:text}.
+   Opening: in Reversi and Annexation the four centre squares start empty and the first four discs must be
+   placed there (alternately, no outflanking needed); the opening phase lasts while any centre square is empty.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var VAR=0,W,H,NC,VALID,CELLS,RAYS,CENTER,WT,CORN,ORD;
+var SQ2=Math.SQRT2;
+var VARS=[
+  {name:"Reversi",sub:"Lewis Waterman and John W. Mollett’s game (1883). 8×8 board; the first four discs are placed in the centre by the players, then every disc must outflank.",
+   sides:[{name:"Black",top:"#141414",hi:"#4a4a4a",rim:"#f2f1ea",dot:"#111"},{name:"White",top:"#f4f3ee",hi:"#ffffff",rim:"#151515",dot:"#fff"}]},
+  {name:"Annexation",sub:"Reversi on the cross-shaped board: 80 squares in four arms around a 4×4 centre. The first four discs are placed in the centre by the players.",
+   sides:[{name:"Green",top:"#315C50",hi:"#5b8a7c",rim:"#A65E35",dot:"#4f8a7a"},{name:"Copper",top:"#A65E35",hi:"#d08a60",rim:"#315C50",dot:"#c27a50"}]},
+  {name:"Othello",sub:"The modern rules (1973). 8×8 board, starting from the four-disc diagonal cross in the centre.",
+   sides:[{name:"Black",top:"#141414",hi:"#4a4a4a",rim:"#f2f1ea",dot:"#111"},{name:"White",top:"#f4f3ee",hi:"#ffffff",rim:"#151515",dot:"#fff"}]}
+];
+var GAME={
+  title:"Reversi",
+  subtitle:function(){return VARS[VAR].sub},
+  sides:VARS[0].sides,
+  rules:[
+  {h:"Board and discs",items:[
+    "Reversi and Othello use an 8×8 board. Annexation uses a cross-shaped board of 80 squares: a 12×12 square with a 4×4 block missing from every corner, so each arm is 4 squares wide and 4 long.",
+    "Each disc is one colour on one side and the other colour on the other side; a disc shows the colour of its current owner. The number of discs is not limited."]},
+  {h:"Opening",items:[
+    "Reversi and Annexation: the board starts empty. The first player places a disc on one of the four centre squares, then the second player, and so on until the four centre squares are filled (each player places two). Any arrangement is allowed, side by side or diagonal. These four moves do not need to outflank anything.",
+    "Othello: the game starts with four discs in the centre in a diagonal cross, the second player’s discs on d4 and e5 and the first player’s discs on d5 and e4.",
+    "The first player (Black, or Green in Annexation) moves first."]},
+  {h:"Play",items:[
+    "After the opening, a player places a disc of their colour on an empty square so that it outflanks at least one enemy disc: in a straight line (horizontal, vertical or diagonal) from the new disc there is an unbroken row of one or more enemy discs ending in a disc of the player’s own colour.",
+    "All enemy discs outflanked in that way, in every direction from the new disc, are turned over to the player’s colour. Discs outflanked only as a side effect of a turned disc are not turned.",
+    "On the Annexation board a line ends where the board ends, including at the missing corners: a line never jumps across a gap.",
+    "A player with no legal move passes and the opponent moves again. A player who has a legal move must play."]},
+  {h:"End",items:[
+    "The game ends when neither player can move: the board is full, one colour is gone, or no empty square outflanks for either player.",
+    "The player with more discs on the board wins. Equal counts are a draw."]}],
+  stats:function(s,i){return{big:count(s.b,i+1),text:"· discs"}},
+  describe:function(s){return s.ev||""}
+};
+function build(v){
+  VAR=v;GAME.sides=VARS[v].sides;
+  var cross=v===1,r,c,k,d;
+  W=H=cross?12:8;NC=W*H;VALID=new Uint8Array(NC);CELLS=[];
+  for(r=0;r<H;r++)for(c=0;c<W;c++){
+    var ok=!cross||((r>=4&&r<8)||(c>=4&&c<8));
+    if(ok){VALID[r*W+c]=1;CELLS.push(r*W+c)}
+  }
+  var m=W/2;CENTER=[(m-1)*W+m-1,(m-1)*W+m,m*W+m-1,m*W+m];
+  var DIR=[[0,1],[0,-1],[1,0],[-1,0],[1,1],[-1,-1],[1,-1],[-1,1]];
+  function on(r,c){return r>=0&&c>=0&&r<H&&c<W&&VALID[r*W+c]===1}
+  RAYS=[];WT=new Int16Array(NC);CORN=[];
+  var axes=new Uint8Array(NC);
+  CELLS.forEach(function(k){
+    var r0=Math.floor(k/W),c0=k%W,R=[];
+    DIR.forEach(function(dd){var a=[],rr=r0+dd[0],cc=c0+dd[1];while(on(rr,cc)){a.push(rr*W+cc);rr+=dd[0];cc+=dd[1]}if(a.length>=2)R.push(a)});
+    RAYS[k]=R;
+    var n=0;for(d=0;d<8;d+=2)if(!on(r0+DIR[d][0],c0+DIR[d][1])||!on(r0+DIR[d+1][0],c0+DIR[d+1][1]))n++;
+    axes[k]=n;
+  });
+  // static weights: squares that can never be turned (corners) are gold; edges are good; the ring inside the edge is slightly bad
+  CELLS.forEach(function(k){WT[k]=[0,1,2,5,40][axes[k]]});
+  CELLS.forEach(function(k){
+    if(axes[k])return;var r0=Math.floor(k/W),c0=k%W,nx=false;
+    for(d=0;d<8;d++){var rr=r0+DIR[d][0],cc=c0+DIR[d][1];if(on(rr,cc)&&axes[rr*W+cc]>=3)nx=true}
+    if(nx)WT[k]=-1;
+  });
+  // squares next to an empty corner are dangerous: X (diagonal) and C (orthogonal) squares
+  CELLS.forEach(function(k){if(axes[k]<4)return;var r0=Math.floor(k/W),c0=k%W,adj=[];
+    for(d=0;d<8;d++){var rr=r0+DIR[d][0],cc=c0+DIR[d][1];if(on(rr,cc))adj.push(rr*W+cc,d>=4?-20:-7)}
+    CORN.push({k:k,adj:adj})});
+  // move ordering: static weight, X and C squares last
+  ORD=new Int16Array(NC);CELLS.forEach(function(k){ORD[k]=WT[k]});
+  CORN.forEach(function(q){for(var i=0;i<q.adj.length;i+=2)ORD[q.adj[i]]+=q.adj[i+1]});
+}
+function cn(k){return String.fromCharCode(97+k%W)+(Math.floor(k/W)+1)}
+function count(b,p){var n=0;for(var i=0;i<CELLS.length;i++)if(b[CELLS[i]]===p)n++;return n}
+function placing(b){return b[CENTER[0]]===0||b[CENTER[1]]===0||b[CENTER[2]]===0||b[CENTER[3]]===0}
+// does a disc of p at k outflank anything?
+function canM(b,k,p){
+  if(b[k])return false;var o=3-p,R=RAYS[k],i,j,r;
+  for(i=0;i<R.length;i++){r=R[i];if(b[r[0]]!==o)continue;j=1;while(j<r.length&&b[r[j]]===o)j++;if(j<r.length&&b[r[j]]===p)return true}
+  return false;
+}
+function moves(b,p){
+  var out=[],i,k;
+  if(placing(b)){for(i=0;i<4;i++)if(!b[CENTER[i]])out.push(CENTER[i]);return out}
+  for(i=0;i<CELLS.length;i++){k=CELLS[i];if(!b[k]&&canM(b,k,p))out.push(k)}
+  return out;
+}
+var FL=new Int16Array(20000),fsp=0;
+function doM(b,k,p){   // place and turn; the turned squares go on the FL stack; returns how many
+  var o=3-p,R=RAYS[k],c=0,i,j,r,t;b[k]=p;
+  for(i=0;i<R.length;i++){r=R[i];if(b[r[0]]!==o)continue;j=1;while(j<r.length&&b[r[j]]===o)j++;
+    if(j<r.length&&b[r[j]]===p){for(t=0;t<j;t++){b[r[t]]=p;FL[fsp++]=r[t]}c+=j}}
+  return c;
+}
+function unM(b,k,p,c){var o=3-p;for(var i=0;i<c;i++)b[FL[--fsp]]=o;b[k]=0}
+function mk(b,turn,mv,ev){return{b:b,turn:turn,w:-1,mv:mv,ev:ev||""}}
+function newState(){
+  var b=new Uint8Array(NC);
+  if(VAR===2){b[CENTER[0]]=2;b[CENTER[3]]=2;b[CENTER[1]]=1;b[CENTER[2]]=1}
+  return mk(b,0,null,"");
+}
+function endText(b){var a=count(b,1),c=count(b,2),sd=GAME.sides;
+  return a===c?"The game is drawn, "+a+"–"+c+".":(a>c?sd[0].name:sd[1].name)+" wins, "+Math.max(a,c)+"–"+Math.min(a,c)+"."}
+function apply(s,k){
+  var P=s.turn,p=P+1,b=s.b.slice(),f0=fsp,n=doM(b,k,p),fl=Array.prototype.slice.call(FL,f0,f0+n),sd=GAME.sides,ns;
+  fsp=f0;
+  var txt=sd[P].name+" placed a disc on "+cn(k)+(n?" and turned "+n+" disc"+(n>1?"s":"")+" ("+fl.map(cn).join(", ")+").":".");
+  var mv={to:k,fl:fl,by:P},Q=1-P;
+  if(placing(b))return mk(b,Q,mv,txt);
+  if(moves(b,Q+1).length)return mk(b,Q,mv,txt);
+  if(moves(b,p).length)return mk(b,P,mv,txt+" "+sd[Q].name+" has no legal move and passes.");
+  ns=mk(b,Q,mv,txt+" Neither player can move. "+endText(b));
+  var a=count(b,1),c=count(b,2);ns.w=a>c?0:a<c?1:2;return ns;
+}
+function legal(s){if(s.w>=0)return[];return moves(s.b,s.turn+1).map(function(k){return{k:k,ns:apply(s,k)}})}
+
+/* ================================ 2. ENGINE ================================ */
+var DL=0,nodes=0,ABORT={};
+function final(b,p){var d=count(b,p)-count(b,3-p);return d>0?10000+d:d<0?-10000+d:0}
+function evalf(b,p,mp){   // value for p (to move); mp = p's number of moves
+  var o=3-p,s=0,i,k,v,e=0,q,j;
+  for(i=0;i<CELLS.length;i++){k=CELLS[i];v=b[k];if(!v){e++;continue}s+=v===p?WT[k]:-WT[k]}
+  for(i=0;i<CORN.length;i++){q=CORN[i];if(b[q.k])continue;
+    for(j=0;j<q.adj.length;j+=2){v=b[q.adj[j]];if(v)s+=v===p?q.adj[j+1]:-q.adj[j+1]}}
+  if(placing(b))return s;
+  var mo=moves(b,o).length;
+  s+=Math.round(40*(mp-mo)/(mp+mo+2));
+  if(e<=14)s+=(count(b,p)-count(b,o))*(15-e)>>2;
+  return s;
+}
+function byOrd(a,b){return ORD[b]-ORD[a]}
+function nega(b,p,d,al,be,passed){
+  if((++nodes&1023)===0&&DL&&Date.now()>DL)throw ABORT;
+  var ms=moves(b,p),best=-1e9,i,c,v,k;
+  if(!ms.length){if(passed)return final(b,p);return -nega(b,3-p,d,-be,-al,true)}
+  if(d<=0)return evalf(b,p,ms.length);
+  if(ms.length>1)ms.sort(byOrd);
+  for(i=0;i<ms.length;i++){k=ms[i];c=doM(b,k,p);v=-nega(b,3-p,d-1,-be,-al,false);unM(b,k,p,c);
+    if(v>best){best=v;if(v>al){al=v;if(al>=be)break}}}
+  return best;
+}
+// root search at depth d; ms is ordered best-first from the previous iteration; fills m.v
+function root(b,p,ms,d){
+  var al=-1e9,i,c,m;
+  for(i=0;i<ms.length;i++){m=ms[i];c=doM(b,m.k,p);
+    m.v=-nega(b,3-p,d-1,-1e9,-al+1,false);   // window keeps ties exact enough to pick among equals
+    unM(b,m.k,p,c);if(m.v>al)al=m.v}
+}
+var TL=[0,0,0,1800];   // Hard: thinking time in ms
+function aiMove(s,tlim){
+  var ms=legal(s),lv=+$("level").value,P=s.turn,p=P+1,b=s.b.slice(),i,best,e=0;
+  if(!ms.length)return null;
+  if(ms.length===1)return ms[0];
+  for(i=0;i<CELLS.length;i++)if(!b[CELLS[i]])e++;
+  ms.sort(function(x,y){return ORD[y.k]-ORD[x.k]});
+  fsp=0;nodes=0;
+  if(lv===1){DL=0;root(b,p,ms,1);ms.forEach(function(m){m.v+=Math.random()*45})}
+  else if(lv===2){DL=0;root(b,p,ms,3);ms.forEach(function(m){m.v+=Math.random()*6})}
+  else{
+    var t0=Date.now(),lim=tlim||TL[3],d,done=null;DL=t0+lim;
+    try{
+      for(d=2;d<=e+1;d++){
+        var cp=ms.map(function(m){return{k:m.k,ns:m.ns,v:0}});
+        root(b,p,cp,d);
+        cp.sort(function(x,y){return y.v-x.v});done=cp;ms=cp.slice();
+        if(Math.abs(cp[0].v)>=9000&&d>=e)break;
+        if(Date.now()-t0>lim*.45)break;   // the next depth would most likely not finish
+      }
+    }catch(x){if(x!==ABORT)throw x;fsp=0}
+    DL=0;if(!done){root(b,p,ms,1);done=ms}
+    ms=done;ms.forEach(function(m){m.v+=Math.random()*.9});
+  }
+  best=ms[0];for(i=1;i<ms.length;i++)if(ms[i].v>best.v)best=ms[i];
+  return best;
+}
+var sim=null,LOCK=["vr","mode","side","level","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast"];
+function runSim(){   // computer vs computer, to look for first/second-player advantage
+  if(sim){sim.stop=true;return}
+  var CAP=NC+10,me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
+      done=0,w=[0,0,0],un=0,g=newState(),plies=0,lv=+$("level").value,lvName=$("level").options[$("level").selectedIndex].text+(lv===3?" (0.3 s per move)":""),nm=GAME.sides.map(function(x){return x.name});
+  LOCK.forEach(function(i){$(i).disabled=true});
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function finish(stopped){
+    sim=null;$("sim").textContent="Simulation";
+    ["vr","mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("side").disabled=$("mode").value==="2p";
+    var mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games of "+VARS[VAR].name+" at "+lvName+" level (computer vs computer), first "+RND+" moves random.\n"+
+      "First player ("+nm[0]+") won "+pc(w[0])+" ("+w[0]+" games, margin ±"+mg+" points at 95% confidence). Second player ("+nm[1]+") won "+pc(w[1])+" ("+w[1]+" games)."+(w[2]?" Draws: "+w[2]+".":"")+(un?" Unfinished: "+un+".":"");
+    render();
+  }
+  function stepSim(){
+    if(me.stop){finish(true);return}
+    var t0=Date.now(),m,ms;
+    while(Date.now()-t0<40){
+      if(g.w>=0||plies>=CAP){
+        if(g.w>=0)w[g.w]++;else un++;
+        done++;g=newState();plies=0;
+        if(done>=TOTALG){finish(false);return}
+        continue;
+      }
+      if(plies<RND){ms=legal(g);m=ms[Math.floor(Math.random()*ms.length)]}
+      else m=aiMove(g,300);
+      if(!m){g.w=2;continue}
+      g=m.ns;plies++;
+    }
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG;
+    setTimeout(stepSim,0);
+  }
+  stepSim();
+}
+
+/* =============================== 3. INTERFACE =============================== */
+var hist,redo=[],view=null,over,busy,note="";   // view: null = live position, otherwise the index being reviewed
+var GOLD="#e0a800";
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}   // every position, including those that can still be redone
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";render();
+}
+// Undo/Redo while reviewing: leave review and play on from the reviewed position (in computer mode, from the nearest position where it is the human's turn)
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if($("mode").value==="ai"){
+    j=k;while(j>=0&&j<Ln.length&&Ln[j].w<0&&Ln[j].turn!==+$("side").value)j+=dir;
+    if(j>=0&&j<Ln.length)k=j;
+  }
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";over=false;render();maybeAI();
+}
+function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").value}
+function setSides(){
+  var v=$("side").value||"0";
+  $("side").innerHTML=GAME.sides.map(function(x,i){return'<option value="'+i+'">You are '+x.name+(i?"":" (first)")+'</option>'}).join("");
+  $("side").value=v;
+  for(var i=0;i<2;i++)$("n"+i).textContent=GAME.sides[i].name;
+}
+function start(){
+  build(+$("vr").value);setSides();
+  $("gsub").textContent=GAME.subtitle();
+  hist=[newState()];redo=[];view=null;note="";$("level").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI();
+}
+function X(k){return k%W+.5}
+function Y(k){return Math.floor(k/W)+.5}
+function f(n){return Math.round(n*1000)/1000}
+// one disc: the other colour shows as a thin rim underneath, as on a real two-coloured disc
+function disc(x,y,P,op){var sd=GAME.sides[P];op=op||1;
+  return '<g opacity="'+op+'"><circle cx="'+f(x+.03)+'" cy="'+f(y+.07)+'" r=".41" fill="#000" fill-opacity=".28"/>'+
+    '<circle cx="'+x+'" cy="'+f(y+.045)+'" r=".4" fill="'+sd.rim+'"/>'+
+    '<circle cx="'+x+'" cy="'+y+'" r=".4" fill="url(#dg'+P+')"/>'+
+    '<circle cx="'+x+'" cy="'+y+'" r=".385" fill="none" stroke="#fff" stroke-opacity=".12" stroke-width=".02"/></g>'}
+function octo(d){   // Annexation outline (12×12 with 4×4 corners cut diagonally), pushed out by d
+  var t=4-d*SQ2+d,S=12;
+  return[[t,-d],[S-t,-d],[S+d,t],[S+d,S-t],[S-t,S+d],[t,S+d],[-d,S-t],[-d,t]];
+}
+function meander(P,Q,g,inward){   // Greek key along segment P→Q, unit g, drawn toward 'inward' normal
+  var dx=Q[0]-P[0],dy=Q[1]-P[1],len=Math.hypot(dx,dy),ux=dx/len,uy=dy/len,nx=inward[0],ny=inward[1],
+      per=4*g,n=Math.floor((len-2*g)/per),off=(len-n*per)/2,out=[],i,j,
+      key=[[0,0],[0,4],[3,4],[3,1],[1,1],[1,3],[2,3],[2,2]];
+  function pt(u,v){return f(P[0]+ux*u+nx*v)+","+f(P[1]+uy*u+ny*v)}
+  out.push("M"+pt(off-g,0)+"L"+pt(off+n*per,0));
+  for(i=0;i<n;i++){var u0=off+i*per,s="M";for(j=0;j<key.length;j++)s+=(j?"L":"")+pt(u0+key[j][0]*g,key[j][1]*g);out.push(s)}
+  return out.join("");
+}
+function rosette(x,y,r,col){
+  var s='<g fill="'+col+'">',i,a;
+  for(i=0;i<8;i++){a=i*Math.PI/4;s+='<ellipse cx="'+f(x+Math.cos(a)*r*.55)+'" cy="'+f(y+Math.sin(a)*r*.55)+'" rx="'+f(r*.42)+'" ry="'+f(r*.2)+'" transform="rotate('+(i*45)+' '+f(x+Math.cos(a)*r*.55)+' '+f(y+Math.sin(a)*r*.55)+')"/>'}
+  return s+'<circle cx="'+x+'" cy="'+y+'" r="'+f(r*.22)+'" fill="#2a2421" stroke="'+col+'" stroke-width="'+f(r*.08)+'"/></g>';
+}
+function boardSVG(h){
+  var i,k,x,y;
+  if(VAR!==1){
+    h.push('<rect x="-.55" y="-.55" width="'+(W+1.1)+'" height="'+(H+1.1)+'" rx=".28" fill="#161616"/>');
+    h.push('<rect x="-.42" y="-.42" width="'+(W+.84)+'" height="'+(H+.84)+'" rx=".18" fill="#262626"/>');
+    h.push('<rect x="0" y="0" width="'+W+'" height="'+H+'" fill="#1f7f41"/>');
+    h.push('<rect x="0" y="0" width="'+W+'" height="'+H+'" fill="url(#felt)"/>');
+    var p='';for(i=0;i<=W;i++)p+='M'+i+',0V'+H+'M0,'+i+'H'+W;
+    h.push('<path d="'+p+'" stroke="#0b2614" stroke-width=".035" fill="none"/>');
+    [[2,2],[2,6],[6,2],[6,6]].forEach(function(q){h.push('<circle cx="'+q[0]+'" cy="'+q[1]+'" r=".075" fill="#0b2614"/>')});
+    return;
+  }
+  var DK="#2a2421",CR="#f1ede3",o1=octo(.62),o0=octo(.12),pts=function(o){return o.map(function(q){return f(q[0])+","+f(q[1])}).join(" ")};
+  h.push('<polygon points="'+pts(octo(.7))+'" fill="'+CR+'" stroke="#cfc8b6" stroke-width=".04"/>');
+  for(i=0;i<8;i++){   // Greek key band
+    var A=octo(.37)[i],B=octo(.37)[(i+1)%8],mx=(A[0]+B[0])/2-6,my=(A[1]+B[1])/2-6,ml=Math.hypot(mx,my),g=.085;
+    var nxx=-mx/ml,nyy=-my/ml,A2=[A[0]-nxx*2*g,A[1]-nyy*2*g],B2=[B[0]-nxx*2*g,B[1]-nyy*2*g];
+    h.push('<path d="'+meander(A2,B2,g,[nxx,nyy])+'" stroke="'+DK+'" stroke-width=".035" fill="none" stroke-linecap="square"/>');
+  }
+  h.push('<polygon points="'+pts(o0)+'" fill="'+DK+'" stroke="'+CR+'" stroke-width=".03"/>');
+  h.push('<polygon points="'+pts(octo(.06))+'" fill="none" stroke="'+DK+'" stroke-width=".04"/>');
+  // scroll ornaments in the four corner triangles
+  [[1.55,1.55,1,1],[10.45,1.55,-1,1],[1.55,10.45,1,-1],[10.45,10.45,-1,-1]].forEach(function(q){
+    var cx=q[0],cy=q[1],sx=q[2],sy=q[3],s='';
+    s+='<path d="M'+f(cx-sx*.2)+','+f(cy+sy*1.6)+'C'+f(cx-sx*.6)+','+f(cy+sy*.6)+' '+f(cx+sx*.3)+','+f(cy-sy*.1)+' '+f(cx+sx*.9)+','+f(cy+sy*.55)+'" stroke="'+CR+'" stroke-width=".06" fill="none"/>';
+    s+='<path d="M'+f(cx+sx*1.6)+','+f(cy-sy*.2)+'C'+f(cx+sx*.6)+','+f(cy-sy*.6)+' '+f(cx-sx*.1)+','+f(cy+sy*.3)+' '+f(cx+sx*.55)+','+f(cy+sy*.9)+'" stroke="'+CR+'" stroke-width=".06" fill="none"/>';
+    s+='<circle cx="'+f(cx-sx*.5)+'" cy="'+f(cy+sy*1.25)+'" r=".16" fill="none" stroke="'+CR+'" stroke-width=".05"/>';
+    s+='<circle cx="'+f(cx+sx*1.25)+'" cy="'+f(cy-sy*.5)+'" r=".16" fill="none" stroke="'+CR+'" stroke-width=".05"/>';
+    h.push(s+rosette(f(cx+sx*.55),f(cy+sy*.55),.32,CR));
+  });
+  var p2='';
+  CELLS.forEach(function(k){x=k%W;y=Math.floor(k/W);p2+='M'+x+','+y+'h1v1h-1z'});
+  h.push('<path d="'+p2+'" fill="'+DK+'" stroke="'+CR+'" stroke-width=".045"/>');
+  CELLS.forEach(function(k){x=k%W;y=Math.floor(k/W);if((x+y)%2===0)h.push(rosette(x+.5,y+.5,.3,CR))});
+}
+function render(){
+  var br=browsing(),s=shown(),sd=GAME.sides,h=[],P=s.turn,i,k,x,y,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,mv=s.mv,HL=$("showLast").checked,M=VAR===1?1.55:1.45;
+  over=s.w>=0;
+  h.push('<svg viewBox="'+(-M)+' '+(-M)+' '+(W+2*M)+' '+(H+2*M)+'" role="img" aria-label="'+VARS[VAR].name+' board">');
+  h.push('<defs><pattern id="felt" width=".25" height=".25" patternUnits="userSpaceOnUse"><rect width=".25" height=".25" fill="none"/><circle cx=".06" cy=".09" r=".03" fill="#000" fill-opacity=".06"/><circle cx=".19" cy=".2" r=".025" fill="#fff" fill-opacity=".035"/></pattern>');
+  for(i=0;i<2;i++)h.push('<radialGradient id="dg'+i+'" cx=".36" cy=".32" r=".75"><stop offset="0" stop-color="'+sd[i].hi+'"/><stop offset=".55" stop-color="'+sd[i].top+'"/><stop offset="1" stop-color="'+sd[i].top+'"/></radialGradient>');
+  h.push('</defs>');
+  boardSVG(h);
+  (function(){   // coordinates: letters = columns (top and bottom), numbers = rows (left and right), row 1 at the top
+    var fs=VAR===1?.42:.36,o=VAR===1?1.15:.95;
+    function lab(x,y,t){h.push('<text x="'+x+'" y="'+y+'" font-size="'+fs+'" text-anchor="middle" dominant-baseline="central" fill="var(--mute)" pointer-events="none">'+t+'</text>')}
+    for(var c=0;c<W;c++){var Lt=String.fromCharCode(97+c);lab(c+.5,-o,Lt);lab(c+.5,H+o,Lt)}
+    for(var r=0;r<H;r++){lab(-o,r+.5,r+1);lab(W+o,r+.5,r+1)}
+  })();
+  var canAct=!br&&!over&&humanTurn()&&!busy,ms=canAct?moves(s.b,P+1):[],mm={};
+  ms.forEach(function(k){mm[k]=1});
+  if(HL&&mv&&s.b[mv.to])h.push('<circle cx="'+X(mv.to)+'" cy="'+Y(mv.to)+'" r=".47" fill="none" stroke="'+GOLD+'" stroke-width=".075"/>');
+  CELLS.forEach(function(k){if(s.b[k])h.push(disc(X(k),Y(k),s.b[k]-1))});
+  if(HL&&mv)mv.fl.forEach(function(k){h.push('<circle cx="'+X(k)+'" cy="'+Y(k)+'" r=".085" fill="'+GOLD+'" stroke="#000" stroke-opacity=".35" stroke-width=".02" pointer-events="none"/>')});
+  if(HL)ms.forEach(function(k){h.push('<circle cx="'+X(k)+'" cy="'+Y(k)+'" r="'+(VAR===1?.13:.1)+'" fill="'+sd[P].dot+'" fill-opacity=".7" stroke="'+(VAR===1?"#f1ede3":sd[P].rim)+'" stroke-opacity=".5" stroke-width=".02" pointer-events="none"/>')});
+  // click targets, with a hover preview of the disc
+  CELLS.forEach(function(k){if(s.b[k])return;
+    h.push('<g class="sl" data-i="'+k+'">'+(HL&&mm[k]?'<g class="pv">'+disc(X(k),Y(k),P)+'</g>':'')+
+      '<rect x="'+(k%W)+'" y="'+Math.floor(k/W)+'" width="1" height="1" fill="#000" fill-opacity="0"/></g>')});
+  h.push('</svg>');
+  $("board").innerHTML=h.join("");
+  var names=sd.map(function(x){return x.name}),st;
+  for(i=0;i<2;i++){var t=GAME.stats(s,i);$("s"+i).textContent=t.big;$("d"+i).textContent=t.text;
+    $("p"+i).className="pl"+(!over&&s.turn===i?" on":"")}
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)st=s.w===2?"Game over: draw.":"Game over: "+names[s.w]+" wins.";
+  else if(!humanTurn())st=names[P]+" to move (computer thinking…)";
+  else if(placing(s.b))st=names[P]+" to move: place a disc on one of the empty centre squares (opening).";
+  else st=names[P]+" to move: place a disc that outflanks at least one "+names[1-P]+" disc.";
+  $("status").textContent=st;
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT;
+}
+function play(ns){hist.push(ns);redo=[];note="";render();maybeAI()}
+function click(k){
+  if(over||busy||browsing()||!humanTurn())return;
+  var s=cur(),p=s.turn+1;note="";
+  if(s.b[k])note="That square is taken.";
+  else if(placing(s.b)&&CENTER.indexOf(k)<0)note="The first four discs must go on the four centre squares.";
+  else if(!placing(s.b)&&!canM(s.b,k,p))note="A disc on "+cn(k)+" would not outflank any "+GAME.sides[1-s.turn].name+" disc.";
+  else{play(apply(s,k));return}
+  render();
+}
+function maybeAI(){
+  if(over||$("mode").value!=="ai"||cur().turn===+$("side").value)return;
+  busy=true;render();
+  setTimeout(function(){
+    var c=cur(),m=aiMove(c);busy=false;
+    if(m){hist.push(m.ns);redo=[]}else{c.w=2;c.ev="No legal move: the game is a draw."}
+    render();maybeAI();
+  },60);
+}
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+function li(x){return"<li>"+(typeof x==="string"?x:x.t+"<ul>"+x.sub.map(li).join("")+"</ul>")+"</li>"}
+$("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+$("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
+$("new").onclick=start;$("sim").onclick=runSim;$("showLast").onchange=function(){render()};
+$("mode").onchange=$("side").onchange=$("vr").onchange=start;
+function aiSide(){return $("mode").value==="ai"&&cur().turn!==+$("side").value}
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  hist.push(redo.pop());
+  while(redo.length&&aiSide())hist.push(redo.pop());
+  note="";render();
+};
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;note="";render();maybeAI();
+};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+start();
+})();
+</script>
+</body>
+</html>
