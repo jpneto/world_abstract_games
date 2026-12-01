@@ -1,0 +1,522 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pontoons</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--cell:#dfe3cf;--edge:#b9bfa3;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1080px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:860px){.layout{grid-template-columns:minmax(0,600px) minmax(300px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:100%;max-width:600px;margin:0 auto;touch-action:manipulation}
+#board .sl{cursor:pointer}
+#board .sl .pv{opacity:0;transition:opacity .08s}
+#board .sl:hover .pv{opacity:.55}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend">Click one of your boats or men, then a green mark. A small dot is a square the boat can sail to; a ring is a boat the man can step or jump into. A boat carries the man in it. A red dashed square marks an interloper that the move will scout (capture). Moves that end in the gold-anchor column of the enemy bear the piece off. Your pieces that can move get a thin dashed outline. The big number next to each player is the pieces they have borne off, out of 18. The gold outlines and line mark the last move; a gold cross marks a scouted man. Untick “Show highlights” to show only the board and pieces (moves are entered the same way).</p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="vr" aria-label="Rules"><option value="0" selected>1870 rules</option><option value="1">House rules: re-boarding, points at the draw</option></select>
+</div>
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <select id="side" aria-label="Your side"></select>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+  <label class="f"><input type="checkbox" id="showLast" checked> Show highlights</label>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="status" aria-live="polite"></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening moves <input id="simR" type="number" min="0" max="20" value="4"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+<details>
+<summary>How the computer plays</summary>
+<ul id="aiinfo"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - Pontoons rules, board geometry, move generation
+   2. ENGINE           - alpha-beta computer opponent (iterative deepening on Hard), simulations
+   3. INTERFACE        - SVG board, click handling, controls
+   The board is shown sideways, as in the photograph of the Jaques board: W = 10 columns a..j (x = 0..9) from left
+   to right, H = 6 rows 1..6 (y = 0..5, row 1 at the bottom). Square index i = y*W + x.
+   Red's bank is column a, its moorings (gold anchors) column b; Ivory's bank is column j, its moorings column i.
+   Ivory (side 0) sails left (x −1) and bears off on column b; Red (side 1) sails right and bears off on column i.
+   A state is {B:boats (0 none, 1 Ivory, 2 Red), M:men (0 none, 1 Ivory, 2 Red), off:[Ivory boats, Ivory men,
+   Red boats, Red men] borne off, turn, q:plies without a capture or bear-off, w:winner (-1 none, 0, 1, 2 draw), mv, ev}.
+   A man stands either on his own bank (a square without a boat) or in a boat.
+   A move is {k:0 boat / 1 man, f:from, t:to, c:[squares of scouted men], o:1 if the piece is borne off}.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var VAR=0,W=10,H=6,NSQ=60,NB=12,NM=6,BANK=[9,0],GOALX=[1,8],FWD=[-1,1],QUIET=120;
+var DIRS=[0,1].map(function(P){var f=FWD[P];return[[f,0],[f,1],[f,-1],[0,1],[0,-1]]});
+var GAME={
+  title:"Pontoons",
+  subtitle:function(){return "A Victorian race game published by John Jaques (1870). 6×10 board, 6 men and 12 boats each. Ferry all your men and boats across to the enemy’s moorings."+(VAR?" House rules: re-boarding and points at the draw.":"")},
+  sides:[{name:"Ivory",boat:"#EFE5CB",bedge:"#9C8A66",bshine:"#FFFBEF",man:"#F3EAD3",medge:"#A6936C",mshade:"#D9CBA8"},
+         {name:"Red",boat:"#C61F38",bedge:"#6E0C1C",bshine:"#EE6A7C",man:"#B8174B",medge:"#650A27",mshade:"#8E1038"}],
+  rules:[
+  {h:"Board and pieces",items:[
+    "A board six squares wide and ten long. Each player has 6 men and 12 boats. The men stand on their bank (the red or cream end row) and the boats lie at their moorings, filling the two rows in front of the bank. The gold anchors mark the mooring row next to each bank.",
+    "The board is drawn sideways, as on the original Jaques board: Red’s bank is on the left and Ivory’s on the right. Ivory (White in the 1870 rules) moves first, then the players alternate, moving one boat or one man per turn."]},
+  {h:"Boats",items:[
+    "A boat moves any number of empty squares in a straight line: forward, sideways, or diagonally forward (“on the slant”). It can never move backwards, and it cannot jump over anything.",
+    "A boat carries the man stationed in it, whoever he belongs to. Only the boat’s owner moves a boat."]},
+  {h:"Men",items:[
+    "A man is always on his bank or in a boat, never on open water. He moves forward, sideways or diagonally forward onto the next square, which must hold a boat, or straight over a run of touching boats; he stops in any boat of that run that has no man in it. The boats may be his own or the enemy’s.",
+    "A man stationed in his own boat cannot be removed from it.",
+    "A man in an enemy boat is an interloper and is in danger of being “scouted”: an enemy man can move over that boat (forward, sideways or on the slant, as when moving) into an empty boat beyond and take the interloper away. A scouted man is put back on his own bank to begin again. One move can scout several interlopers if the man passes over several of them."]},
+  {h:"Bearing off and winning",items:[
+    "When a boat reaches the enemy’s moorings (the anchor row next to the enemy’s bank) it is removed from the board, together with its man if he is its owner’s. An enemy interloper in it goes back to his own bank.",
+    "A man who reaches the enemy’s moorings in any boat is removed from the board too; an enemy boat he lands in stays where it is.",
+    "The first player to bear off all 6 men and all 12 boats wins.",
+    "Added for play on screen (the 1870 rules have no draw): a player with no legal move passes; the game is drawn if neither player can move, or after 60 moves by each side with no capture and nothing borne off."]},
+  {h:"Variant: house rules",items:[
+    "Choose “House rules” in the rules menu. Movement is exactly as in 1870; two rules change, to cut down the drawn games.",
+    "Re-boarding: a scouted man (or an interloper whose boat is borne off) does not go back to his bank if his side still has an empty boat (one with no man in it) on the board. He re-enters at once in the empty boat of his own colour that is closest to his own bank (fewest columns away); if several are equally close, the one nearest the row where he was taken. With no empty boat of his colour left, he goes back to his bank as usual.",
+    "Points at the draw: when the game would be drawn (neither player can move, or 60 moves each with no capture or bear-off), the player who has borne off more pieces (men and boats together) wins. Equal counts are still a draw."]}],
+  ai:[
+    "Hard searches for up to about 2 seconds a move, deepening one move at a time; Medium looks two moves ahead (its move and the reply); Easy looks one move ahead and plays loosely.",
+    "Race: every boat and man is valued by how far it still has to go, and pieces borne off count most. A man riding in his own boat is worth more than one on the bank, because the boat carries him at full speed.",
+    "Shipping: it keeps at least as many of its own boats on the board as it has men still to carry, so no man is left stranded on the bank with no boat to ride.",
+    "House rules: it knows that a drawn game is scored on pieces borne off, so it counts every piece home, and that a scouted man re-boards near his own bank instead of being stranded there.",
+    "Scouting: it counts the interlopers that can be taken on the next move, avoids leaving its own men in enemy boats within reach of an enemy man, and looks for chances to scout the enemy’s men, which sends them all the way back to their bank."],
+  stats:function(s,i){var b=s.off[2*i],m=s.off[2*i+1];
+    return{big:b+m,text:"· borne off: men "+m+"/"+NM+", boats "+b+"/"+NB}},
+  describe:function(s){return s.ev||""}
+};
+function sname(i){return String.fromCharCode(97+i%W)+(Math.floor(i/W)+1)}
+function nameOf(P){return GAME.sides[P].name}
+function isBank(x){return x===0||x===W-1}
+function dist(P,x){return P?GOALX[1]-x:x-GOALX[0]}   // columns still to go to the enemy's moorings
+function mk(B,M,off,turn,q,mv,ev){return{B:B,M:M,off:off,turn:turn,q:q,w:-1,mv:mv,ev:ev||""}}
+function newState(){
+  var B=new Int8Array(NSQ),M=new Int8Array(NSQ),y;
+  for(y=0;y<H;y++){B[y*W+8]=B[y*W+7]=1;B[y*W+1]=B[y*W+2]=2;M[y*W+9]=1;M[y*W]=2}
+  return mk(B,M,[0,0,0,0],0,0,null,"");
+}
+// moves of the boat on square i (owner P); appended to out
+function boatMoves(B,M,i,P,out){
+  var x0=i%W,y0=(i-x0)/W,d,k,x,y,j;
+  for(k=0;k<5;k++){d=DIRS[P][k];x=x0;y=y0;
+    for(;;){x+=d[0];y+=d[1];if(x<0||x>=W||y<0||y>=H||isBank(x))break;j=y*W+x;if(B[j]||M[j])break;
+      out.push({k:0,f:i,t:j,c:[],o:x===GOALX[P]?1:0});if(x===GOALX[P])break}}
+  return out;
+}
+// moves of the man on square i (side P): along each direction over touching boats, stopping in any boat without a man
+function manMoves(B,M,i,P,out){
+  var x0=i%W,y0=(i-x0)/W,d,k,x,y,j,c,en=2-P;
+  for(k=0;k<5;k++){d=DIRS[P][k];x=x0;y=y0;c=[];
+    for(;;){x+=d[0];y+=d[1];if(x<0||x>=W||y<0||y>=H)break;j=y*W+x;if(!B[j])break;
+      if(!M[j])out.push({k:1,f:i,t:j,c:c.slice(),o:x===GOALX[P]?1:0});
+      else if(M[j]===en&&B[j]===P+1)c.push(j);   // an interloper in one of our boats: scouted when passed over
+      if(x===GOALX[P])break}}
+  return out;
+}
+function targets(s,i){var P=s.turn,out=[];
+  if(s.B[i]===P+1)boatMoves(s.B,s.M,i,P,out);
+  if(s.M[i]===P+1)manMoves(s.B,s.M,i,P,out);
+  return out}
+function genP(B,M,P){var out=[],i;
+  for(i=0;i<NSQ;i++){if(B[i]===P+1)boatMoves(B,M,i,P,out);if(M[i]===P+1)manMoves(B,M,i,P,out)}return out}
+function gen(s){return s.w>=0?[]:genP(s.B,s.M,s.turn)}
+function hasMove(B,M,P){
+  var i,k,d,x,y,j,x0;
+  for(i=0;i<NSQ;i++){
+    if(B[i]!==P+1&&M[i]!==P+1)continue;x0=i%W;
+    for(k=0;k<5;k++){d=DIRS[P][k];x=x0+d[0];y=(i-x0)/W+d[1];if(x<0||x>=W||y<0||y>=H)continue;j=y*W+x;
+      if(B[i]===P+1&&!isBank(x)&&!B[j]&&!M[j])return true;
+      if(M[i]===P+1&&B[j]&&(!M[j]||manMoves(B,M,i,P,[]).length))return true}}
+  return false;
+}
+function toBank(M,Q,y0,B){   // put a scouted man of side Q back on his bank, as near his row as possible (house rules: into his empty boat nearest his bank)
+  var x=BANK[Q],k,y,i,bi=-1,bd=99,d;
+  if(VAR&&B){for(i=0;i<NSQ;i++)if(B[i]===Q+1&&!M[i]){d=Math.abs(i%W-x)*10+Math.abs(Math.floor(i/W)-y0);if(d<bd){bd=d;bi=i}}
+    if(bi>=0){M[bi]=Q+1;return bi}}for(k=0;k<H;k++)for(var sg=1;sg>=-1;sg-=2){y=y0+sg*k;if(y>=0&&y<H&&!M[y*W+x]){M[y*W+x]=Q+1;return -1}}return -1}
+function apply(s,m,quick){
+  var B=s.B.slice(),M=s.M.slice(),off=s.off.slice(),P=s.turn,O=1-P,re=-1,rb=[],prog=m.c.length>0||m.o,txt="",man,k,ns;
+  if(m.k===0){
+    man=M[m.f];B[m.f]=0;M[m.f]=0;
+    if(m.o){off[2*P]++;if(man===P+1)off[2*P+1]++;else if(man)re=toBank(M,O,Math.floor(m.f/W),B)}
+    else{B[m.t]=P+1;M[m.t]=man}
+    if(!quick)txt=nameOf(P)+" sailed a boat "+sname(m.f)+"–"+sname(m.t)+(man?(man===P+1?" with its man":" carrying "+(O?"a":"an")+" "+nameOf(O)+" interloper"):"")+
+      (m.o?". It reached the moorings and is borne off"+(man===P+1?" with its man":man?(re>=0?"; the interloper re-boards at "+sname(re):"; the interloper goes back to his bank"):"")+".":".");
+  }else{
+    M[m.f]=0;
+    for(k=0;k<m.c.length;k++)M[m.c[k]]=0;
+    for(k=0;k<m.c.length;k++){var r1=toBank(M,O,Math.floor(m.c[k]/W),B);if(r1>=0)rb.push(sname(r1))}
+    if(m.o)off[2*P+1]++;else M[m.t]=P+1;
+    if(!quick)txt=nameOf(P)+" moved a man "+sname(m.f)+"–"+sname(m.t)+(B[m.t]===P+1?" into his own boat":" into "+(O?"a":"an")+" "+nameOf(O)+" boat")+
+      (m.c.length?", scouting "+(m.c.length>1?m.c.length+" interlopers ("+m.c.map(sname).join(", ")+")":"the interloper on "+sname(m.c[0]))+
+        (rb.length===m.c.length?", who re-board"+(m.c.length>1?"":"s")+" at "+rb.join(", "):", who go"+(m.c.length>1?"":"es")+" back to the "+nameOf(O)+" bank"+(rb.length?" or re-board":"")):"")+
+      (m.o?". He reached the moorings and is borne off.":".");
+  }
+  ns=mk(B,M,off,O,prog?0:s.q+1,{k:m.k,f:m.f,t:m.t,c:m.c,o:m.o,by:P},txt);
+  if(off[2*P]===NB&&off[2*P+1]===NM){ns.w=P;if(!quick)ns.ev+=" All of "+nameOf(P)+"’s men and boats are home: "+nameOf(P)+" wins!";return ns}
+  if(ns.q>=QUIET){ns.w=2;if(!quick)ns.ev+=" Sixty moves each without a capture or a bear-off: the game is a draw.";return points(ns,quick)}
+  if(!hasMove(B,M,O)){
+    if(hasMove(B,M,P)){ns.turn=P;if(!quick)ns.ev+=" "+nameOf(O)+" has no legal move and passes."}
+    else{ns.w=2;if(!quick)ns.ev+=" Neither player can move: the game is a draw.";return points(ns,quick)}
+  }
+  return ns;
+}
+function points(ns,quick){   // house rules: a drawn game goes to the player who has borne off more pieces
+  if(!VAR)return ns;var a=ns.off[0]+ns.off[1],b=ns.off[2]+ns.off[3];
+  if(a!==b){ns.w=a>b?0:1;if(!quick)ns.ev=ns.ev.replace(/the game is a draw\.$/,"")+nameOf(ns.w)+" has borne off more pieces ("+Math.max(a,b)+" to "+Math.min(a,b)+") and wins on points!"}
+  else if(!quick)ns.ev+=" Both have borne off "+a+" pieces.";
+  return ns}
+function legal(s){return gen(s).map(function(m){return{m:m,ns:apply(s,m)}})}
+
+/* ================================ 2. ENGINE ================================ */
+// Scores are from the point of view of the side to move; WIN-ply is a forced win.
+var WIN=100000,INF=1e9;
+var AIW={BOFF:60,BD:6,MOFF:100,MD:10,BANKP:4,RIDE:5,INTER:6,SHORT:90,HANG:.9,HANG2:.35,STRAND:400,RISK:40,MOB:3,PASS:20,PASSM:12,PICK:6,BONUS:12};
+function hanging(B,M,i,q){   // can the other side scout q's interloper on i right now? (approximate: a man behind it and an empty boat just beyond)
+  var c=1-q,x0=i%W,y0=(i-x0)/W,k,d,ax,ay,bx,by;
+  for(k=0;k<5;k++){d=DIRS[c][k];ax=x0-d[0];ay=y0-d[1];bx=x0+d[0];by=y0+d[1];
+    if(ax<0||ax>=W||ay<0||ay>=H||bx<0||bx>=W||by<0||by>=H)continue;
+    if(M[ay*W+ax]===c+1&&B[by*W+bx]&&!M[by*W+bx])return true}
+  return false;
+}
+var SC=[0,0],BON=[0,0],MON=[0,0],HOME=[0,0],BANKM=[0,0],INTR=[0,0],FMOB=[0,0];
+function evalPos(s,P){
+  var B=s.B,M=s.M,i,x,q,d,v;
+  for(q=0;q<2;q++){SC[q]=s.off[2*q]*(AIW.BOFF+AIW.PASS+AIW.MOB+AIW.BONUS)+s.off[2*q+1]*(AIW.MOFF+AIW.RIDE+AIW.PASSM+AIW.BONUS);BON[q]=MON[q]=HOME[q]=BANKM[q]=INTR[q]=FMOB[q]=0}
+  var lo=[W,W],hi=[-1,-1];   // leftmost and rightmost column holding each side's boats
+  for(i=0;i<NSQ;i++)if(B[i]){q=B[i]-1;x=i%W;if(x<lo[q])lo[q]=x;if(x>hi[q])hi[q]=x}
+  for(i=0;i<NSQ;i++){
+    x=i%W;
+    if(B[i]){q=B[i]-1;BON[q]++;SC[q]+=AIW.BOFF-AIW.BD*dist(q,x);if(x===GOALX[1-q])HOME[q]++;
+      if(q?x>hi[0]:x<lo[1]){SC[q]+=AIW.PASS;if(M[i]===q+1)SC[q]+=AIW.PASSM}   // past every enemy boat: nothing can block it now
+      var nx=x+FWD[q],y=(i-x)/W;
+      if(!B[y*W+nx]||(y>0&&!B[(y-1)*W+nx])||(y<H-1&&!B[(y+1)*W+nx]))FMOB[q]++}
+    if(M[i]){q=M[i]-1;MON[q]++;d=dist(q,x);
+      if(!B[i]){v=AIW.MOFF-AIW.MD*d-AIW.BANKP;BANKM[q]++}
+      else if(B[i]===q+1)v=AIW.MOFF-AIW.MD*d+AIW.RIDE;
+      else{v=AIW.MOFF-AIW.MD*d-AIW.INTER;INTR[q]++;
+        if(hanging(B,M,i,q))v-=(AIW.MD*(8-d)+AIW.INTER)*(VAR?.6:1)*(s.turn===q?AIW.HANG2:AIW.HANG)}
+      SC[q]+=v}
+  }
+  for(q=0;q<2;q++){
+    if(MON[q]>BON[q])SC[q]-=AIW.SHORT*(MON[q]-BON[q]);
+    if(BANKM[q]&&HOME[q]){   // bank men want an empty boat of theirs on the next square, to board
+      var hx=GOALX[1-q],bx=BANK[q],y,yy,best,tot=0;
+      for(y=0;y<H;y++)if(M[y*W+bx]===q+1){best=9;for(yy=0;yy<H;yy++)if(B[yy*W+hx]===q+1&&!M[yy*W+hx])best=Math.min(best,Math.abs(yy-y));tot+=best===9?3:Math.max(0,best-1)}
+      SC[q]-=AIW.PICK*tot}
+    if(!HOME[q]){   // no boat left at our own moorings: a man on the bank can never board again
+      SC[q]-=AIW.STRAND*BANKM[q]+AIW.RISK*INTR[q]}
+    SC[q]+=AIW.MOB*FMOB[q];
+  }
+  return SC[P]-SC[1-P];
+}
+var nodes=0,deadline=1e18,abort=false;
+function oscore(m,P){return m.c.length*1000+m.o*600+(m.k?300:0)*(m.c.length?1:0)+10*Math.abs((m.t%W)-(m.f%W))+(m.k===1?5:0)}
+function order(ms,P){for(var i=0;i<ms.length;i++)ms[i].sc=oscore(ms[i],P);ms.sort(function(a,b){return b.sc-a.sc});return ms}
+function term(ns,ply,P){return ns.w===2?0:ns.w===P?WIN-ply:-(WIN-ply)}
+function nega(s,d,al,be,ply){
+  if((++nodes&1023)===0&&Date.now()>deadline){abort=true;return 0}
+  var P=s.turn;
+  if(d<=0)return evalPos(s,P);
+  var ms=order(genP(s.B,s.M,P),P),best=-INF,i,ns,v;
+  if(!ms.length)return 0;
+  for(i=0;i<ms.length;i++){
+    ns=apply(s,ms[i],true);
+    v=ns.w>=0?term(ns,ply+1,P):ns.turn===P?nega(ns,d-1,al,be,ply+1):-nega(ns,d-1,-be,-al,ply+1);
+    if(abort)return 0;
+    if(v>best){best=v;if(v>al){al=v;if(al>=be)break}}
+  }
+  return best;
+}
+var DEPTH=[0,1,2,12],NOISE=[0,40,6,0],TIME=[0,0,0,1800];
+function aiMove(s){
+  var lv=+$("level").value,P=s.turn,gm=gen(s),i,d,v,al,list,best,pick=null;
+  if(!gm.length)return null;
+  nodes=0;abort=false;deadline=lv===3?Date.now()+TIME[3]:1e18;
+  list=order(gm,P).map(function(m){var ns=apply(s,m,true);return{m:m,ns:ns,v:0,r:(Math.random()-.5)*2*NOISE[lv]}});
+  for(i=0;i<list.length;i++)if(list[i].ns.w===P)return{m:list[i].m,ns:apply(s,list[i].m)};   // a move that wins right now
+  for(d=1;d<=DEPTH[lv];d++){
+    var res=[];al=-INF;
+    for(i=0;i<list.length;i++){var x=list[i],ns=x.ns;
+      v=ns.w>=0?term(ns,1,P):ns.turn===P?nega(ns,d-1,lv<3?-INF:al,INF,1):-nega(ns,d-1,-INF,lv<3?INF:-al,1);
+      if(abort)break;res.push(v);if(v>al)al=v}
+    if(abort){if(res.length&&res[0]>=list[0].v)for(i=0;i<res.length;i++)list[i].v=res[i];break}
+    for(i=0;i<list.length;i++)list[i].v=res[i];
+    list.sort(function(a,z){return (z.v+z.r)-(a.v+a.r)});
+    if(lv===3&&(al>WIN-200||al<-(WIN-200)))break;
+    if(lv===3&&Date.now()>deadline-TIME[3]*.6)break;   // the next iteration would not finish in time
+  }
+  best=-INF;list.forEach(function(x){if(x.v+x.r>best){best=x.v+x.r;pick=x}});
+  return{m:pick.m,ns:apply(s,pick.m)};
+}
+var sim=null,LOCK=["vr","mode","side","level","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast"];
+function runSim(){   // computer vs computer, to look for first/second-player advantage
+  if(sim){sim.stop=true;return}
+  var CAP=600,me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
+      done=0,w=[0,0,0],un=0,g=newState(),plies=0,lvName=$("level").options[$("level").selectedIndex].text,nm=GAME.sides.map(function(x){return x.name});
+  LOCK.forEach(function(i){$(i).disabled=true});
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function finish(stopped){
+    sim=null;$("sim").textContent="Simulation";
+    ["vr","mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("side").disabled=$("mode").value==="2p";
+    var mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games ("+(VAR?"house rules":"1870 rules")+") at "+lvName+" level (computer vs computer), first "+RND+" moves random.\n"+
+      "First player ("+nm[0]+") won "+pc(w[0])+" ("+w[0]+" games, margin ±"+mg+" points at 95% confidence). Second player ("+nm[1]+") won "+pc(w[1])+" ("+w[1]+" games)."+(w[2]?" Draws: "+w[2]+".":"")+(un?" Unfinished after "+CAP+" moves: "+un+".":"");
+    render();
+  }
+  function stepSim(){
+    if(me.stop){finish(true);return}
+    var t0=Date.now(),m,ms;
+    while(Date.now()-t0<40){
+      if(g.w>=0||plies>=CAP){
+        if(g.w>=0)w[g.w]++;else un++;
+        done++;g=newState();plies=0;
+        if(done>=TOTALG){finish(false);return}
+        continue;
+      }
+      if(plies<RND){ms=gen(g);m={ns:apply(g,ms[Math.floor(Math.random()*ms.length)],true)}}
+      else m=aiMove(g);
+      if(!m){g.w=2;continue}
+      g=m.ns;plies++;
+    }
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG;
+    setTimeout(stepSim,0);
+  }
+  stepSim();
+}
+
+/* =============================== 3. INTERFACE =============================== */
+var hist,redo=[],view=null,over,busy,note="",sel=-1;   // sel: the square picked for the move being entered
+var GREEN="#3fbf68",GOLD="#e0a800",HI="#e0803a",SCOUT="#ff5a5a",
+    LEATHER="#4C1F2C",LEATHER2="#43192A",FRAME="#3A1420",GILT="#D6B35C",REDBANK="#B01A2C",CREAM="#D9CEAF",CH=1.1;
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}   // every position, including those that can still be redone
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";sel=-1;render();
+}
+// Undo/Redo while reviewing: leave review and play on from the reviewed position (in computer mode, from the nearest position where it is the human's turn)
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if($("mode").value==="ai"){
+    j=k;while(j>=0&&j<Ln.length&&Ln[j].w<0&&Ln[j].turn!==+$("side").value)j+=dir;
+    if(j>=0&&j<Ln.length)k=j;
+  }
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";sel=-1;over=false;render();maybeAI();
+}
+function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").value}
+function start(){
+  VAR=+$("vr").value;
+  $("gsub").textContent=GAME.subtitle();
+  hist=[newState()];redo=[];view=null;note="";sel=-1;$("level").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI();
+}
+function px(i){return i%W+.5}
+function py(i){return (H-1-Math.floor(i/W))*CH+CH/2}
+function anchor(h,cx,cy){   // a gilt anchor, tilted as on the board
+  h.push('<g transform="translate('+cx+' '+cy+') rotate(-22) scale(.9)" fill="none" stroke="'+GILT+'" stroke-width=".035" stroke-linecap="round" pointer-events="none" opacity=".9">'+
+    '<circle cx="0" cy="-.3" r=".055"/><line x1="0" y1="-.245" x2="0" y2=".28"/><line x1="-.15" y1="-.17" x2=".15" y2="-.17"/>'+
+    '<path d="M-.2 .1 Q-.17 .3 0 .3 Q.17 .3 .2 .1"/><path d="M-.25 .14 L-.2 .07 L-.15 .14 M.15 .14 L.2 .07 L.25 .14"/>'+
+    '<path d="M.05 -.22 C.22 -.12 -.2 0 .02 .08 C.2 .14 -.12 .22 .05 .3" stroke-width=".022" opacity=".8"/></g>');
+}
+function boat(h,cx,cy,sd){   // an oblong boat seen from above, lying across the board as in the 1870 diagrams
+  var w=.62,hh=.88;
+  h.push('<g pointer-events="none"><rect x="'+(cx-w/2+.03)+'" y="'+(cy-hh/2+.05)+'" width="'+w+'" height="'+hh+'" rx=".26" fill="#000" fill-opacity=".35"/>'+
+    '<rect x="'+(cx-w/2)+'" y="'+(cy-hh/2)+'" width="'+w+'" height="'+hh+'" rx=".26" fill="'+sd.boat+'" stroke="'+sd.bedge+'" stroke-width=".04"/>'+
+    '<rect x="'+(cx-w/2+.08)+'" y="'+(cy-hh/2+.08)+'" width="'+(w-.16)+'" height="'+(hh-.16)+'" rx=".19" fill="none" stroke="'+sd.bshine+'" stroke-opacity=".45" stroke-width=".03"/>'+
+    '<ellipse cx="'+(cx-.12)+'" cy="'+(cy-.22)+'" rx=".07" ry=".16" fill="#fff" fill-opacity=".2"/></g>');
+}
+function man(h,cx,cy,sd){   // a turned man with a crown-like top, seen from above
+  var g=['<g transform="translate('+cx+' '+cy+')" pointer-events="none"><circle cx=".025" cy=".045" r=".27" fill="#000" fill-opacity=".38"/>'],k,a;
+  for(k=0;k<10;k++){a=k*Math.PI/5;g.push('<circle cx="'+(.21*Math.cos(a)).toFixed(3)+'" cy="'+(.21*Math.sin(a)).toFixed(3)+'" r=".07" fill="'+sd.man+'" stroke="'+sd.medge+'" stroke-width=".022"/>')}
+  g.push('<circle r=".2" fill="'+sd.man+'"/><circle r=".14" fill="'+sd.mshade+'" stroke="'+sd.medge+'" stroke-width=".02"/>'+
+    '<circle r=".08" fill="'+sd.man+'" stroke="'+sd.medge+'" stroke-width=".018"/><ellipse cx="-.07" cy="-.09" rx=".07" ry=".04" transform="rotate(-35 -.07 -.09)" fill="#fff" fill-opacity=".35"/></g>');
+  h.push(g.join(""));
+}
+function cellBox(i,pad){return'x="'+(i%W+pad)+'" y="'+(py(i)-CH/2+pad)+'" width="'+(1-2*pad)+'" height="'+(CH-2*pad)+'"'}
+function render(){
+  var br=browsing(),s=shown(),sd=GAME.sides,h=[],P=s.turn,i,x,y,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,mv=s.mv,M=.9,HLT=$("showLast").checked,BH=H*CH;
+  over=s.w>=0;
+  h.push('<svg viewBox="'+(-M)+' '+(-M)+' '+(W+2*M)+' '+(BH+2*M)+'" role="img" aria-label="Pontoons board">');
+  h.push('<rect x="-.42" y="-.42" width="'+(W+.84)+'" height="'+(BH+.84)+'" rx=".1" fill="'+FRAME+'"/>');
+  h.push('<rect x="-.3" y="-.3" width="'+(W+.6)+'" height="'+(BH+.6)+'" fill="none" stroke="'+GILT+'" stroke-width=".035"/>');
+  h.push('<rect x="0" y="0" width="'+W+'" height="'+BH+'" fill="'+LEATHER+'"/>');
+  h.push('<rect x="'+(W/2-.04)+'" y="-.42" width=".08" height="'+(BH+.84)+'" fill="'+LEATHER2+'" opacity=".8"/>');   // the fold of the board
+  h.push('<rect x="0" y="0" width="1" height="'+BH+'" fill="'+REDBANK+'"/><rect x="'+(W-1)+'" y="0" width="1" height="'+BH+'" fill="'+CREAM+'"/>');
+  for(y=0;y<H;y++){anchor(h,1.5,y*CH+CH/2);anchor(h,W-1.5,y*CH+CH/2)}
+  for(x=0;x<=W;x++)h.push('<line x1="'+x+'" y1="0" x2="'+x+'" y2="'+BH+'" stroke="'+GILT+'" stroke-width=".035"/>');
+  for(y=0;y<=H;y++)h.push('<line x1="0" y1="'+(y*CH)+'" x2="'+W+'" y2="'+(y*CH)+'" stroke="'+GILT+'" stroke-width=".035"/>');
+  (function(){   // coordinates: letters = columns (top and bottom), numbers = rows (left and right), row 1 at the bottom
+    function lab(x,y,t){h.push('<text x="'+x+'" y="'+y+'" font-size=".32" text-anchor="middle" dominant-baseline="central" fill="var(--mute)" pointer-events="none">'+t+'</text>')}
+    for(var c=0;c<W;c++){var Lt=String.fromCharCode(97+c);lab(c+.5,-.66,Lt);lab(c+.5,BH+.66,Lt)}
+    for(var r=0;r<H;r++){lab(-.66,(H-1-r)*CH+CH/2,r+1);lab(W+.66,(H-1-r)*CH+CH/2,r+1)}
+  })();
+  if(mv&&HLT){   // last move: gold outlines on both squares and a line between them; a gold cross on each scouted man's square
+    [mv.f,mv.t].forEach(function(q){h.push('<rect '+cellBox(q,.05)+' rx=".06" fill="none" stroke="'+GOLD+'" stroke-width=".07"/>')});
+    h.push('<line x1="'+px(mv.f)+'" y1="'+py(mv.f)+'" x2="'+px(mv.t)+'" y2="'+py(mv.t)+'" stroke="'+GOLD+'" stroke-width=".07" stroke-linecap="round" stroke-opacity=".8"/>');
+  }
+  var canAct=!br&&!over&&humanTurn()&&!busy,dots=[],movable={};
+  if(canAct)gen(s).forEach(function(m){movable[m.f]=1});
+  if(canAct&&sel>=0){
+    if(HLT)h.push('<rect '+cellBox(sel,.05)+' rx=".06" fill="'+HI+'" fill-opacity=".25" stroke="'+HI+'" stroke-width=".06"/>');
+    dots=targets(s,sel);
+  }
+  for(i=0;i<NSQ;i++){if(s.B[i])boat(h,px(i),py(i),sd[s.B[i]-1]);if(s.M[i])man(h,px(i),py(i),sd[s.M[i]-1])}
+  if(mv&&HLT)mv.c.forEach(function(q){var cx=px(q),cy=py(q),r=.16;
+    h.push('<path d="M'+(cx-r)+' '+(cy-r)+'L'+(cx+r)+' '+(cy+r)+'M'+(cx+r)+' '+(cy-r)+'L'+(cx-r)+' '+(cy+r)+'" stroke="'+GOLD+'" stroke-width=".07" stroke-linecap="round" opacity=".9"/>')});
+  if(canAct&&HLT&&sel<0)   // thin dashed outlines on the squares whose pieces can move
+    for(i=0;i<NSQ;i++)if(movable[i])h.push('<rect '+cellBox(i,.07)+' rx=".08" fill="none" stroke="#FFF4D6" stroke-width=".03" stroke-opacity=".75" stroke-dasharray=".09 .06" pointer-events="none"/>');
+  if(HLT)dots.forEach(function(m){var q=m.t;
+    m.c.forEach(function(c){h.push('<rect '+cellBox(c,.1)+' rx=".08" fill="none" stroke="'+SCOUT+'" stroke-width=".05" stroke-dasharray=".1 .06" pointer-events="none"/>')});
+    if(m.k===1)h.push('<circle cx="'+px(q)+'" cy="'+py(q)+'" r=".25" fill="none" stroke="'+GREEN+'" stroke-width=".07" pointer-events="none"/>');
+    else h.push('<circle cx="'+px(q)+'" cy="'+py(q)+'" r=".12" fill="'+GREEN+'" fill-opacity=".9" stroke="#fff" stroke-opacity=".6" stroke-width=".02" pointer-events="none"/>')});
+  for(i=0;i<NSQ;i++)h.push('<rect data-i="'+i+'" '+cellBox(i,0)+' fill="#000" fill-opacity="0" style="cursor:pointer"/>');
+  h.push('</svg>');
+  $("board").innerHTML=h.join("");
+  var names=sd.map(function(x){return x.name}),st;
+  for(i=0;i<2;i++){var t=GAME.stats(s,i);$("s"+i).textContent=t.big;$("d"+i).textContent=t.text;
+    $("p"+i).className="pl"+(!over&&s.turn===i?" on":"")}
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)st=s.w===2?"Game over: draw.":"Game over: "+names[s.w]+" wins.";
+  else if(!humanTurn())st=names[P]+" to move (computer thinking…)";
+  else if(sel>=0)st=names[P]+": choose where the "+(s.B[sel]===P+1?(s.M[sel]===P+1?"boat or its man":"boat"):"man")+" on "+sname(sel)+" goes.";
+  else st=names[P]+" to move: pick one of your boats or men"+(P?" (Red sails right).":" (Ivory sails left).");
+  $("status").textContent=st;
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT;
+}
+function play(ns){hist.push(ns);redo=[];note="";sel=-1;render();maybeAI()}
+function click(i){
+  if(over||busy||browsing()||!humanTurn())return;
+  var s=cur(),P=s.turn,ts,k;note="";
+  if(sel>=0){
+    if(i===sel){sel=-1;render();return}
+    ts=targets(s,sel);
+    for(k=0;k<ts.length;k++)if(ts[k].t===i){play(apply(s,ts[k]));return}
+  }
+  if(s.B[i]===P+1||s.M[i]===P+1){
+    sel=i;
+    if(!targets(s,i).length){sel=-1;note="That piece cannot move: boats need an empty square forward, sideways or on the slant, and men need a boat without a man to land in."}
+  }else{
+    note=sel>=0?"That is not a legal move for the piece on "+sname(sel)+".":(s.B[i]||s.M[i])?"That piece belongs to "+nameOf((s.M[i]||s.B[i])-1)+".":"Click one of your boats or men first.";
+  }
+  render();
+}
+function maybeAI(){
+  if(over||$("mode").value!=="ai"||cur().turn===+$("side").value)return;
+  busy=true;render();
+  setTimeout(function(){
+    var c=cur(),m=aiMove(c);busy=false;
+    if(m){hist.push(m.ns);redo=[]}else{c.w=2;c.ev="No legal move: the game is a draw."}
+    render();maybeAI();
+  },60);
+}
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+function li(x){return"<li>"+(typeof x==="string"?x:x.t+"<ul>"+x.sub.map(li).join("")+"</ul>")+"</li>"}
+$("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+$("aiinfo").innerHTML=GAME.ai.map(li).join("");
+$("side").innerHTML=GAME.sides.map(function(x,i){return'<option value="'+i+'">You are '+x.name+(i?"":" (first)")+'</option>'}).join("");
+for(var i=0;i<2;i++)$("n"+i).textContent=GAME.sides[i].name;
+$("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
+$("new").onclick=start;$("sim").onclick=runSim;$("showLast").onchange=render;
+$("mode").onchange=$("side").onchange=$("vr").onchange=start;
+function aiSide(){return $("mode").value==="ai"&&cur().turn!==+$("side").value}
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  hist.push(redo.pop());
+  while(redo.length&&aiSide())hist.push(redo.pop());
+  note="";sel=-1;render();
+};
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;note="";sel=-1;render();maybeAI();
+};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+start();
+})();
+</script>
+</body>
+</html>
