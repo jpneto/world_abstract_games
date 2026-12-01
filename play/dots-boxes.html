@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Dots and Boxes</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--cell:#dfe3cf;--edge:#b9bfa3;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1080px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:860px){.layout{grid-template-columns:minmax(0,600px) minmax(300px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:100%;max-width:600px;margin:0 auto;touch-action:manipulation}
+#board .sl{cursor:pointer}
+#board .sl .pv{opacity:0;transition:opacity .08s}
+#board .sl:hover .pv{opacity:.55}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+</style>
+
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend">Click between two neighbouring dots to draw a dash joining them; hovering shows where it would go. When your dash closes the fourth side of a box, the box is tinted in your colour and you draw again. The gold outline marks the dash(es) drawn in the last turn. Untick “Show highlights” to show only the board, dashes and boxes.</p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="size" aria-label="Board size"><option value="6" selected>6×6 dots · 25 boxes</option><option value="8">8×8 dots · 49 boxes</option><option value="10">10×10 dots · 81 boxes</option></select>
+</div>
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <select id="side" aria-label="Your side"></select>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+  <label class="f"><input type="checkbox" id="showLast" checked> Show highlights</label>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="status" aria-live="polite"></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening moves <input id="simR" type="number" min="0" max="20" value="4"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - Dots and Boxes rules, grid geometry, move generation
+   2. ENGINE           - computer opponent (safe moves, chain analysis, double-dealing, endgame search), simulations
+   3. INTERFACE        - SVG board, click handling, controls
+   Grid: D×D dots (x,y) 0..B with B=D-1, y=0 is the top row. B×B boxes, box b=(r,c) has id r*B+c.
+   Edges (dashes): horizontal h(r,c) r 0..B, c 0..B-1 -> id r*B+c; vertical v(r,c) r 0..B-1, c 0..B -> id H+r*D+c, H=D*B.
+   A move is {j:edge, ns:resulting state}. Every dash is one move (one history step); a player who completes a box moves again.
+   A state is {e:edges (0 empty, 1 Red, 2 Blue), c:sides drawn per box, bx:box owner (0 none, 1 Red, 2 Blue), turn, sc:[Red,Blue],
+               w:winner (-1 none, 0 Red, 1 Blue, 2 draw), mv:{to:dashes of the last turn, by}, ev}.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var D=6,B,H,E,NB,EX,EY,EHZ,EB,BE,Z1,Z2;
+var GAME={
+  title:"Dots and Boxes",
+  subtitle:function(){return "Édouard Lucas’s La Pipopipette (1889). "+D+"×"+D+" dots, "+NB+" boxes. Close a box to claim it and draw again; most boxes wins."},
+  sides:[{name:"Red",color:"#E8463A",tint:"#FADCD9"},{name:"Blue",color:"#2B97E0",tint:"#D9ECFA"}],
+  rules:[
+  {h:"Board",items:[
+    "A square grid of dots, 6×6 by default (25 boxes). Other sizes: 8×8 (49 boxes) and 10×10 (81 boxes). The board starts with no dashes.",
+    "Red and Blue each draw dashes in their own colour."]},
+  {h:"Play",items:[
+    "Red moves first. On a turn a player draws one dash joining two neighbouring dots, horizontally or vertically, where there is no dash yet.",
+    "If the dash closes the fourth side of a box (or of two boxes at once), the player claims the box(es), which take on the player’s colour, and must draw another dash. Otherwise the turn passes to the opponent.",
+    "There is no passing: a player who closes a box must keep drawing until a dash closes nothing or the board is full."]},
+  {h:"End",items:[
+    "The game ends when every box has been claimed. The player with more boxes wins.",
+    "Every board size has an odd number of boxes, so the game cannot end in a draw."]},
+  {h:"Tips",items:[
+    "A dash that makes the third side of a box hands that box to the opponent. While “safe” dashes remain, both players avoid that; once they run out, someone must open a chain or a loop of boxes.",
+    "Double-dealing: when taking a long chain, you may leave its last two boxes with one dash (taking all but two), so the opponent gets those two but then has to open the next chain. Loops work the same way, leaving four boxes.",
+    "Long chain rule: the player who can force the opponent to open the first long chain (three or more boxes) usually wins. The computer on Hard plays for this."]}],
+  stats:function(s,i){var n=0;for(var k=0;k<E;k++)if(s.e[k]===i+1)n++;
+    return{big:s.sc[i],text:"· "+n+" dashes"}},
+  describe:function(s){return s.ev||""}
+};
+function build(d){
+  D=d;B=d-1;H=D*B;E=2*D*B;NB=B*B;EX=[];EY=[];EHZ=[];EB=[];BE=[];Z1=new Int32Array(E);Z2=new Int32Array(E);
+  var r,c,j;
+  for(r=0;r<=B;r++)for(c=0;c<B;c++){EX.push(c);EY.push(r);EHZ.push(true);EB.push([])}
+  for(r=0;r<B;r++)for(c=0;c<=B;c++){EX.push(c);EY.push(r);EHZ.push(false);EB.push([])}
+  for(r=0;r<B;r++)for(c=0;c<B;c++){var b=r*B+c,es=[r*B+c,(r+1)*B+c,H+r*D+c,H+r*D+c+1];BE.push(es);es.forEach(function(e){EB[e].push(b)})}
+  for(j=0;j<E;j++){Z1[j]=(Math.random()*4294967296)|0;Z2[j]=(Math.random()*4294967296)|0}
+}
+function cn(x,y){return String.fromCharCode(97+x)+(D-y)}
+function ename(j){return cn(EX[j],EY[j])+"–"+(EHZ[j]?cn(EX[j]+1,EY[j]):cn(EX[j],EY[j]+1))}
+function nameOf(P){return GAME.sides[P].name}
+function newState(){return{e:new Uint8Array(E),c:new Uint8Array(NB),bx:new Uint8Array(NB),turn:0,sc:[0,0],w:-1,mv:null,ev:""}}
+function place(s,j){
+  var P=s.turn,o=s.e.slice(),c=s.c.slice(),bx=s.bx.slice(),sc=s.sc.slice(),got=0,k,b;
+  o[j]=P+1;
+  for(k=0;k<EB[j].length;k++){b=EB[j][k];if(++c[b]===4){bx[b]=P+1;sc[P]++;got++}}
+  var run=s.mv&&s.mv.by===P&&s.turn===P?s.mv.to.concat([j]):[j];
+  var ns={e:o,c:c,bx:bx,turn:got?P:1-P,sc:sc,w:-1,mv:{to:run,by:P},ev:""};
+  var txt=nameOf(P)+" drew "+ename(j)+(got?" and closed "+(got===2?"two boxes":"a box")+" ("+nameOf(0)+" "+sc[0]+", "+nameOf(1)+" "+sc[1]+").":".");
+  if(sc[0]+sc[1]===NB){ns.w=sc[0]>sc[1]?0:sc[1]>sc[0]?1:2;
+    txt+=ns.w===2?" All boxes are claimed: the game is a draw.":" All boxes are claimed: "+nameOf(ns.w)+" wins "+sc[ns.w]+"–"+sc[1-ns.w]+"!"}
+  else if(got)txt+=" "+nameOf(P)+" draws again.";
+  ns.ev=txt;
+  return{j:j,ns:ns};
+}
+function legal(s){var out=[];if(s.w>=0)return out;for(var j=0;j<E;j++)if(!s.e[j])out.push(place(s,j));return out}
+
+/* ================================ 2. ENGINE ================================ */
+// Working on raw arrays: o = edges, c = sides per box, bx = box owners.
+function safeE(o,c,j){if(o[j])return false;for(var k=0;k<EB[j].length;k++)if(c[EB[j][k]]>=2)return false;return true}
+function safeList(o,c){var out=[];for(var j=0;j<E;j++)if(safeE(o,c,j))out.push(j);return out}
+function openEdge(o,b,not){var es=BE[b];for(var k=0;k<4;k++)if(!o[es[k]]&&es[k]!==not)return es[k];return -1}
+function across(j,b){var A=EB[j];return A.length<2?-1:A[0]===b?A[1]:A[0]}
+function threes(c,bx){var t=[];for(var b=0;b<NB;b++)if(!bx[b]&&c[b]===3)t.push(b);return t}
+// greedily capture everything capturable (mutates o,c,bx). Returns boxes taken, per-seed run lengths, and whether two runs met (an opened loop).
+function capSim(o,c,bx){
+  var T=threes(c,bx),g=0,sides=[],merged=false,i,cur,e,k,b,nx;
+  function draw(e){var n=0;o[e]=1;for(k=0;k<EB[e].length;k++){b=EB[e][k];if(++c[b]===4&&!bx[b]){bx[b]=1;n++}}return n}
+  for(i=0;i<T.length;i++){
+    var len=0;cur=T[i];
+    while(cur>=0&&!bx[cur]&&c[cur]===3){
+      e=openEdge(o,cur,-1);nx=across(e,cur);var got=draw(e);len+=got;
+      if(got===2)merged=true;
+      cur=(nx>=0&&!bx[nx]&&c[nx]===3)?nx:-1;
+    }
+    sides.push(len);g+=len;
+  }
+  var more=true;
+  while(more){more=false;for(b=0;b<NB;b++)if(!bx[b]&&c[b]===3){g+=draw(openEdge(o,b,-1));more=true}}
+  return{g:g,sides:sides,merged:merged,t:T.length};
+}
+// chains and loops of unclaimed boxes in a position without safe moves (components that branch count as chains)
+function comps(o,c,bx){
+  var seen=new Uint8Array(NB),ch=[],lp=[],b,q,h,x,k,e,y;
+  for(b=0;b<NB;b++)if(!bx[b]&&!seen[b]){
+    seen[b]=1;q=[b];var simple=true,ground=0;
+    for(h=0;h<q.length;h++){x=q[h];if(c[x]!==2)simple=false;
+      for(k=0;k<4;k++){e=BE[x][k];if(o[e])continue;y=across(e,x);
+        if(y<0||bx[y])ground++;else if(!seen[y]){seen[y]=1;q.push(y)}}}
+    if(simple&&ground===0)lp.push(q.length);else ch.push(q.length);
+  }
+  return{ch:ch.sort(function(a,b){return a-b}),lp:lp.sort(function(a,b){return a-b})};
+}
+// net boxes for the player who must open one of these chains/loops, both sides playing the classic endgame well
+var FM=new Map();
+function fval(ch,lp){
+  if(!ch.length&&!lp.length)return 0;
+  var key=ch.join(",")+"|"+lp.join(","),m=FM.get(key);if(m!==undefined)return m;
+  var best=-1e9,i,k,r,v,rest;
+  for(i=0;i<ch.length;i++){if(i&&ch[i]===ch[i-1])continue;k=ch[i];rest=ch.slice(0,i).concat(ch.slice(i+1));r=fval(rest,lp);
+    v=k<=2?-(k+r):-Math.max(k+r,k-4-r);if(v>best)best=v}
+  for(i=0;i<lp.length;i++){if(i&&lp[i]===lp[i-1])continue;k=lp[i];rest=lp.slice(0,i).concat(lp.slice(i+1));r=fval(ch,rest);
+    v=-Math.max(k+r,k-8-r);if(v>best)best=v}
+  FM.set(key,best);return best;
+}
+function F(o,c,bx){var p=comps(o,c,bx);return fval(p.ch,p.lp)}
+// value, for the player who draws edge j in a position with no safe move, assuming the opponent then plays the endgame well
+function sacVal(o,c,bx,j){
+  var O=o.slice(),C=c.slice(),X=bx.slice(),k;O[j]=1;for(k=0;k<EB[j].length;k++)C[EB[j][k]]++;
+  var r=capSim(O,C,X),f0=r.g+0<NB?F(O,C,X):0,take=r.g+f0,dec=-1e9;
+  if(r.merged&&r.g>=4)dec=r.g-8-f0;
+  else if(r.sides.some(function(x){return x>=2}))dec=r.g-4-f0;
+  return{v:-Math.max(take,dec),t:r.t,g:r.g};
+}
+function anyCap(o,c,bx){for(var j=0;j<E;j++)if(!o[j])for(var k=0;k<EB[j].length;k++){var b=EB[j][k];if(c[b]===3&&!bx[b])return true}return false}
+function capEdges(s){var out=[];for(var j=0;j<E;j++)if(!s.e[j])for(var k=0;k<EB[j].length;k++)if(s.c[EB[j][k]]===3){out.push(j);break}return out}
+function pickR(a){return a[Math.floor(Math.random()*a.length)]}
+// preferred capture: an edge that closes two boxes, then a dead end (closing it opens no new box), then any
+function bestCap(s){
+  var ce=capEdges(s),best=null,bs=-1;
+  ce.forEach(function(j){var n=0,de=1;EB[j].forEach(function(b){if(s.c[b]===3)n++;else if(s.c[b]===2)de=0});var sc=n*10+de*5+Math.random();if(sc>bs){bs=sc;best=j}});
+  return best;
+}
+// double-dealing: the dash that declines the last two boxes of a chain (or four of a loop), or -1
+function declineEdge(s,g,merged){
+  var o=s.e,c=s.c,T=threes(c,s.bx),A,e1,Bb,e2,Cc,k;
+  function noClose(e,not){for(k=0;k<EB[e].length;k++){var b=EB[e][k];if(b!==not&&c[b]===3)return false}return true}
+  if(T.length===1&&g===2){A=T[0];e1=openEdge(o,A,-1);Bb=across(e1,A);if(Bb<0||c[Bb]!==2)return -1;
+    e2=openEdge(o,Bb,e1);return e2>=0&&noClose(e2,Bb)?e2:-1}
+  if(T.length===2&&g===4&&merged){A=T[0];e1=openEdge(o,A,-1);Bb=across(e1,A);if(Bb<0||c[Bb]!==2)return -1;
+    e2=openEdge(o,Bb,e1);Cc=across(e2,Bb);if(Cc<0||c[Cc]!==2)return -1;return e2}
+  return -1;
+}
+var TL=1500,AB=false;
+// exhaustive search over the remaining safe moves; leaves are scored by the chain endgame value
+function solveSafe(s,deadline){
+  var o=s.e.slice(),c=s.c.slice(),bx=s.bx,TT=new Map(),h1=0,h2=0,nodes=0,j;
+  for(j=0;j<E;j++)if(o[j]){h1^=Z1[j];h2^=Z2[j]}
+  AB=false;
+  function mk(j,d){o[j]=d?1:0;h1^=Z1[j];h2^=Z2[j];for(var k=0;k<EB[j].length;k++)c[EB[j][k]]+=d?1:-1}
+  function rec(){
+    if((++nodes&511)===0&&Date.now()>deadline)AB=true;
+    if(AB)return 0;
+    var key=h1+":"+h2,m=TT.get(key);if(m!==undefined)return m;
+    var L=safeList(o,c),best=-1e9,i,v;
+    if(!L.length)best=F(o,c,bx);
+    else for(i=0;i<L.length;i++){mk(L[i],1);v=-rec();mk(L[i],0);if(AB)return 0;if(v>best)best=v}
+    TT.set(key,best);return best;
+  }
+  var L=safeList(o,c),res=[],bv=-1e9;
+  for(var i=0;i<L.length;i++){mk(L[i],1);var v=-rec();mk(L[i],0);if(AB)return null;res.push([L[i],v]);if(v>bv)bv=v}
+  return pickR(res.filter(function(x){return x[1]===bv}))[0];
+}
+function aiMove(s){
+  if(s.w>=0)return null;
+  var lv=+$("level").value,o=s.e,c=s.c,bx=s.bx,j,ce=capEdges(s),L;
+  if(lv===1){   // Easy: usually takes boxes and avoids giving them, but slips now and then
+    if(ce.length&&Math.random()<.8)return place(s,pickR(ce));
+    L=safeList(o,c);if(L.length&&Math.random()<.85)return place(s,pickR(L));
+    var all=[];for(j=0;j<E;j++)if(!o[j])all.push(j);return place(s,pickR(all));
+  }
+  if(ce.length){
+    if(lv===3){   // Hard: keep control with double-dealing when the endgame value says so
+      var O=o.slice(),C=c.slice(),X=bx.slice(),r=capSim(O,C,X);
+      if(r.g<NB-s.sc[0]-s.sc[1]&&!safeList(O,C).length){
+        var f0=F(O,C,X),de=declineEdge(s,r.g,r.merged);
+        if(de>=0&&-r.g-f0>r.g+f0)return place(s,de);
+      }
+    }
+    return place(s,bestCap(s));
+  }
+  L=safeList(o,c);
+  if(L.length){
+    if(lv===3&&L.length<=22){j=solveSafe(s,Date.now()+TL);if(j!==null)return place(s,j)}
+    return place(s,pickR(L));
+  }
+  // no safe dash: give away as little as possible (Medium), or follow the chain endgame value (Hard)
+  var best=null,bs=-1e9;
+  for(j=0;j<E;j++)if(!o[j]){
+    var sv=sacVal(o,c,bx,j),sc=lv===3?sv.v*100+sv.t*10-sv.g:-sv.g*10+sv.t;
+    sc+=Math.random()*.5;if(sc>bs){bs=sc;best=j}
+  }
+  return place(s,best);
+}
+var sim=null,LOCK=["size","mode","side","level","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast"];
+function runSim(){   // computer vs computer, to look for first/second-player advantage
+  if(sim){sim.stop=true;return}
+  var CAP=E+5,me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
+      done=0,w=[0,0,0],un=0,g=newState(),plies=0,lvName=$("level").options[$("level").selectedIndex].text,nm=GAME.sides.map(function(x){return x.name});
+  LOCK.forEach(function(i){$(i).disabled=true});
+  TL=200;
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function finish(stopped){
+    sim=null;TL=1500;$("sim").textContent="Simulation";
+    ["size","mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("side").disabled=$("mode").value==="2p";
+    var mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games on "+D+"×"+D+" dots at "+lvName+" level (computer vs computer), first "+RND+" dashes random.\n"+
+      "First player ("+nm[0]+") won "+pc(w[0])+" ("+w[0]+" games, margin ±"+mg+" points at 95% confidence). Second player ("+nm[1]+") won "+pc(w[1])+" ("+w[1]+" games)."+(w[2]?" Draws: "+w[2]+".":"")+(un?" Unfinished: "+un+".":"");
+    render();
+  }
+  function stepSim(){
+    if(me.stop){finish(true);return}
+    var t0=Date.now(),m,j;
+    while(Date.now()-t0<40){
+      if(g.w>=0||plies>=CAP){
+        if(g.w>=0)w[g.w]++;else un++;
+        done++;g=newState();plies=0;
+        if(done>=TOTALG){finish(false);return}
+        continue;
+      }
+      if(plies<RND){do j=Math.floor(Math.random()*E);while(g.e[j]);m=place(g,j)}
+      else m=aiMove(g);
+      if(!m){g.w=2;continue}
+      g=m.ns;plies++;
+    }
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG;
+    setTimeout(stepSim,0);
+  }
+  stepSim();
+}
+
+/* =============================== 3. INTERFACE =============================== */
+var hist,redo=[],view=null,over,busy,note="";   // view: null = live position, otherwise the index being reviewed
+var GOLD="#e0a800",DW=.19,GAP=0;
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}   // every position, including those that can still be redone
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";render();
+}
+// Undo/Redo while reviewing: leave review and play on from the reviewed position (in computer mode, from the nearest position where it is the human's turn)
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if($("mode").value==="ai"){
+    j=k;while(j>=0&&j<Ln.length&&Ln[j].w<0&&Ln[j].turn!==+$("side").value)j+=dir;
+    if(j>=0&&j<Ln.length)k=j;
+  }
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";over=false;render();maybeAI();
+}
+function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").value}
+function start(){
+  build(+$("size").value);
+  $("gsub").textContent=GAME.subtitle();
+  hist=[newState()];redo=[];view=null;note="";$("level").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI();
+}
+function eseg(j,g){var x=EX[j],y=EY[j];return EHZ[j]?'x1="'+(x+g)+'" y1="'+y+'" x2="'+(x+1-g)+'" y2="'+y+'"':'x1="'+x+'" y1="'+(y+g)+'" x2="'+x+'" y2="'+(y+1-g)+'"'}
+function render(){
+  var br=browsing(),s=shown(),sd=GAME.sides,h=[],P=s.turn,i,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,mv=s.mv,M=1.2,HL=$("showLast").checked;
+  over=s.w>=0;
+  h.push('<svg viewBox="'+(-M)+' '+(-M)+' '+(B+2*M)+' '+(B+2*M)+'" role="img" aria-label="Dots and Boxes board">');
+  h.push('<rect x="-.75" y="-.75" width="'+(B+1.5)+'" height="'+(B+1.5)+'" rx=".2" fill="#f2f2f2" stroke="#dcdcdc" stroke-width=".03"/>');
+  (function(){   // coordinates: letters = columns (top and bottom), numbers = rows (left and right), row 1 at the bottom
+    var fs=.2+B*.015;
+    function lab(x,y,t){h.push('<text x="'+x+'" y="'+y+'" font-size="'+fs+'" text-anchor="middle" dominant-baseline="central" fill="var(--mute)" pointer-events="none">'+t+'</text>')}
+    for(var k=0;k<=B;k++){var Lt=String.fromCharCode(97+k);lab(k,-.98,Lt);lab(k,B+.98,Lt);lab(-.98,k,D-k);lab(B+.98,k,D-k)}
+  })();
+  // claimed boxes
+  for(i=0;i<NB;i++)if(s.bx[i])h.push('<rect x="'+(i%B+.13)+'" y="'+(Math.floor(i/B)+.13)+'" width=".74" height=".74" rx=".05" fill="'+sd[s.bx[i]-1].tint+'"/>');
+  var canAct=!br&&!over&&humanTurn()&&!busy,last=mv&&HL?mv.to:[];
+  // dashes
+  for(i=0;i<E;i++)if(s.e[i]&&last.indexOf(i)>=0)h.push('<line '+eseg(i,-.03)+' stroke="'+GOLD+'" stroke-width="'+(DW+.11)+'" stroke-linecap="round"/>');
+  for(i=0;i<E;i++)if(s.e[i])h.push('<line '+eseg(i,GAP)+' stroke="'+sd[s.e[i]-1].color+'" stroke-width="'+DW+'"/>');
+  // dots
+  for(var y=0;y<=B;y++)for(var x=0;x<=B;x++)h.push('<circle cx="'+x+'" cy="'+y+'" r=".085" fill="#111"/>');
+  // click targets: one diamond per empty gap, with a hover preview of the dash
+  if(canAct)for(i=0;i<E;i++)if(!s.e[i]){var mx=EX[i]+(EHZ[i]?.5:0),my=EY[i]+(EHZ[i]?0:.5),d=.5;
+    h.push('<g class="sl" data-i="'+i+'">'+(HL?'<line class="pv" '+eseg(i,GAP)+' stroke="'+sd[P].color+'" stroke-width="'+DW+'"/>':'')+
+      '<polygon points="'+(mx-d)+','+my+' '+mx+','+(my-d)+' '+(mx+d)+','+my+' '+mx+','+(my+d)+'" fill="#000" fill-opacity="0"/></g>');
+  }
+  h.push('</svg>');
+  $("board").innerHTML=h.join("");
+  var names=sd.map(function(x){return x.name}),st;
+  for(i=0;i<2;i++){var t=GAME.stats(s,i);$("s"+i).textContent=t.big;$("d"+i).textContent=t.text;
+    $("p"+i).className="pl"+(!over&&s.turn===i?" on":"")}
+  var again=mv&&mv.by===P;
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)st=s.w===2?"Game over: draw, "+s.sc[0]+"–"+s.sc[1]+".":"Game over: "+names[s.w]+" wins "+s.sc[s.w]+"–"+s.sc[1-s.w]+".";
+  else if(!humanTurn())st=names[P]+" to move (computer thinking…)";
+  else if(again)st=names[P]+" closed a box: draw another dash.";
+  else st=names[P]+" to move: draw a dash.";
+  $("status").textContent=st;
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT;
+}
+function play(ns){hist.push(ns);redo=[];note="";render();maybeAI()}
+function click(i){
+  if(over||busy||browsing()||!humanTurn())return;
+  var s=cur();note="";
+  if(s.e[i]){note="There is already a dash there.";render();return}
+  play(place(s,i).ns);
+}
+function maybeAI(){
+  if(over||$("mode").value!=="ai"||cur().turn===+$("side").value)return;
+  busy=true;render();
+  setTimeout(function(){
+    var c=cur(),m=aiMove(c);busy=false;
+    if(m){hist.push(m.ns);redo=[]}
+    render();maybeAI();
+  },cur().mv&&cur().mv.by===cur().turn?220:60);
+}
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+function li(x){return"<li>"+(typeof x==="string"?x:x.t+"<ul>"+x.sub.map(li).join("")+"</ul>")+"</li>"}
+$("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+$("side").innerHTML=GAME.sides.map(function(x,i){return'<option value="'+i+'">You are '+x.name+(i?"":" (first)")+'</option>'}).join("");
+for(var i=0;i<2;i++)$("n"+i).textContent=GAME.sides[i].name;
+$("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
+$("new").onclick=start;$("sim").onclick=runSim;$("showLast").onchange=render;
+$("mode").onchange=$("side").onchange=$("size").onchange=start;
+function aiSide(){return $("mode").value==="ai"&&cur().turn!==+$("side").value}
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  hist.push(redo.pop());
+  while(redo.length&&aiSide())hist.push(redo.pop());
+  note="";render();
+};
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;note="";render();maybeAI();
+};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+start();
+})();
+</script>
+</body>
+</html>
