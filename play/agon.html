@@ -1,0 +1,570 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Agon</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--panel:#1f271c;--line:#37422f}
+[hidden]{display:none!important}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1140px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:880px){.layout{grid-template-columns:minmax(0,680px) minmax(290px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:100%;max-width:660px;margin:0 auto;touch-action:manipulation}
+#board .sl{cursor:pointer}
+#board .sl .pv{opacity:0;transition:opacity .08s}
+#board .sl:hover .pv{opacity:.6}
+#board .ce{cursor:pointer}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend">Click one of your pieces to select it; green dots mark the spaces it may step to (one space, never away from the centre). An orange ring on an enemy piece means that move captures it, and hovering a dot previews the result. When one of your pieces has been captured, your turn is spent putting it back: the queen on any empty space, a guard on an empty edge space. Click a dot to place it. Captured pieces wait in the corner trays. Rows are lettered A–K from the bottom, diagonals numbered 1–11. A gold ring marks the piece moved or placed in the last turn, a gold dot the space it left, and dashed gold rings the spaces of captured pieces. Untick “Show highlights” to show only the board and pieces.</p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="vr" aria-label="Starting setup"></select>
+  <select id="fp" aria-label="First player"><option value="0">Ivory moves first</option><option value="1">Green moves first</option><option value="2">Random first player (as in the rules)</option></select>
+</div>
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <select id="side" aria-label="Your side"></select>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+  <label class="f"><input type="checkbox" id="showHL" checked> Show highlights</label>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="status" aria-live="polite"></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening moves <input id="simR" type="number" min="0" max="20" value="4"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - Agon rules, hexagonal geometry, setups, move generation, captures and re-placement
+   2. ENGINE           - iterative-deepening alpha-beta with transposition table and capture quiescence, simulations
+   3. INTERFACE        - SVG board in the colours of the antique board, turned-wood pieces, click handling, controls
+   Board: 91 cells in a padded 13x13 array (index r*13+c). Row r = 1..11 is A..K from the bottom, diagonal c = 1..11;
+   a cell is on the board when 1<=r,c<=11 and |r-c|<=5. Direction steps: E +1, W -1, NE +14, SW -14, NW +13, SE -13.
+   Cell values: 0 empty, 1 Ivory guard, 2 Green guard, 5 Ivory queen, 6 Green queen, 8 off the board.
+   A move is an integer: from | to<<8. from 0 means a placement (a captured or not yet placed piece; the queen is
+   always placed first), and 0 itself is a pass (only when nothing else is possible).
+   A state is {b: cells, turn: 0 Ivory / 1 Green, rq/rg: queens and guards each side still has to place,
+               ph: 0 placing phase of a variant / 1 play, h1,h2: board hash, pr: previous state, n: moves played,
+               fp: who moved first, w: winner (-1, 0, 1, 2 draw), mv, ev}.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var N=13,OFF=8,CTR=6*13+6,DIRS=[1,-1,14,-14,13,-13],ONB=new Uint8Array(169),CD=new Int8Array(169),RW=new Int8Array(169),CL=new Int8Array(169),
+    CELLS=[],OW=new Int8Array(9),RING=new Int8Array(169),VAR=0,DREP=true,DCAP=true,CAPN=150;
+OW.fill(-1);OW[1]=0;OW[5]=0;OW[2]=1;OW[6]=1;
+(function(){for(var r=0;r<N;r++)for(var c=0;c<N;c++){var i=r*N+c;RW[i]=r;CL[i]=c;
+  if(r>=1&&r<=11&&c>=1&&c<=11&&Math.abs(r-c)<=5){ONB[i]=1;CELLS.push(i);CD[i]=Math.max(Math.abs(r-6),Math.abs(c-6),Math.abs(r-c))}}
+  // colour parity around each ring, walking clockwise from the ring's upper-left corner (as on the antique board)
+  var SIDE=[1,-13,-14,-1,13,14];
+  for(var k=1;k<=5;k++){var i2=CTR+13*k,j=0;for(var sd=0;sd<6;sd++)for(var t=0;t<k;t++){RING[i2]=j&1;j++;i2+=SIDE[sd]}}})();
+var NC=CELLS.length;
+function cn(i){return "ABCDEFGHIJK".charAt(RW[i]-1)+CL[i]}
+function cell(t){return (t.charCodeAt(0)-96)*13+(+t.slice(1))}
+var SETUPS=[
+  {name:"Standard",note:"pieces set out on the edge as in the rules"},
+  {name:"Placed guards",note:"queens in opposite corners, guards placed one at a time",place:1},
+  {name:"Placed queens and guards",note:"queens placed first, then the guards, one at a time",place:2}];
+var START={iq:"k6",ig:"k10 g2 g11 c8 b1 a4",gq:"a6",gg:"k8 j11 i4 e1 e10 a2"};
+function SU(){return SETUPS[VAR]}
+var GAME={
+  title:"Agon",
+  subtitle:function(){var u=SU();return "Queen’s Guards, a race-and-battle game first recorded in 1842 and designed by Anthony Peacock. "+u.name+" setup ("+u.note+"). Bring your queen to the centre and surround her with your six guards."},
+  sides:[{name:"Ivory"},{name:"Green"}],
+  rules:function(){return[
+  {h:"Board and pieces",items:[
+    "A hexagonal board of 91 spaces, 6 on each side, coloured in concentric rings so that each space’s distance from the centre is easy to see.",
+    "Each player has a queen and six guards. In the standard setup they stand on the edge of the board, alternating with the enemy pieces, the two queens in opposite corners.",
+    "The rules decide the first player at random; choose Ivory, Green or Random above. Play then alternates."]},
+  {h:"Moving",items:[
+    "On your turn move one of your pieces one space in any direction, except a direction that leads away from the centre: it may step inwards or sideways along its ring, never outwards.",
+    "A piece may not land on another piece.",
+    "A piece may not move onto a space directly between two enemy pieces.",
+    "Only a queen may move onto the central space."]},
+  {h:"Capturing",items:[
+    "If your move leaves an enemy piece sandwiched in a straight line between the piece you moved and another of your pieces, it is captured. One move can capture several pieces.",
+    "Captured pieces leave the board and go to their owner’s tray. On each of his next turns, instead of moving, their owner must put one of them back: the queen first, on any empty space except the centre; a guard on any empty space on the edge of the board.",
+    "Only one captured piece goes back per turn, so a multiple capture holds up the opponent for several turns."]},
+  {h:"Winning",items:[
+    "You win when your queen rests on the central space and your six guards stand on the six spaces around her.",
+    "You lose if your six guards surround the central space while your queen is not on it, since that position stops either player from ever winning."]},
+  {h:"Variations (from the rules)",items:[
+    "Placed guards: the queens start in opposite corners as usual, but the guards are placed one at a time, on any empty space, alternating between the players, before play proceeds as normal.",
+    "Placed queens and guards: as above, but the queens are placed anywhere too, first."]},
+  {h:"Choices made in this version",items:[
+    "A captured piece is taken off the board at once and waits in its owner’s tray until he puts it back.",
+    "Placing a piece never captures, and no piece may be placed directly between two enemy pieces (like rule 6 for moves). Nothing may be placed on the centre.",
+    "If a captured guard has no legal edge space, its owner moves normally that turn instead. A player with no legal move at all passes.",
+    (DREP&&DCAP?"The game is a draw when the same position (with the same player to move and the same pieces waiting) occurs for the third time, or after "+CAPN+" moves in all without a winner.":
+     DREP?"The game is a draw when the same position (with the same player to move and the same pieces waiting) occurs for the third time.":
+     DCAP?"The game is a draw after "+CAPN+" moves in all without a winner.":"There are no draws: play goes on until someone wins.")]}]},
+  stats:function(s,i){var g=0,q=-1,k,c;for(k=0;k<6;k++)if(s.b[CTR+DIRS[k]]===i+1)g++;
+    for(k=0;k<NC;k++){c=CELLS[k];if(s.b[c]===i+5)q=CD[c]}
+    var w=s.rq[i]+s.rg[i];
+    return{big:g+"/6",text:"· queen "+(q<0?"in the tray":q===0?"on the centre":"on ring "+q)+(w?" · "+w+" to place":"")+" · guards round the centre:"}},
+  describe:function(s){return s.ev||""}
+};
+// Zobrist keys: four piece kinds per cell, pieces waiting to be placed, side to move, phase
+var Z1=new Int32Array(169*4),Z2=new Int32Array(169*4),ZR1=new Int32Array(32),ZR2=new Int32Array(32),ZT1=0,ZT2=0,ZP1=0,ZP2=0,KI=[0,0,1,0,0,2,3];
+(function(){var x=987654321;function rnd(){x^=x<<13;x^=x>>>17;x^=x<<5;return x|0}
+  for(var i=0;i<169*4;i++){Z1[i]=rnd();Z2[i]=rnd()}for(i=0;i<32;i++){ZR1[i]=rnd();ZR2[i]=rnd()}ZT1=rnd();ZT2=rnd();ZP1=rnd();ZP2=rnd()})();
+// the live position used by move generation and search
+var B=new Uint8Array(169),RQ=[0,0],RG=[0,0],TURN=0,PH=1,H1=0,H2=0,US=new Int32Array(1<<16),SP=0;
+function setc(i,v){var o=B[i];if(o&&o<7){H1^=Z1[i*4+KI[o]];H2^=Z2[i*4+KI[o]]}B[i]=v;if(v&&v<7){H1^=Z1[i*4+KI[v]];H2^=Z2[i*4+KI[v]]}}
+function rc(P){return P*16+RQ[P]*8+RG[P]}
+function fk1(){return H1^ZR1[rc(0)]^ZR1[rc(1)]^(TURN?ZT1:0)^(PH?ZP1:0)}
+function fk2(){return H2^ZR2[rc(0)]^ZR2[rc(1)]^(TURN?ZT2:0)^(PH?ZP2:0)}
+function load(s){B.set(s.b);RQ[0]=s.rq[0];RQ[1]=s.rq[1];RG[0]=s.rg[0];RG[1]=s.rg[1];TURN=s.turn;PH=s.ph;H1=s.h1;H2=s.h2;SP=0}
+// is cell t directly between two pieces of player op?
+function between(t,op){for(var d=0;d<6;d+=2)if(OW[B[t+DIRS[d]]]===op&&OW[B[t-DIRS[d]]]===op)return true;return false}
+function canPlace(t,P){
+  if(B[t]!==0||t===CTR)return false;
+  if(PH===1&&!RQ[P]&&CD[t]!==5)return false;
+  return !between(t,1-P)}
+// number of enemy pieces a step to t by player me would capture
+function ncaps(t,me){var n=0,op=1-me,d,a;for(d=0;d<6;d++){a=t+DIRS[d];if(OW[B[a]]===op&&OW[B[a+DIRS[d]]]===me)n++}return n}
+// all moves for TURN into buf (ordering scores into ord); qo: capturing steps only
+function gen(buf,ord,qo){
+  var n=0,me=TURN,op=1-me,ci,i,t,d,v,k;
+  if(RQ[me]+RG[me]>0){
+    if(qo)return 0;
+    var q=RQ[me]>0;
+    for(ci=0;ci<NC;ci++){t=CELLS[ci];if(canPlace(t,me)){buf[n]=t<<8;
+      ord[n++]=(q?(5-CD[t])*30:(5-CD[t])*12)+(ncaps(t,op)?-40:0)+((t*7)&3)}}
+    if(n)return n}
+  for(ci=0;ci<NC;ci++){i=CELLS[ci];v=B[i];if(OW[v]!==me)continue;
+    for(d=0;d<6;d++){t=i+DIRS[d];if(B[t]!==0||CD[t]>CD[i])continue;
+      if(t===CTR&&!(v&4))continue;
+      if(between(t,op))continue;
+      k=ncaps(t,me);if(qo&&!k)continue;
+      buf[n]=i|t<<8;ord[n++]=k*1000+(CD[i]-CD[t])*20+((v&4)?8:0)+(t===CTR?500:0)}}
+  if(!n&&!qo){buf[0]=0;ord[0]=0;n=1}
+  return n}
+function make(m){
+  var f=m&255,t=m>>8,me=TURN,op=1-me,v,d,a,k=0;
+  US[SP++]=PH;
+  if(m===0){}
+  else if(f===0){if(RQ[me]){RQ[me]--;setc(t,me+5)}else{RG[me]--;setc(t,me+1)}
+    if(PH===0&&!RQ[0]&&!RQ[1]&&!RG[0]&&!RG[1])PH=1}
+  else{v=B[f];setc(f,0);setc(t,v);
+    for(d=0;d<6;d++){a=t+DIRS[d];if(OW[B[a]]===op&&OW[B[a+DIRS[d]]]===me){US[SP++]=a;US[SP++]=B[a];if(B[a]&4)RQ[op]++;else RG[op]++;setc(a,0);k++}}
+    US[SP++]=k}
+  TURN^=1}
+function unmake(m){
+  TURN^=1;
+  var f=m&255,t=m>>8,me=TURN,op=1-me,k,a,v;
+  if(m===0){}
+  else if(f===0){v=B[t];setc(t,0);if(v&4)RQ[me]++;else RG[me]++}
+  else{k=US[--SP];while(k--){v=US[--SP];a=US[--SP];setc(a,v);if(v&4)RQ[op]--;else RG[op]--}
+    v=B[t];setc(t,0);setc(f,v)}
+  PH=US[--SP]}
+// 1 = player P has won (queen on the centre, six guards round her), -1 = P has lost (six guards round an empty or enemy centre), 0 = neither
+function goal(P){var g=0,d;for(d=0;d<6;d++)if(B[CTR+DIRS[d]]===P+1)g++;if(g<6)return 0;return B[CTR]===P+5?1:-1}
+// winner after a move (-1 none)
+function outcome(){var mv=1-TURN,r=goal(mv);if(r)return r>0?mv:1-mv;r=goal(1-mv);if(r)return r>0?1-mv:mv;return -1}
+function mk(b,turn,rq,rg,ph,mv,ev,pr,n,fp){return{b:b,turn:turn,rq:rq,rg:rg,ph:ph,w:-1,mv:mv,ev:ev||"",pr:pr,n:n,fp:fp,h1:H1,h2:H2,k1:fk1(),k2:fk2()}}
+function newState(fp){
+  var u=SU(),b=new Uint8Array(169),i;
+  for(i=0;i<169;i++)b[i]=ONB[i]?0:OFF;
+  if(u.place!==2){b[cell(START.iq)]=5;b[cell(START.gq)]=6}
+  if(!u.place){START.ig.split(" ").forEach(function(t){b[cell(t)]=1});START.gg.split(" ").forEach(function(t){b[cell(t)]=2})}
+  B.set(b);H1=H2=0;for(i=0;i<169;i++)if(b[i]&&b[i]<7){H1^=Z1[i*4+KI[b[i]]];H2^=Z2[i*4+KI[b[i]]]}
+  var rq=u.place===2?[1,1]:[0,0],rg=u.place?[6,6]:[0,0];
+  RQ[0]=rq[0];RQ[1]=rq[1];RG[0]=rg[0];RG[1]=rg[1];TURN=fp;PH=u.place?0:1;
+  return mk(b,fp,rq,rg,PH,null,"",null,0,fp)}
+var GB=new Int32Array(400),GO=new Int32Array(400);
+function legal(s){
+  if(s.w>=0)return[];
+  load(s);var n=gen(GB,GO,false),out=[];for(var i=0;i<n;i++)out.push(GB[i]);return out}
+function apply(s,m){
+  var P=s.turn,nm=GAME.sides[P].name,on=GAME.sides[1-P].name,f=m&255,t=m>>8,txt,ns,o,caps=[],qcap=false,q=false,d,a;
+  load(s);
+  if(m===0)txt=nm+" has no legal move and passes.";
+  else if(f===0){q=RQ[P]>0;txt=nm+(s.ph===0?" placed ":" put back ")+(q?"the queen":"a guard")+" on "+cn(t)+"."}
+  else{q=!!(B[f]&4);
+    for(d=0;d<6;d++){a=t+DIRS[d];if(OW[B[a]]===1-P&&OW[B[a+DIRS[d]]]===P){caps.push(a);if(B[a]&4)qcap=true}}
+    txt=nm+" moved the "+(q?"queen":"guard")+" "+cn(f)+"–"+cn(t)+(t===CTR?" onto the centre":"")+
+      (caps.length?", capturing "+(caps.length===1?(qcap?on+"’s queen":(P?"an ":"a ")+on.toLowerCase()+" guard")+" on "+cn(caps[0]):caps.length+" "+on.toLowerCase()+" pieces ("+caps.map(cn).join(" ")+")"+(qcap?" including the queen":"")):"")+"."}
+  make(m);o=outcome();
+  ns=mk(B.slice(),TURN,RQ.slice(),RG.slice(),PH,{by:P,m:m,from:f,to:t,caps:caps,q:q},txt,s,s.n+1,s.fp);
+  if(o>=0){ns.w=o;ns.ev=txt+" "+(goal(o)>0?GAME.sides[o].name+"’s queen rules the centre, surrounded by her six guards: "+GAME.sides[o].name+" wins!":
+    GAME.sides[1-o].name+"’s six guards surround the centre without their queen, so "+GAME.sides[1-o].name+" loses and "+GAME.sides[o].name+" wins!");return ns}
+  if(DREP){var c=1,p=s;while(p){if(p.k1===ns.k1&&p.k2===ns.k2)c++;p=p.pr}
+    if(c>=3){ns.w=2;ns.ev=txt+" The same position has occurred three times: the game is a draw.";return ns}}
+  if(DCAP&&ns.n>=CAPN){ns.w=2;ns.ev=txt+" "+CAPN+" moves without a winner: the game is a draw."}
+  return ns}
+
+/* ================================ 2. ENGINE ================================ */
+var WIN=1000000,QV=[520,210,130,75,35,0],GV=[0,80,58,36,16,0],RQP=70,RGP=22;
+// static value for TURN: queen and guards closing in on the centre, guards round a crowned centre, pieces waiting in the tray
+function evaluate(){
+  var s=[0,0],r1=[0,0],qd=[9,9],ci,i,v,P,d,e;
+  for(ci=0;ci<NC;ci++){i=CELLS[ci];v=B[i];if(!v)continue;P=OW[v];d=CD[i];
+    if(v&4){s[P]+=QV[d];qd[P]=d}else{s[P]+=GV[d];if(d===1)r1[P]++}}
+  for(P=0;P<2;P++){
+    if(PH)s[P]-=RQ[P]*RQP+RG[P]*RGP;
+    if(qd[P]===0)s[P]+=r1[P]*r1[P]*16-r1[1-P]*45;   // guards closing the ring; enemy pieces blocking it
+    else if(r1[P]===5&&qd[P]>1)s[P]-=40;   // five guards round the centre but the queen cannot slip in
+    if(qd[1-P]===0)s[P]-=r1[P]*10}        // guards round the enemy queen are boxed in
+  e=s[0]-s[1];
+  return (TURN?-e:e)+8}
+var TTN=1<<19,TTM=TTN-1,TK=new Int32Array(TTN),TV=new Int32Array(TTN),TM=new Int32Array(TTN),TD=new Int8Array(TTN),TF=new Int8Array(TTN);
+var HIS=new Int32Array(1<<16),KILL=new Int32Array(64*2),nodes=0,deadline=0,ABORT={},QMAX=4,LASTD=0,ROOT=0,CONT=60,PK1=new Int32Array(80),PK2=new Int32Array(80),HSET=new Map();
+var MB=[],MO=[];for(var _i=0;_i<80;_i++){MB.push(new Int32Array(400));MO.push(new Int32Array(400))}
+function pick(buf,ord,n,i){var b=i,j,t;for(j=i+1;j<n;j++)if(ord[j]>ord[b])b=j;
+  if(b!==i){t=buf[i];buf[i]=buf[b];buf[b]=t;t=ord[i];ord[i]=ord[b];ord[b]=t}return buf[i]}
+function qs(al,be,ply,qd){
+  if((++nodes&2047)===0&&Date.now()>deadline)throw ABORT;
+  var sp=evaluate(),buf,ord,n,i,mv,v,o;
+  if(sp>=be||qd>=QMAX||ply>=78)return sp;if(sp>al)al=sp;
+  buf=MB[ply];ord=MO[ply];n=gen(buf,ord,true);
+  for(i=0;i<n;i++){mv=pick(buf,ord,n,i);make(mv);o=outcome();
+    v=o>=0?(o===1-TURN?WIN-ply:-(WIN-ply)):-qs(-be,-al,ply+1,qd+1);
+    unmake(mv);if(v>sp){sp=v;if(v>al){al=v;if(al>=be)break}}}
+  return sp}
+function search(depth,al,be,ply){
+  if((++nodes&2047)===0&&Date.now()>deadline)throw ABORT;
+  var k1=fk1(),k2=fk2(),j;
+  if(DREP){var dv=TURN===ROOT?-CONT:CONT;for(j=ply-2;j>=0;j-=2)if(PK1[j]===k1&&PK2[j]===k2)return dv;if(HSET.get(k1)===k2)return dv}
+  if(depth<=0||ply>=76)return qs(al,be,ply,0);
+  PK1[ply]=k1;PK2[ply]=k2;
+  var idx=k1&TTM,ttm=-1,v,a0=al;
+  if(TK[idx]===k2){ttm=TM[idx];
+    if(TD[idx]>=depth){v=TV[idx];if(v>WIN-1000)v-=ply;else if(v<-WIN+1000)v+=ply;
+      if(TF[idx]===0)return v;if(TF[idx]===1&&v>=be)return v;if(TF[idx]===2&&v<=al)return v}}
+  var buf=MB[ply],ord=MO[ply],n=gen(buf,ord,false),i,mv,best=-WIN-1,bm=0,cnt=0,o,r,q1=KILL[ply*2],q2=KILL[ply*2+1];
+  for(i=0;i<n;i++){mv=buf[i];if(mv===ttm)ord[i]=1e6;else if(ord[i]<1000){if(mv===q1)ord[i]=900;else if(mv===q2)ord[i]=890;else ord[i]+=HIS[mv&0xffff]>>4}}
+  for(i=0;i<n;i++){mv=pick(buf,ord,n,i);make(mv);cnt++;o=outcome();
+    if(o>=0)v=o===1-TURN?WIN-ply-1:-(WIN-ply-1);
+    else if(cnt===1)v=-search(depth-1,-be,-al,ply+1);
+    else{r=(depth>=3&&cnt>5&&ord[i]<890)?1:0;
+      v=-search(depth-1-r,-al-1,-al,ply+1);
+      if(v>al&&(r||v<be))v=-search(depth-1,-be,-al,ply+1)}
+    unmake(mv);
+    if(v>best){best=v;bm=mv;if(v>al){al=v;if(al>=be){
+      if(ord[i]<1000){HIS[mv&0xffff]+=depth*depth;if(KILL[ply*2]!==mv){KILL[ply*2+1]=KILL[ply*2];KILL[ply*2]=mv}}break}}}}
+  var sv=best;if(sv>WIN-1000)sv+=ply;else if(sv<-WIN+1000)sv-=ply;
+  if(TD[idx]<=depth||TK[idx]!==k2){TK[idx]=k2;TV[idx]=sv;TM[idx]=bm;TD[idx]=depth;TF[idx]=best<=a0?2:best>=be?1:0}
+  return best}
+var TIME=[0,0,450,1900],MAXD=[0,1,5,40],NOISE=[0,70,10,0];
+// choose a move (integer) for state s at level lv (1..3); tscale shortens thinking time (simulations)
+function aiMove(s,lv,tscale){
+  var ms=legal(s),i,v,best,bi,d,P=s.turn,root,p;
+  if(!ms.length)return null;
+  if(ms.length===1)return ms[0];
+  HSET.clear();p=s.pr;while(p){HSET.set(p.k1,p.k2);p=p.pr}
+  load(s);ROOT=P;nodes=0;deadline=Date.now()+1e9;HIS.fill(0);KILL.fill(0);PK1[0]=fk1();PK2[0]=fk2();
+  root=ms.map(function(m){return{m:m,v:0,r:Math.random()*NOISE[lv]}});
+  for(i=0;i<root.length;i++){make(root[i].m);v=outcome();unmake(root[i].m);if(v===P)return root[i].m}
+  if(lv===1){QMAX=2;
+    for(i=0;i<root.length;i++){make(root[i].m);v=outcome();v=v>=0?(v===P?WIN:-WIN):-qs(-WIN-1,WIN+1,1,0);unmake(root[i].m);root[i].v=v+root[i].r}
+    QMAX=4;best=-1e9;root.forEach(function(x){if(x.v>best){best=x.v;bi=x}});return bi.m}
+  deadline=Date.now()+TIME[lv]*(tscale||1);
+  root.forEach(function(x){make(x.m);x.v=-evaluate()+ncapsOf(x.m)*500;unmake(x.m)});
+  root.sort(function(a,b){return b.v-a.v});
+  var done=null;
+  try{
+    for(d=1;d<=MAXD[lv];d++){
+      var al=-WIN-1,res=[];
+      for(i=0;i<root.length;i++){make(root[i].m);
+        try{var o=outcome(),th=al-NOISE[lv];
+          if(o>=0)v=o===P?WIN-1:-(WIN-1);
+          else if(i===0)v=-search(d-1,-WIN-1,WIN+1,1);
+          else{v=-search(d-1,-th-1,-th,1);if(v>th)v=-search(d-1,-WIN-1,-th,1)}}finally{unmake(root[i].m)}
+        res.push(v);if(v>al)al=v}
+      for(i=0;i<root.length;i++)root[i].v=res[i];
+      root.sort(function(a,b){return b.v-a.v});done=root[0];LASTD=d;
+      if(al>WIN-1000||al<-WIN+1000)break;
+      if(Date.now()>deadline)break}
+  }catch(e){if(e!==ABORT)throw e}
+  load(s);
+  best=-1e9;bi=root[0];
+  root.forEach(function(x){var t=x.v+(Math.abs(x.v)<WIN-1000?x.r:0);if(t>best){best=t;bi=x}});
+  return (done?bi:root[0]).m}
+function ncapsOf(m){var f=m&255,t=m>>8;if(!f||!m)return 0;return ncaps(t,TURN)}
+var sim=null,LOCK=["vr","fp","mode","side","level","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast"],SIMT=.2;
+function firstPlayer(){var v=+$("fp").value;return v===2?(Math.random()<.5?0:1):v}
+function runSim(){   // computer vs computer, to look for first/second-player advantage
+  if(sim){sim.stop=true;return}
+  var CAP2=600,me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
+      lv=+$("level").value,done=0,w=[0,0,0],wc=[0,0],un=0,len=0,caps=0,g=newState(firstPlayer()),plies=0,lvName=$("level").options[$("level").selectedIndex].text;
+  LOCK.forEach(function(i){$(i).disabled=true});
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating "+SU().name+" at "+lvName+" level… 0/"+TOTALG;
+  function finish(stopped){
+    sim=null;$("sim").textContent="Simulation";
+    ["vr","fp","mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("side").disabled=$("mode").value==="2p";
+    var mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games of "+SU().name+" at "+lvName+" level (computer vs computer"+(lv>1?", thinking time cut to "+Math.round(TIME[lv]*SIMT)+" ms a move":"")+"), first "+RND+" moves random, "+$("fp").options[$("fp").selectedIndex].text.toLowerCase()+".\n"+
+      "First player won "+pc(w[0])+" ("+w[0]+" games, margin ±"+mg+" points at 95% confidence). Second player won "+pc(w[1])+" ("+w[1]+" games)."+(w[2]?" Draws: "+w[2]+".":"")+
+      " By colour: Ivory "+wc[0]+", Green "+wc[1]+". Average length: "+(done?(len/done).toFixed(0):"n/a")+" moves, "+(done?(caps/done).toFixed(1):"n/a")+" captures per game."+(un?" Unfinished: "+un+".":"");
+    render()}
+  function stepSim(){
+    if(me.stop){finish(true);return}
+    var t0=Date.now(),m,ms;
+    while(Date.now()-t0<40){
+      if(g.w>=0||plies>=CAP2){
+        if(g.w>=0){if(g.w===2)w[2]++;else{w[g.w===g.fp?0:1]++;wc[g.w]++}}else un++;
+        done++;len+=plies;g=newState(firstPlayer());plies=0;
+        if(done>=TOTALG){finish(false);return}
+        continue}
+      if(plies<RND){ms=legal(g);m=ms[Math.floor(Math.random()*ms.length)]}
+      else m=aiMove(g,lv,SIMT);
+      if(m==null){g.w=1-g.turn;continue}
+      g=apply(g,m);plies++;caps+=g.mv.caps.length;
+      if(lv>1)break}
+    $("simout").textContent="Simulating "+SU().name+" at "+lvName+" level… "+done+"/"+TOTALG+" (move "+plies+" of game "+(done+1)+")";
+    setTimeout(stepSim,0)}
+  stepSim()}
+
+/* =============================== 3. INTERFACE =============================== */
+var hist,redo=[],view=null,over,busy,note="",sel=-1;   // view: null = live position, otherwise the index being reviewed
+var GOLD="#e0a800",GREEN="#2e9e4f",CAPC="#f07a2a",SELC="#fff3c4",HH=Math.sqrt(3)/2,PR=.43,HR=.552,CX=3,CY=5*HH,RC=6.35,SQ=6.95;
+// board colours sampled from the antique board: red/black rings alternate with ochre/cream rings, dark centre, green surround
+var RCOL=[["#4a4330","#4a4330"],["#2a2826","#962326"],["#b56d1f","#cdb487"],["#962326","#2a2826"],["#b56d1f","#cdb487"],["#2a2826","#962326"]];
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";sel=-1;render()}
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if($("mode").value==="ai"){
+    j=k;while(j>=0&&j<Ln.length&&Ln[j].w<0&&Ln[j].turn!==+$("side").value)j+=dir;
+    if(j>=0&&j<Ln.length)k=j}
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";sel=-1;over=false;render();maybeAI()}
+function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").value}
+function start(){
+  VAR=+$("vr").value;
+  $("gsub").textContent=GAME.subtitle();
+  hist=[newState(firstPlayer())];redo=[];view=null;note="";sel=-1;$("level").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI()}
+function f3(v){return Math.round(v*1000)/1000}
+function X(i){return CL[i]-RW[i]/2}
+function Y(i){return (11-RW[i])*HH}
+function hexc(x,y,R){var p=[];for(var k=0;k<6;k++){var a=Math.PI/6+k*Math.PI/3;p.push(f3(x+R*Math.cos(a))+","+f3(y+R*Math.sin(a)))}return p.join(" ")}
+var DEFS='<defs>'+
+  '<radialGradient id="hI" cx=".36" cy=".32" r=".75"><stop offset="0" stop-color="#fffbf1"/><stop offset=".6" stop-color="#efe3c6"/><stop offset="1" stop-color="#cdb98f"/></radialGradient>'+
+  '<radialGradient id="hO" cx=".36" cy=".32" r=".75"><stop offset="0" stop-color="#f4cf7c"/><stop offset=".55" stop-color="#cf9437"/><stop offset="1" stop-color="#93601f"/></radialGradient>'+
+  '<radialGradient id="bI" cx=".45" cy=".42" r=".6"><stop offset="0" stop-color="#f3eadb"/><stop offset=".8" stop-color="#e6d8b8"/><stop offset="1" stop-color="#cdb88e"/></radialGradient>'+
+  '<radialGradient id="bG" cx=".45" cy=".42" r=".6"><stop offset="0" stop-color="#b0c862"/><stop offset=".8" stop-color="#93ad45"/><stop offset="1" stop-color="#6d8a2e"/></radialGradient>'+
+  '<radialGradient id="gS" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#5b6c45"/><stop offset=".85" stop-color="#4f603c"/><stop offset="1" stop-color="#435334"/></radialGradient>'+
+  '<filter id="fM" x="0" y="0" width="1" height="1"><feTurbulence type="fractalNoise" baseFrequency="1.6" numOctaves="2" seed="5"/>'+
+  '<feColorMatrix values="0 0 0 0 .1  0 0 0 0 .08  0 0 0 0 .06  0 0 0 .55 -.18"/><feComposite in2="SourceGraphic" operator="in"/></filter>'+
+  '<filter id="fSh" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx=".04" dy=".07" stdDeviation=".05" flood-color="#000" flood-opacity=".5"/></filter>'+
+  '</defs>';
+function star(x,y,ro,ri,n){var p=[];for(var k=0;k<2*n;k++){var a=-Math.PI/2+k*Math.PI/n,R=k&1?ri:ro;p.push(f3(x+R*Math.cos(a))+","+f3(y+R*Math.sin(a)))}return p.join(" ")}
+// a turned-wood piece seen from above: base disc, collar and ball head (guard) or a toothed crown (queen)
+function piece(x,y,v,r,extra){
+  var P=OW[v],Q=v&4,e=extra||"",xs=f3(x),ys=f3(y),h=[];
+  var base=P?"url(#bG)":"url(#bI)",edge=P?"#4e6420":"#9c8a62",groove=P?"#62802a":"#c3ae84",collar=P?"#7f9b38":"#f1e7cf";
+  h.push('<circle cx="'+xs+'" cy="'+ys+'" r="'+f3(r)+'" fill="'+base+'" stroke="'+edge+'" stroke-width="'+f3(r*.05)+'" filter="url(#fSh)"'+e+'/>');
+  h.push('<circle cx="'+xs+'" cy="'+ys+'" r="'+f3(r*.8)+'" fill="none" stroke="'+groove+'" stroke-width="'+f3(r*.05)+'"'+e+'/>');
+  if(!Q){
+    h.push('<circle cx="'+xs+'" cy="'+ys+'" r="'+f3(r*.58)+'" fill="'+collar+'" stroke="'+edge+'" stroke-opacity=".7" stroke-width="'+f3(r*.04)+'"'+e+'/>');
+    }
+  else{
+    var cf=P?"url(#hO)":"url(#hI)",cs=P?"#7a4f18":"#9c8a62";
+    h.push('<circle cx="'+xs+'" cy="'+ys+'" r="'+f3(r*.66)+'" fill="'+collar+'" stroke="'+edge+'" stroke-opacity=".7" stroke-width="'+f3(r*.04)+'"'+e+'/>');
+    h.push('<polygon points="'+star(x,y,r*.62,r*.45,10)+'" fill="'+cf+'" stroke="'+cs+'" stroke-width="'+f3(r*.04)+'" stroke-linejoin="round"'+e+'/>');
+    h.push('<circle cx="'+xs+'" cy="'+ys+'" r="'+f3(r*.36)+'" fill="none" stroke="'+cs+'" stroke-opacity=".8" stroke-width="'+f3(r*.04)+'"'+e+'/>');
+    h.push('<circle cx="'+xs+'" cy="'+ys+'" r="'+f3(r*.2)+'" fill="'+cf+'" stroke="'+cs+'" stroke-width="'+f3(r*.035)+'"'+e+'/>');
+    h.push('<circle cx="'+f3(x-r*.07)+'" cy="'+f3(y-r*.08)+'" r="'+f3(r*.07)+'" fill="#fff" fill-opacity=".6"'+e+'/>')}
+  return h.join("")}
+// tray slots for pieces waiting to be placed: Ivory in the upper-left corner, Green in the lower-right (slot 0 = the queen)
+function traySpot(P,j){
+  var sx=P?1:-1,sy=P?1:-1,o=SQ-.62,pos=j===0?[o,o]:j<=3?[o-.86*j,o]:[o,o-.86*(j-3)];
+  return[CX+sx*pos[0],CY+sy*pos[1]]}
+function render(){
+  var br=browsing(),s=shown(),sd=GAME.sides,h=[],P=s.turn,i,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,mv=s.mv,HL=$("showHL").checked;
+  over=s.w>=0;
+  var canAct=!br&&!over&&humanTurn()&&!lock,ms=canAct?legal(s):[],tg={},plc=ms.length&&ms[0]&&!(ms[0]&255);
+  ms.forEach(function(m){if(!m)return;var f=m&255,t=m>>8;if(plc||f===sel)tg[t]=m});
+  h.push('<svg viewBox="'+f3(CX-SQ)+' '+f3(CY-SQ)+' '+f3(2*SQ)+' '+f3(2*SQ)+'" role="img" aria-label="Agon board" font-family="system-ui,sans-serif">'+DEFS);
+  // dark painted table top, gilt circle line, green surround (as on the antique board)
+  h.push('<rect x="'+f3(CX-SQ)+'" y="'+f3(CY-SQ)+'" width="'+f3(2*SQ)+'" height="'+f3(2*SQ)+'" rx=".35" fill="#2f2b27"/>');
+  h.push('<rect x="'+f3(CX-SQ)+'" y="'+f3(CY-SQ)+'" width="'+f3(2*SQ)+'" height="'+f3(2*SQ)+'" rx=".35" fill="#fff" filter="url(#fM)" pointer-events="none"/>');
+  h.push('<circle cx="'+CX+'" cy="'+f3(CY)+'" r="'+f3(RC+.09)+'" fill="none" stroke="#c9a96a" stroke-width=".06"/>');
+  h.push('<circle cx="'+CX+'" cy="'+f3(CY)+'" r="'+RC+'" fill="url(#gS)"/>');
+  // the 91 hexagons
+  CELLS.forEach(function(c){var d=CD[c],col=RCOL[d][RING[c]];
+    h.push('<polygon points="'+hexc(X(c),Y(c),HR)+'" fill="'+col+'" stroke="#1d1a14" stroke-opacity=".35" stroke-width=".025" stroke-linejoin="round"/>')});
+  h.push('<circle cx="'+CX+'" cy="'+f3(CY)+'" r="'+RC+'" fill="#fff" filter="url(#fM)" opacity=".7" pointer-events="none"/>');
+  // coordinates: row letters on the left, diagonal numbers along the bottom and lower right
+  (function(){
+    function lab(x,y,t){h.push('<text x="'+f3(x)+'" y="'+f3(y)+'" font-size=".3" font-weight="600" text-anchor="middle" dominant-baseline="central" fill="#efe2bd" fill-opacity=".85" pointer-events="none">'+t+'</text>')}
+    for(var r=1;r<=11;r++){var c=r*13+Math.max(1,r-5);lab(X(c)-.82,Y(c),"ABCDEFGHIJK".charAt(r-1))}
+    for(var k=1;k<=11;k++){var e=Math.max(1,k-5)*13+k;lab(X(e)+.42,Y(e)+.74,k)}
+  })();
+  // pieces on the board
+  CELLS.forEach(function(c){var v=s.b[c];if(v)h.push(piece(X(c),Y(c),v,PR,' pointer-events="none"'))});
+  // pieces waiting in the trays
+  for(var q=0;q<2;q++){var j=0;
+    if(s.rq[q]){var p=traySpot(q,0);h.push(piece(p[0],p[1],q+5,.36,' pointer-events="none"'))}
+    for(j=0;j<s.rg[q];j++){p=traySpot(q,j+1);h.push(piece(p[0],p[1],q+1,.36,' pointer-events="none"'))}}
+  if(HL){
+    if(mv&&mv.m){
+      h.push('<circle cx="'+f3(X(mv.to))+'" cy="'+f3(Y(mv.to))+'" r=".48" fill="none" stroke="'+GOLD+'" stroke-width=".07" pointer-events="none"/>');
+      if(mv.from)h.push('<circle cx="'+f3(X(mv.from))+'" cy="'+f3(Y(mv.from))+'" r=".11" fill="'+GOLD+'" stroke="#6b5400" stroke-width=".02" pointer-events="none"/>');
+      mv.caps.forEach(function(c){h.push('<circle cx="'+f3(X(c))+'" cy="'+f3(Y(c))+'" r=".4" fill="none" stroke="'+GOLD+'" stroke-width=".06" stroke-dasharray=".14 .09" pointer-events="none"/>')})}
+    if(sel>=0)h.push('<circle cx="'+f3(X(sel))+'" cy="'+f3(Y(sel))+'" r=".49" fill="none" stroke="#3b2a10" stroke-opacity=".55" stroke-width=".13" pointer-events="none"/><circle cx="'+f3(X(sel))+'" cy="'+f3(Y(sel))+'" r=".49" fill="none" stroke="'+SELC+'" stroke-width=".07" pointer-events="none"/>');
+    if(canAct&&plc){var tp=traySpot(P,s.rq[P]?0:s.rg[P]);h.push('<circle cx="'+f3(tp[0])+'" cy="'+f3(tp[1])+'" r=".42" fill="none" stroke="'+SELC+'" stroke-width=".07" pointer-events="none"/>')}
+  }
+  // click targets: every cell; targets carry a dot and a hover preview of the result
+  CELLS.forEach(function(c){
+    var m=tg[c],x=f3(X(c)),y=f3(Y(c));
+    if(m!==undefined){
+      var f=m&255,v=f?s.b[f]:(s.rq[P]?P+5:P+1),cp=[];
+      if(f){load(s);for(var d=0;d<6;d++){var a=c+DIRS[d];if(OW[B[a]]===1-P&&OW[B[a+DIRS[d]]]===P)cp.push(a)}}
+      var pv='<g class="pv" pointer-events="none">'+piece(X(c),Y(c),v,PR*.92,' fill-opacity=".8" stroke-opacity=".8"');
+      cp.forEach(function(t){pv+='<circle cx="'+f3(X(t))+'" cy="'+f3(Y(t))+'" r=".3" fill="none" stroke="'+CAPC+'" stroke-width=".06" stroke-dasharray=".1 .07"/>'});
+      pv+='</g>';
+      h.push('<g class="sl" data-i="'+c+'">'+(HL?pv:''));
+      if(HL){h.push('<circle cx="'+x+'" cy="'+y+'" r=".14" fill="'+GREEN+'" fill-opacity=".9" stroke="#fff" stroke-opacity=".7" stroke-width=".025" pointer-events="none"/>');
+        cp.forEach(function(t){h.push('<circle cx="'+f3(X(t))+'" cy="'+f3(Y(t))+'" r=".47" fill="none" stroke="'+CAPC+'" stroke-width=".07" pointer-events="none"/>')})}
+      h.push('<circle cx="'+x+'" cy="'+y+'" r=".5" fill="#000" fill-opacity="0"/></g>')}
+    else h.push('<circle class="ce" data-i="'+c+'" cx="'+x+'" cy="'+y+'" r=".5" fill="#000" fill-opacity="0"/>')});
+  h.push('</svg>');
+  $("board").innerHTML=h.join("");
+  var names=sd.map(function(x){return x.name}),st;
+  for(i=0;i<2;i++){var t=GAME.stats(s,i);$("s"+i).textContent=t.big;$("d"+i).textContent=t.text;
+    $("p"+i).className="pl"+(!over&&s.turn===i?" on":"")}
+  var pend=s.rq[P]?"queen":"guard",setup=s.ph===0;
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)st=s.w===2?"Game over: draw.":"Game over: "+names[s.w]+" wins.";
+  else if(!humanTurn())st=names[P]+" to move (computer thinking…)";
+  else if(plc)st=names[P]+": "+(setup?"place your "+pend+" on any empty space (not the centre).":s.rq[P]?"your queen was captured: put her back on any empty space except the centre.":"a guard was captured: put it back on an empty edge space.");
+  else if(sel>=0)st=names[P]+": click a green dot to move the selected "+(s.b[sel]&4?"queen":"guard")+", or select another piece.";
+  else st=names[P]+" to move: select a piece.";
+  $("status").textContent=st;
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT}
+function play(ns){hist.push(ns);redo=[];note="";sel=-1;render();maybeAI()}
+function click(i){
+  if(over||busy||browsing()||!humanTurn())return;
+  var s=cur(),ms=legal(s),k,plc=ms.length&&ms[0]&&!(ms[0]&255);note="";
+  for(k=0;k<ms.length;k++){var m=ms[k];if(m&&(m>>8)===i&&(plc||(m&255)===sel)){play(apply(s,m));return}}
+  if(!plc&&OW[s.b[i]]===s.turn){
+    if(sel===i)sel=-1;
+    else{sel=i;if(!ms.some(function(m){return (m&255)===i}))note=(s.b[i]&4?"The queen":"That guard")+" has no legal move."}}
+  else{if(plc)note=s.rq[s.turn]||s.ph===0?"Click a green dot to place the piece.":"A captured guard goes back on an empty edge space (green dots).";sel=-1}
+  render()}
+function maybeAI(){
+  if(over)return;
+  var c=cur(),ms=legal(c);
+  if(ms.length===1&&ms[0]===0){   // nothing to do but pass
+    setTimeout(function(){if(cur()===c&&!browsing()){hist.push(apply(c,0));redo=[];render();maybeAI()}},humanTurn()?700:60);return}
+  if($("mode").value!=="ai"||c.turn===+$("side").value)return;
+  busy=true;render();
+  setTimeout(function(){
+    var c=cur(),m=aiMove(c,+$("level").value);busy=false;
+    if(m!=null){hist.push(apply(c,m));redo=[]}
+    render();maybeAI()},60)}
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+function li(x){return"<li>"+(typeof x==="string"?x:x.t+"<ul>"+x.sub.map(li).join("")+"</ul>")+"</li>"}
+function rulesHTML(){$("rules").innerHTML=GAME.rules().map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("")}
+rulesHTML();
+$("vr").innerHTML=SETUPS.map(function(u,i){return'<option value="'+i+'">'+u.name+(i?"":" setup (default)")+'</option>'}).join("");
+$("side").innerHTML=GAME.sides.map(function(x,i){return'<option value="'+i+'">You are '+x.name+'</option>'}).join("");
+for(var i=0;i<2;i++)$("n"+i).textContent=GAME.sides[i].name;
+$("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
+$("new").onclick=start;$("sim").onclick=runSim;$("showHL").onchange=render;
+$("mode").onchange=$("side").onchange=$("vr").onchange=$("fp").onchange=start;
+function aiSide(){return $("mode").value==="ai"&&cur().turn!==+$("side").value}
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  hist.push(redo.pop());
+  while(redo.length&&aiSide())hist.push(redo.pop());
+  note="";sel=-1;render()};
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;note="";sel=-1;render();maybeAI()};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+if(typeof window!=="undefined"&&window.__AG_TEST)window.__AG={newState:newState,legal:legal,apply:apply,aiMove:aiMove,cn:cn,cell:cell,setVar:function(v){VAR=v},
+  depth:function(){return LASTD},nodes:function(){return nodes},hist:function(){return hist},click:click,RING:RING,CD:CD,CELLS:CELLS,
+  setDraw:function(r,c){DREP=r;DCAP=c;rulesHTML()},load:load,B:B};
+start();
+})();
+</script>
+</body>
+</html>

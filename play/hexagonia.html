@@ -1,0 +1,584 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Hexagonia</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--panel:#1f271c;--line:#37422f}
+[hidden]{display:none!important}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1140px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:880px){.layout{grid-template-columns:minmax(0,680px) minmax(290px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:100%;max-width:660px;margin:0 auto;touch-action:manipulation}
+#board .sl{cursor:pointer}
+#board .sl .pv{opacity:0;transition:opacity .08s}
+#board .sl:hover .pv{opacity:.6}
+#board .ce,#board .pk{cursor:pointer}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend">Click one of your pieces to select it; green dots mark the hexes it may move to, an orange ring on an enemy piece means that move captures it, and hovering a dot previews the result. When an infantryman reaches the far edge, pick artillery or cavalry from the two pieces that appear. A red ring marks a king in check. Rows are numbered 1–13 from the bottom, diagonals lettered a–m. A gold ring marks the piece moved in the last turn and a gold dot the hex it left. Untick “Show highlights” to show only the board and pieces.</p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="vr" aria-label="Centre rule"></select>
+  <select id="ck" aria-label="Check rule"><option value="1">In check: any move that ends the check (default)</option><option value="0">In check: the king himself must step out</option></select>
+</div>
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <select id="side" aria-label="Your side"></select>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+  <label class="f"><input type="checkbox" id="showHL" checked> Show highlights</label>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="status" aria-live="polite"></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening moves <input id="simR" type="number" min="0" max="20" value="4"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - Hexagonia rules (reconstruction), hexagonal geometry, setup, move generation, check
+   2. ENGINE           - iterative-deepening alpha-beta with transposition table and capture quiescence, simulations
+   3. INTERFACE        - SVG board with three-colour hexes, chess-style pieces, promotion picker, click handling, controls
+   Board: 127 cells (7 on each side) in a padded 17x17 array (index r*17+c). Row r = 2..14 is 1..13 from the bottom,
+   diagonal c = 2..14 is a..m; a cell is on the board when 2<=r,c<=14 and |r-c|<=6. Centre: r=c=8.
+   Direction steps: E +1, W -1, NE +18, SW -18, NW +17, SE -17. Cavalry leaps (the six nearest hexes of the same
+   colour): +19 -19 +35 -35 +16 -16. Hex colour = (r+c) mod 3.
+   Cell values: 0 empty, side*8 + kind (kind 1 infantry, 2 cavalry, 3 artillery, 4 king), 32 off the board.
+   A move is an integer: from | to<<9 | promotion kind<<18; 0 is a pass (only when nothing else is possible).
+   A state is {b: cells, turn: 0 White / 1 Black, kp: king cells, hc: moves since the last capture or infantry move,
+               h1,h2: board hash, k1,k2: position keys, pr: previous state, n: moves played, w: winner (-1, 0, 1, 2 draw), mv, ev}.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var N=17,OFF=32,CTR=8*17+8,DIRS=[1,-1,18,-18,17,-17],DG=[19,-19,35,-35,16,-16],FWD=[[17,18],[-17,-18]],
+    ONB=new Uint8Array(289),CD=new Int8Array(289),RW=new Int8Array(289),CL=new Int8Array(289),HC3=new Int8Array(289),
+    CELLS=[],OW=new Int8Array(33),VAR=0,CTRK=true,CKANY=true,NOPROG=100;
+OW.fill(-1);for(var _k=1;_k<=4;_k++){OW[_k]=0;OW[8+_k]=1}
+(function(){for(var r=0;r<N;r++)for(var c=0;c<N;c++){var i=r*N+c;RW[i]=r;CL[i]=c;
+  if(r>=2&&r<=14&&c>=2&&c<=14&&Math.abs(r-c)<=6){ONB[i]=1;CELLS.push(i);CD[i]=Math.max(Math.abs(r-8),Math.abs(c-8),Math.abs(r-c));HC3[i]=(r+c)%3}}})();
+var NC=CELLS.length;
+var KN=["","infantry","cavalry","artillery","king"];
+function cn(i){return "abcdefghijklm".charAt(CL[i]-2)+(RW[i]-1)}
+function cell(t){return (+t.slice(1)+1)*N+(t.charCodeAt(0)-95)}
+function lastRow(i,P){return P?RW[i]===2:RW[i]===14}
+var SETUPS=[
+  {name:"Only kings may enter the centre",note:"other pieces may pass over the central hexagon but not stop on it",k:true},
+  {name:"Any piece may enter the centre",note:"other pieces may stand on the central hexagon and block it",k:false}];
+var ROW1=[3,2,2,4,2,2,3];
+function SU(){return SETUPS[VAR]}
+var GAME={
+  title:"Hexagonia",
+  subtitle:function(){return "A chess variant published by J. W. Smith in 1864, for a hexagonal board of 127 hexagons. This is a rule reconstruction: the original pieces’ moves are not known. Be the first to bring your king to the central hexagon."},
+  sides:[{name:"White"},{name:"Black"}],
+  rules:function(){return[
+  {h:"Board and pieces",items:[
+    "A hexagonal board of 127 hexagons, 7 on each side, in three colours so that no two neighbouring hexagons match. The central hexagon is dark green.",
+    "Each player has fourteen pieces (two artillery, four cavalry, eight infantry) and a king. The first row holds artillery, two cavalry, the king, two cavalry and artillery; the second row holds the eight infantry.",
+    "White moves first; play then alternates."]},
+  {h:"Moving",items:[
+    "Artillery (rook) slides any distance in a straight line through empty hexagons, in any of the six directions.",
+    "Cavalry (knight) leaps to one of the six nearest hexagons of its own colour (two steps away, between two neighbours), jumping over anything in between.",
+    "Infantry (pawn) steps one hexagon forward, to either of the two hexagons ahead of it. On reaching the far edge it is promoted to artillery or cavalry, at its owner’s choice.",
+    "The king steps to any empty neighbouring hexagon. He can neither capture nor be captured, and no piece may move onto him.",
+    CTRK?"Only a king may stop on the central hexagon; other pieces may pass over it.":"Any piece may stand on the central hexagon, blocking it for the enemy king."]},
+  {h:"Capturing",items:[
+    "Artillery, cavalry and infantry capture by replacement: they move onto an enemy piece (not the king) the way they normally move, and remove it.",
+    "Infantry captures the same way it moves, one step forward to either side."]},
+  {h:"Check",items:[
+    "A hexagon is in check when an enemy artillery, cavalry or infantryman could move to it (or, for the central hexagon, reaches it along its line or leap). Kings never give check.",
+    "A king may never move into check.",
+    CKANY?"If your king is in check, you must end the check: step the king to a safe hexagon, capture the checking piece, or block its line. Only if no move ends the check may you make any other move, or pass if there is no move at all.":
+    "If your king is in check, you must move him out of check. Only if he has no safe hexagon do you move another piece instead, or pass if there is no other move."]},
+  {h:"Winning",items:[
+    "You win as soon as your king stands on the central hexagon. Since he may not move into check, the central hexagon must be free of enemy attack when he steps onto it."]},
+  {h:"Choices made in this reconstruction",items:[
+    "The moves of the pieces above are a reconstruction; the 1864 rules describe them only as being “analogous to those of a real army”.",
+    "The game is a draw when the same position, with the same player to move, occurs for the third time, or after "+NOPROG+" moves in a row with no capture and no infantry move."]}]},
+  stats:function(s,i){var n=0,k;for(k=0;k<NC;k++){var v=s.b[CELLS[k]];if(OW[v]===i&&(v&7)!==4)n++}
+    return{big:String(CD[s.kp[i]]),text:"· "+n+" pieces · king to centre:"}},
+  describe:function(s){return s.ev||""}
+};
+// Zobrist keys: eight piece kinds per cell, side to move
+var Z1=new Int32Array(289*8),Z2=new Int32Array(289*8),ZT1=0,ZT2=0;
+function KI(v){return (v>>3)*4+(v&7)-1}
+(function(){var x=192837465;function rnd(){x^=x<<13;x^=x>>>17;x^=x<<5;return x|0}
+  for(var i=0;i<289*8;i++){Z1[i]=rnd();Z2[i]=rnd()}ZT1=rnd();ZT2=rnd()})();
+// the live position used by move generation and search
+var B=new Uint8Array(289),KP=[0,0],TURN=0,HC=0,H1=0,H2=0,US=new Int32Array(1<<16),SP=0;
+function setc(i,v){var o=B[i];if(o&&o<OFF){H1^=Z1[i*8+KI(o)];H2^=Z2[i*8+KI(o)]}B[i]=v;if(v&&v<OFF){H1^=Z1[i*8+KI(v)];H2^=Z2[i*8+KI(v)]}}
+function fk1(){return H1^(TURN?ZT1:0)}
+function fk2(){return H2^(TURN?ZT2:0)}
+function load(s){B.set(s.b);KP[0]=s.kp[0];KP[1]=s.kp[1];TURN=s.turn;HC=s.hc;H1=s.h1;H2=s.h2;SP=0}
+// is hexagon t in check from player op? ign: a cell treated as empty (the king's own cell when he moves)
+function attacked(t,op,ign){
+  var b=op<<3,k,d,x;
+  if(op===0){if(B[t-17]===1||B[t-18]===1)return true}else{if(B[t+17]===9||B[t+18]===9)return true}
+  for(k=0;k<6;k++)if(B[t+DG[k]]===b+2)return true;
+  for(k=0;k<6;k++){d=DIRS[k];x=t+d;while(B[x]===0||x===ign)x+=d;if(B[x]===b+3)return true}
+  return false}
+function inCheck(P){return attacked(KP[P],1-P,-1)}
+var MV=[0,100,320,520,0];
+// all moves for TURN into buf (ordering scores into ord); qo: captures, promotions and king steps onto the centre only
+function genAll(buf,ord){var n=genCore(buf,ord,false,true);return n}
+function gen(buf,ord,qo){return genCore(buf,ord,qo,false)}
+function genCore(buf,ord,qo,free){
+  var n=0,me=TURN,op=1-me,k=KP[me],ci,i,t,d,v,w,kd,j,f;
+  for(d=0;d<6;d++){t=k+DIRS[d];if(B[t]!==0||attacked(t,op,k))continue;
+    if(qo&&t!==CTR)continue;
+    buf[n]=k|t<<9;ord[n++]=(t===CTR?100000:0)+(CD[k]-CD[t])*60+20}
+  var ic=!free&&attacked(k,op,-1);
+  if(ic&&CKANY)return genEsc(buf,ord,qo);
+  if(n&&!qo&&ic)return n;
+  if(qo&&ic){var kn=0;for(d=0;d<6;d++){t=k+DIRS[d];if(B[t]===0&&!attacked(t,op,k)){kn=1;break}}if(kn)return n}
+  for(ci=0;ci<NC;ci++){i=CELLS[ci];v=B[i];if(OW[v]!==me)continue;kd=v&7;if(kd===4)continue;
+    if(kd===1){f=FWD[me];
+      for(j=0;j<2;j++){t=i+f[j];w=B[t];if(w===OFF||(w&&(OW[w]!==op||(w&7)===4)))continue;
+        if(CTRK&&t===CTR)continue;
+        if(qo&&!w&&!lastRow(t,me))continue;
+        if(lastRow(t,me)){buf[n]=i|t<<9|3<<18;ord[n++]=5000+MV[w&7]*10;buf[n]=i|t<<9|2<<18;ord[n++]=4000+MV[w&7]*10}
+        else{buf[n]=i|t<<9;ord[n++]=w?MV[w&7]*10-1:(me?14-RW[t]:RW[t])}}}
+    else if(kd===2){
+      for(j=0;j<6;j++){t=i+DG[j];w=B[t];if(w===OFF||(w&&(OW[w]!==op||(w&7)===4)))continue;
+        if(CTRK&&t===CTR)continue;if(qo&&!w)continue;
+        buf[n]=i|t<<9;ord[n++]=w?MV[w&7]*10-3:(CD[i]-CD[t])*3}}
+    else{
+      for(j=0;j<6;j++){d=DIRS[j];t=i+d;
+        while(true){w=B[t];if(w===OFF)break;
+          if(w){if(OW[w]===op&&(w&7)!==4){buf[n]=i|t<<9;ord[n++]=MV[w&7]*10-5}break}
+          if(!qo&&!(CTRK&&t===CTR)){buf[n]=i|t<<9;ord[n++]=0}
+          t+=d}}}}
+  if(!n&&!qo){buf[0]=0;ord[0]=0;n=1}
+  return n}
+var EB=[],EO=[];for(var _e=0;_e<90;_e++){EB.push(new Int32Array(600));EO.push(new Int32Array(600))}
+var ED=0;
+// in check (any-move rule): every move that leaves the king out of check, or all moves if none does
+function genEsc(buf,ord,qo){
+  var me=TURN,eb=EB[ED],eo=EO[ED],n,i,j=0,m;
+  CKANY=false;ED++;n=genAll(eb,eo);ED--;CKANY=true;
+  for(i=0;i<n;i++){m=eb[i];if(!m)continue;make(m);var ok=!inCheck(me);unmake(m);
+    if(ok&&(!qo||B[(m>>9)&511]||(m>>18)||((m>>9)&511)===CTR)){buf[j]=m;ord[j++]=eo[i]+(B[(m>>9)&511]?0:30)}}
+  if(j||qo)return j;
+  for(i=0;i<n;i++){buf[i]=eb[i];ord[i]=eo[i]}
+  return n}
+function make(m){
+  var me=TURN;
+  if(m===0){US[SP++]=HC;HC++;TURN^=1;return}
+  var f=m&511,t=(m>>9)&511,p=m>>18,v=B[f],c=B[t];
+  US[SP++]=c;US[SP++]=HC;
+  setc(f,0);setc(t,p?(me<<3)+p:v);
+  if((v&7)===4)KP[me]=t;
+  HC=(c||(v&7)===1)?0:HC+1;
+  TURN^=1}
+function unmake(m){
+  TURN^=1;
+  if(m===0){HC=US[--SP];return}
+  var me=TURN,f=m&511,t=(m>>9)&511,p=m>>18,v=B[t];
+  HC=US[--SP];var c=US[--SP];
+  setc(t,c);setc(f,p?(me<<3)+1:v);
+  if((v&7)===4)KP[me]=f}
+// winner after a move (-1 none): the mover's king on the centre
+function outcome(){var mv=1-TURN;return B[CTR]===(mv<<3)+4?mv:-1}
+function hashOf(b){var h1=0,h2=0;for(var i=0;i<289;i++){var v=b[i];if(v&&v<OFF){h1^=Z1[i*8+KI(v)];h2^=Z2[i*8+KI(v)]}}return[h1,h2]}
+function mk(b,turn,kp,hc,mv,ev,pr,n){return{b:b,turn:turn,kp:kp,hc:hc,w:-1,mv:mv,ev:ev||"",pr:pr,n:n,fp:0,h1:H1,h2:H2,k1:fk1(),k2:fk2()}}
+function newState(){
+  var b=new Uint8Array(289),i,c,kp=[0,0];
+  CTRK=SU().k;
+  for(i=0;i<289;i++)b[i]=ONB[i]?0:OFF;
+  for(c=0;c<7;c++){b[2*N+2+c]=ROW1[c];b[14*N+8+c]=8+ROW1[c]}
+  for(c=0;c<8;c++){b[3*N+2+c]=1;b[13*N+7+c]=9}
+  kp[0]=2*N+5;kp[1]=14*N+11;
+  B.set(b);var hh=hashOf(b);H1=hh[0];H2=hh[1];KP[0]=kp[0];KP[1]=kp[1];TURN=0;HC=0;
+  return mk(b,0,kp,0,null,"",null,0)}
+var GB=new Int32Array(600),GO=new Int32Array(600);
+function legal(s){
+  if(s.w>=0)return[];
+  load(s);var n=gen(GB,GO,false),out=[];for(var i=0;i<n;i++)out.push(GB[i]);return out}
+function apply(s,m){
+  var P=s.turn,nm=GAME.sides[P].name,on=GAME.sides[1-P].name,f=m&511,t=(m>>9)&511,p=m>>18,txt,ns,o,v,c,chk;
+  load(s);
+  if(m===0)txt=nm+" has no legal move and passes.";
+  else{v=B[f];c=B[t];
+    txt=nm+" "+KN[v&7]+" "+cn(f)+(c?"×":"–")+cn(t)+(c?", capturing "+on+"’s "+KN[c&7]:"")+(p?", promoted to "+KN[p]:"")+((v&7)===4&&t===CTR?", onto the central hexagon":"")+"."}
+  make(m);o=outcome();
+  ns=mk(B.slice(),TURN,KP.slice(),HC,{by:P,m:m,from:f,to:t,cap:m?!!c:false,p:p},txt,s,s.n+1);
+  if(o>=0){ns.w=o;ns.ev=txt+" "+GAME.sides[o].name+"’s king has reached the centre: "+GAME.sides[o].name+" wins!";return ns}
+  chk=inCheck(TURN);if(chk)txt+=" "+on+"’s king is in check.";ns.ev=txt;
+  var cnt=1,q=s;while(q){if(q.k1===ns.k1&&q.k2===ns.k2)cnt++;q=q.pr}
+  if(cnt>=3){ns.w=2;ns.ev=txt+" The same position has occurred three times: the game is a draw.";return ns}
+  if(HC>=NOPROG){ns.w=2;ns.ev=txt+" "+NOPROG+" moves without a capture or an infantry move: the game is a draw."}
+  return ns}
+
+/* ================================ 2. ENGINE ================================ */
+var WIN=1000000,KD=[0,360,200,120,65,30,0],ADV=[0,0,2,5,9,14,20,28,38,52,70,95,0,0];
+// static value for TURN: material, king's distance to the centre, infantry advance, who watches the centre
+function evaluate(){
+  var s=[0,0],ci,i,v,P,kd,a;
+  for(ci=0;ci<NC;ci++){i=CELLS[ci];v=B[i];if(!v)continue;P=OW[v];kd=v&7;
+    if(kd===1)s[P]+=100+ADV[P?14-RW[i]:RW[i]-2];
+    else if(kd===2)s[P]+=320+(6-CD[i])*4;
+    else if(kd===3)s[P]+=520;}
+  for(P=0;P<2;P++){var d=CD[KP[P]];s[P]+=KD[d];
+    if(d<=2){a=attacked(CTR,1-P,-1);if(!a)s[P]+=d===1?220:70}}
+  var e=s[0]-s[1];
+  return (TURN?-e:e)+10}
+var TTN=1<<19,TTM=TTN-1,TK=new Int32Array(TTN),TV=new Int32Array(TTN),TM=new Int32Array(TTN),TD=new Int8Array(TTN),TF=new Int8Array(TTN);
+var HIS=new Int32Array(1<<18),KILL=new Int32Array(80*2),nodes=0,deadline=0,ABORT={},QMAX=6,LASTD=0,ROOT=0,CONT=30,PK1=new Int32Array(90),PK2=new Int32Array(90),HSET=new Map();
+var MB=[],MO=[];for(var _i=0;_i<90;_i++){MB.push(new Int32Array(600));MO.push(new Int32Array(600))}
+function hk(m){return (m&511)*512+((m>>9)&511)&0x3ffff}
+function pick(buf,ord,n,i){var b=i,j,t;for(j=i+1;j<n;j++)if(ord[j]>ord[b])b=j;
+  if(b!==i){t=buf[i];buf[i]=buf[b];buf[b]=t;t=ord[i];ord[i]=ord[b];ord[b]=t}return buf[i]}
+// can TURN's king step onto the centre right now?
+function winNow(){var k=KP[TURN];if(CD[k]!==1||B[CTR]!==0)return false;return !attacked(CTR,1-TURN,k)}
+function qs(al,be,ply,qd){
+  if((++nodes&2047)===0&&Date.now()>deadline)throw ABORT;
+  if(winNow())return WIN-ply-1;
+  var sp=evaluate(),buf,ord,n,i,mv,v;
+  if(sp>=be||qd>=QMAX||ply>=86)return sp;if(sp>al)al=sp;
+  buf=MB[ply];ord=MO[ply];n=gen(buf,ord,true);
+  for(i=0;i<n;i++){mv=pick(buf,ord,n,i);make(mv);
+    v=outcome()>=0?WIN-ply:-qs(-be,-al,ply+1,qd+1);
+    unmake(mv);if(v>sp){sp=v;if(v>al){al=v;if(al>=be)break}}}
+  return sp}
+function search(depth,al,be,ply){
+  if((++nodes&2047)===0&&Date.now()>deadline)throw ABORT;
+  var k1=fk1(),k2=fk2(),j;
+  var dv=TURN===ROOT?-CONT:CONT;
+  for(j=ply-2;j>=0;j-=2)if(PK1[j]===k1&&PK2[j]===k2)return dv;
+  if(HSET.get(k1)===k2)return dv;
+  if(HC>=NOPROG)return 0;
+  if(winNow())return WIN-ply-1;
+  if(depth<=0||ply>=84)return qs(al,be,ply,0);
+  PK1[ply]=k1;PK2[ply]=k2;
+  var idx=k1&TTM,ttm=-1,v,a0=al;
+  if(TK[idx]===k2){ttm=TM[idx];
+    if(TD[idx]>=depth){v=TV[idx];if(v>WIN-1000)v-=ply;else if(v<-WIN+1000)v+=ply;
+      if(TF[idx]===0)return v;if(TF[idx]===1&&v>=be)return v;if(TF[idx]===2&&v<=al)return v}}
+  var buf=MB[ply],ord=MO[ply],n=gen(buf,ord,false),i,mv,best=-WIN-1,bm=0,cnt=0,r,q1=KILL[ply*2],q2=KILL[ply*2+1];
+  for(i=0;i<n;i++){mv=buf[i];if(mv===ttm)ord[i]=1e7;else if(ord[i]<900){if(mv===q1)ord[i]=900;else if(mv===q2)ord[i]=890;else ord[i]+=HIS[hk(mv)]>>4}}
+  for(i=0;i<n;i++){mv=pick(buf,ord,n,i);make(mv);cnt++;
+    if(outcome()>=0)v=WIN-ply-1;
+    else if(cnt===1)v=-search(depth-1,-be,-al,ply+1);
+    else{r=(depth>=3&&cnt>6&&ord[i]<890)?(cnt>20&&depth>=5?2:1):0;
+      v=-search(depth-1-r,-al-1,-al,ply+1);
+      if(v>al&&(r||v<be))v=-search(depth-1,-be,-al,ply+1)}
+    unmake(mv);
+    if(v>best){best=v;bm=mv;if(v>al){al=v;if(al>=be){
+      if(ord[i]<900){HIS[hk(mv)]+=depth*depth;if(KILL[ply*2]!==mv){KILL[ply*2+1]=KILL[ply*2];KILL[ply*2]=mv}}break}}}}
+  var sv=best;if(sv>WIN-1000)sv+=ply;else if(sv<-WIN+1000)sv-=ply;
+  if(TD[idx]<=depth||TK[idx]!==k2){TK[idx]=k2;TV[idx]=sv;TM[idx]=bm;TD[idx]=depth;TF[idx]=best<=a0?2:best>=be?1:0}
+  return best}
+var TIME=[0,0,450,1900],MAXD=[0,1,4,40],NOISE=[0,90,12,0];
+function capVal(m){if(!m)return 0;return MV[B[(m>>9)&511]&7]+(m>>18?300:0)}
+// choose a move (integer) for state s at level lv (1..3); tscale shortens thinking time (simulations)
+function aiMove(s,lv,tscale){
+  var ms=legal(s),i,v,best,bi,d,P=s.turn,root,p;
+  if(!ms.length)return null;
+  if(ms.length===1)return ms[0];
+  HSET.clear();p=s.pr;while(p){HSET.set(p.k1,p.k2);p=p.pr}
+  load(s);ROOT=P;nodes=0;deadline=Date.now()+1e9;HIS.fill(0);KILL.fill(0);PK1[0]=fk1();PK2[0]=fk2();
+  root=ms.map(function(m){return{m:m,v:0,r:Math.random()*NOISE[lv]}});
+  for(i=0;i<root.length;i++){make(root[i].m);v=outcome();unmake(root[i].m);if(v===P)return root[i].m}
+  if(lv===1){QMAX=2;
+    for(i=0;i<root.length;i++){make(root[i].m);v=-qs(-WIN-1,WIN+1,1,0);unmake(root[i].m);root[i].v=v+root[i].r}
+    QMAX=6;best=-1e9;root.forEach(function(x){if(x.v>best){best=x.v;bi=x}});return bi.m}
+  deadline=Date.now()+TIME[lv]*(tscale||1);
+  root.forEach(function(x){var cv=capVal(x.m);make(x.m);x.v=-evaluate()+cv*5;unmake(x.m)});
+  root.sort(function(a,b){return b.v-a.v});
+  var done=null;
+  try{
+    for(d=1;d<=MAXD[lv];d++){
+      var al=-WIN-1,res=[];
+      for(i=0;i<root.length;i++){make(root[i].m);
+        try{var th=al-NOISE[lv];
+          if(i===0)v=-search(d-1,-WIN-1,WIN+1,1);
+          else{v=-search(d-1,-th-1,-th,1);if(v>th)v=-search(d-1,-WIN-1,-th,1)}}finally{unmake(root[i].m)}
+        res.push(v);if(v>al)al=v}
+      for(i=0;i<root.length;i++)root[i].v=res[i];
+      root.sort(function(a,b){return b.v-a.v});done=root[0];LASTD=d;
+      if(al>WIN-1000||al<-WIN+1000)break;
+      if(Date.now()>deadline)break}
+  }catch(e){if(e!==ABORT)throw e}
+  load(s);
+  best=-1e9;bi=root[0];
+  root.forEach(function(x){var t=x.v+(Math.abs(x.v)<WIN-1000?x.r:0);if(t>best){best=t;bi=x}});
+  return (done?bi:root[0]).m}
+var sim=null,LOCK=["vr","ck","mode","side","level","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast"],SIMT=.2;
+function runSim(){   // computer vs computer, to look for first/second-player advantage
+  if(sim){sim.stop=true;return}
+  var CAP2=600,me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
+      lv=+$("level").value,done=0,w=[0,0,0],un=0,len=0,caps=0,g=newState(),plies=0,lvName=$("level").options[$("level").selectedIndex].text;
+  LOCK.forEach(function(i){$(i).disabled=true});
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function finish(stopped){
+    sim=null;$("sim").textContent="Simulation";
+    ["vr","ck","mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("side").disabled=$("mode").value==="2p";
+    var mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games ("+SU().name.toLowerCase()+") at "+lvName+" level (computer vs computer"+(lv>1?", thinking time cut to "+Math.round(TIME[lv]*SIMT)+" ms a move":"")+"), first "+RND+" moves random.\n"+
+      "White (first player) won "+pc(w[0])+" ("+w[0]+" games, margin ±"+mg+" points at 95% confidence). Black won "+pc(w[1])+" ("+w[1]+" games)."+(w[2]?" Draws: "+w[2]+".":"")+
+      " Average length: "+(done?(len/done).toFixed(0):"n/a")+" moves, "+(done?(caps/done).toFixed(1):"n/a")+" captures per game."+(un?" Unfinished: "+un+".":"");
+    render()}
+  function stepSim(){
+    if(me.stop){finish(true);return}
+    var t0=Date.now(),m,ms;
+    while(Date.now()-t0<40){
+      if(g.w>=0||plies>=CAP2){
+        if(g.w>=0)w[g.w]++;else un++;
+        done++;len+=plies;g=newState();plies=0;
+        if(done>=TOTALG){finish(false);return}
+        continue}
+      if(plies<RND){ms=legal(g);m=ms[Math.floor(Math.random()*ms.length)]}
+      else m=aiMove(g,lv,SIMT);
+      if(m==null){g.w=2;continue}
+      g=apply(g,m);plies++;if(g.mv.cap)caps++;
+      if(lv>1)break}
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG+" (move "+plies+" of game "+(done+1)+")";
+    setTimeout(stepSim,0)}
+  stepSim()}
+
+/* =============================== 3. INTERFACE =============================== */
+var hist,redo=[],view=null,over,busy,note="",sel=-1,promo=null;   // view: null = live position, otherwise the index being reviewed
+var GOLD="#e0a800",GREEN="#1f8a3e",CAPC="#f07a2a",SELC="#fff3c4",CHKC="#d23b2f",HH=Math.sqrt(3)/2,HR=.565,CX=4,CY=6*HH,BR=7.15,VW=7.35,VH=6.55;
+var HCOL=["#dcebc8","#c3dcab","#a8cb8c"],CCOL="#2d6a3a",FRAME="#5f7f4c";
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";sel=-1;promo=null;render()}
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if($("mode").value==="ai"){
+    j=k;while(j>=0&&j<Ln.length&&Ln[j].w<0&&Ln[j].turn!==+$("side").value)j+=dir;
+    if(j>=0&&j<Ln.length)k=j}
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";sel=-1;promo=null;over=false;render();maybeAI()}
+function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").value}
+function start(){
+  VAR=+$("vr").value;CTRK=SU().k;CKANY=$("ck").value==="1";rulesHTML();
+  $("gsub").textContent=GAME.subtitle();
+  hist=[newState()];redo=[];view=null;note="";sel=-1;promo=null;$("level").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI()}
+function f3(v){return Math.round(v*1000)/1000}
+function X(i){return CL[i]-RW[i]/2}
+function Y(i){return (14-RW[i])*HH}
+function hexc(x,y,R){var p=[];for(var k=0;k<6;k++){var a=Math.PI/6+k*Math.PI/3;p.push(f3(x+R*Math.cos(a))+","+f3(y+R*Math.sin(a)))}return p.join(" ")}
+function bighex(R){var p=[];for(var k=0;k<6;k++){var a=k*Math.PI/3;p.push(f3(CX+R*Math.cos(a))+","+f3(CY+R*Math.sin(a)))}return p.join(" ")}
+var DEFS='<defs>'+
+  '<linearGradient id="gW" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fffdf6"/><stop offset=".55" stop-color="#f1e8d2"/><stop offset="1" stop-color="#d6c7a2"/></linearGradient>'+
+  '<linearGradient id="gB" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6a6a70"/><stop offset=".5" stop-color="#3b3b40"/><stop offset="1" stop-color="#1f1f23"/></linearGradient>'+
+  '<filter id="fSh" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="2" dy="3" stdDeviation="2" flood-color="#000" flood-opacity=".4"/></filter>'+
+  '</defs>';
+// chess-style piece silhouettes in a 100x100 box
+var GLY={
+  1:['M26 88Q26 79 35 77L65 77Q74 79 74 88Z','M37 77Q40 62 44 54L56 54Q60 62 63 77Z','M36 54Q36 48 50 48Q64 48 64 54Z','C50 35 14'],
+  2:['M24 88L24 80L76 80L76 88Z','M33 80C30 68 38 60 45 53C39 55 31 58 26 53C21 47 26 40 34 34C40 29 43 23 45 13L52 22C66 25 76 38 75 55C74 65 70 72 70 80Z','E43 33','L54 24C62 32 67 42 67 56'],
+  3:['M22 88L22 80L78 80L78 88Z','M31 80L34 44L66 44L69 80Z','M27 44L27 20L37 20L37 28L45 28L45 20L55 20L55 28L63 28L63 20L73 20L73 44Z','L33 71L67 71'],
+  4:['M24 88L24 80L76 80L76 88Z','M34 80Q38 62 40 48L60 48Q62 62 66 80Z','M33 48C26 37 36 28 44 34L50 40L56 34C64 28 74 37 67 48Z','M46.5 8L53.5 8L53.5 15L60 15L60 21L53.5 21L53.5 33L46.5 33L46.5 21L40 21L40 15L46.5 15Z','L39 70L61 70']};
+function piece(x,y,v,r,extra){
+  var P=OW[v],kd=v&7,e=extra||"",sc=f3(2*r/100),fill=P?"url(#gB)":"url(#gW)",st=P?"#0d0d10":"#5a4c33",dl=P?"#9a9aa2":"#9c8a62",h=[];
+  h.push('<g transform="translate('+f3(x-r)+','+f3(y-r*1.02)+') scale('+sc+')"'+e+'><g filter="url(#fSh)">');
+  GLY[kd].forEach(function(p){
+    if(p.charAt(0)==="M")h.push('<path d="'+p+'" fill="'+fill+'" stroke="'+st+'" stroke-width="3" stroke-linejoin="round"/>');
+    else if(p.charAt(0)==="C"){var a=p.slice(1).split(" ");h.push('<circle cx="'+a[0]+'" cy="'+a[1]+'" r="'+a[2]+'" fill="'+fill+'" stroke="'+st+'" stroke-width="3"/>')}
+    else if(p.charAt(0)==="E"){var b=p.slice(1).split(" ");h.push('<circle cx="'+b[0]+'" cy="'+b[1]+'" r="3" fill="'+st+'"/>')}
+    else h.push('<path d="M'+p.slice(1)+'" fill="none" stroke="'+dl+'" stroke-width="2.5" stroke-linecap="round"/>')});
+  h.push('</g></g>');
+  return h.join("")}
+function render(){
+  var br=browsing(),s=shown(),sd=GAME.sides,h=[],P=s.turn,i,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,mv=s.mv,HL=$("showHL").checked;
+  over=s.w>=0;
+  var canAct=!br&&!over&&humanTurn()&&!lock,ms=canAct?legal(s):[],tg={};
+  ms.forEach(function(m){if(!m)return;var f=m&511,t=(m>>9)&511;if(f===sel)(tg[t]=tg[t]||[]).push(m)});
+  h.push('<svg viewBox="'+f3(CX-VW)+' '+f3(CY-VH)+' '+f3(2*VW)+' '+f3(2*VH)+'" role="img" aria-label="Hexagonia board" font-family="system-ui,sans-serif">'+DEFS);
+  h.push('<polygon points="'+bighex(BR)+'" fill="'+FRAME+'" stroke="#3f5a33" stroke-width=".08" stroke-linejoin="round"/>');
+  h.push('<polygon points="'+bighex(BR-.22)+'" fill="none" stroke="#e6efd6" stroke-opacity=".35" stroke-width=".04"/>');
+  CELLS.forEach(function(c){var col=c===CTR?CCOL:HCOL[HC3[c]];
+    h.push('<polygon points="'+hexc(X(c),Y(c),HR)+'" fill="'+col+'" stroke="#4d6b3c" stroke-opacity=".45" stroke-width=".03" stroke-linejoin="round"/>')});
+  // coordinates: row numbers on the left, diagonal letters along the bottom and lower right
+  (function(){
+    function lab(x,y,t){h.push('<text x="'+f3(x)+'" y="'+f3(y)+'" font-size=".32" font-weight="600" text-anchor="middle" dominant-baseline="central" fill="#eef5e2" fill-opacity=".9" pointer-events="none">'+t+'</text>')}
+    for(var r=2;r<=14;r++){var c=r*N+Math.max(2,r-6);lab(X(c)-.7,Y(c),r-1)}
+    for(var k=2;k<=14;k++){var e=Math.max(2,k-6)*N+k;lab(X(e)+.3,Y(e)+.54,"abcdefghijklm".charAt(k-2))}
+  })();
+  if(HL&&mv&&mv.m){
+    h.push('<polygon points="'+hexc(X(mv.from),Y(mv.from),HR*.93)+'" fill="'+GOLD+'" fill-opacity=".18" stroke="none" pointer-events="none"/>')}
+  CELLS.forEach(function(c){var v=s.b[c];if(v&&!(promo&&c===promo.from))h.push(piece(X(c),Y(c),v,.45,' pointer-events="none"'))});
+  if(HL){
+    if(mv&&mv.m){
+      h.push('<circle cx="'+f3(X(mv.to))+'" cy="'+f3(Y(mv.to))+'" r=".5" fill="none" stroke="'+GOLD+'" stroke-width=".07" pointer-events="none"/>');
+      h.push('<circle cx="'+f3(X(mv.from))+'" cy="'+f3(Y(mv.from))+'" r=".11" fill="'+GOLD+'" stroke="#6b5400" stroke-width=".02" pointer-events="none"/>')}
+    if(!over)for(var q=0;q<2;q++){load(s);if(inCheck(q)){var kc=s.kp[q];h.push('<circle cx="'+f3(X(kc))+'" cy="'+f3(Y(kc))+'" r=".46" fill="none" stroke="'+CHKC+'" stroke-width=".08" stroke-dasharray=".16 .08" pointer-events="none"/>')}}
+    if(sel>=0)h.push('<circle cx="'+f3(X(sel))+'" cy="'+f3(Y(sel))+'" r=".5" fill="none" stroke="#2a3a1c" stroke-opacity=".55" stroke-width=".13" pointer-events="none"/><circle cx="'+f3(X(sel))+'" cy="'+f3(Y(sel))+'" r=".5" fill="none" stroke="'+SELC+'" stroke-width=".07" pointer-events="none"/>');
+  }
+  // click targets: every cell; targets carry a dot and a hover preview of the result
+  CELLS.forEach(function(c){
+    var L=tg[c],x=f3(X(c)),y=f3(Y(c));
+    if(L&&!promo){
+      var m=L[0],f=m&511,v=(m>>18)?(P<<3)+(m>>18):s.b[f],cp=OW[s.b[c]]===1-P;
+      h.push('<g class="sl" data-i="'+c+'">');
+      if(HL){h.push('<g class="pv" pointer-events="none">'+piece(X(c),Y(c),v,.42,' opacity=".85"')+'</g>');
+        if(cp)h.push('<circle cx="'+x+'" cy="'+y+'" r=".49" fill="none" stroke="'+CAPC+'" stroke-width=".08" pointer-events="none"/>');
+        else h.push('<circle cx="'+x+'" cy="'+y+'" r=".14" fill="'+GREEN+'" fill-opacity=".9" stroke="#fff" stroke-opacity=".7" stroke-width=".025" pointer-events="none"/>')}
+      h.push('<circle cx="'+x+'" cy="'+y+'" r=".52" fill="#000" fill-opacity="0"/></g>')}
+    else h.push('<circle class="ce" data-i="'+c+'" cx="'+x+'" cy="'+y+'" r=".52" fill="#000" fill-opacity="0"/>')});
+  // promotion picker: artillery or cavalry, next to the target hexagon
+  if(promo&&canAct){
+    var tx=X(promo.to),ty=Y(promo.to),dy=P?-1.25:1.25;
+    h.push('<rect class="ce" data-i="-1" x="'+f3(CX-VW)+'" y="'+f3(CY-VH)+'" width="'+f3(2*VW)+'" height="'+f3(2*VH)+'" fill="#000" fill-opacity=".28"/>');
+    h.push(piece(tx,ty,(P<<3)+1,.45,' pointer-events="none" opacity=".6"'));
+    [3,2].forEach(function(k,j){var px=tx+(j?.62:-.62),py=ty+dy;
+      h.push('<g class="pk" data-p="'+k+'"><circle cx="'+f3(px)+'" cy="'+f3(py)+'" r=".56" fill="#f7f4ea" stroke="'+GOLD+'" stroke-width=".07"/>'+piece(px,py,(P<<3)+k,.44,' pointer-events="none"')+'</g>')})}
+  h.push('</svg>');
+  $("board").innerHTML=h.join("");
+  var names=sd.map(function(x){return x.name}),st;
+  for(i=0;i<2;i++){var t=GAME.stats(s,i);$("s"+i).textContent=t.big;$("d"+i).textContent=t.text;
+    $("p"+i).className="pl"+(!over&&s.turn===i?" on":"")}
+  load(s);var chk=!over&&inCheck(P),onlyK=chk&&ms.length&&ms.every(function(m){return m&&(m&511)===s.kp[P]});
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)st=s.w===2?"Game over: draw.":"Game over: "+names[s.w]+" wins.";
+  else if(!humanTurn())st=names[P]+" to move (computer thinking…)";
+  else if(promo)st=names[P]+": choose artillery or cavalry for the promoted infantryman (click elsewhere to cancel).";
+  else if(chk&&onlyK)st=names[P]+": your king is in check and must move out of it.";
+  else if(chk&&CKANY)st=names[P]+": your king is in check: step him to safety, capture the checking piece or block its line.";
+  else if(chk)st=names[P]+": your king is in check but has no safe hexagon, so move another piece.";
+  else if(sel>=0)st=names[P]+": click a green dot or orange ring to move the selected "+KN[s.b[sel]&7]+", or select another piece.";
+  else st=names[P]+" to move: select a piece.";
+  $("status").textContent=st;
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT}
+function play(ns){hist.push(ns);redo=[];note="";sel=-1;promo=null;render();maybeAI()}
+function pickPromo(k){
+  if(!promo)return;var s=cur(),ms=legal(s);
+  for(var j=0;j<ms.length;j++){var m=ms[j];if((m&511)===promo.from&&((m>>9)&511)===promo.to&&(m>>18)===k){play(apply(s,m));return}}
+  promo=null;render()}
+function click(i){
+  if(over||busy||browsing()||!humanTurn())return;
+  var s=cur(),ms=legal(s),k,L=[];note="";
+  if(promo){promo=null;sel=-1;render();return}
+  for(k=0;k<ms.length;k++){var m=ms[k];if(m&&((m>>9)&511)===i&&(m&511)===sel)L.push(m)}
+  if(L.length===1){play(apply(s,L[0]));return}
+  if(L.length>1){promo={from:sel,to:i};render();return}
+  if(i>=0&&OW[s.b[i]]===s.turn){
+    if(sel===i)sel=-1;
+    else{sel=i;if(!ms.some(function(m){return (m&511)===i})){
+      load(s);note=(s.b[i]&7)===4?"The king has no safe hexagon to step to.":inCheck(s.turn)?(CKANY?"Your king is in check, and that piece can’t end the check.":"Your king is in check: move him out of check first."):"That "+KN[s.b[i]&7]+" has no legal move."}}}
+  else sel=-1;
+  render()}
+function maybeAI(){
+  if(over)return;
+  var c=cur(),ms=legal(c);
+  if(ms.length===1&&ms[0]===0){   // nothing to do but pass
+    setTimeout(function(){if(cur()===c&&!browsing()){hist.push(apply(c,0));redo=[];render();maybeAI()}},humanTurn()?700:60);return}
+  if($("mode").value!=="ai"||c.turn===+$("side").value)return;
+  busy=true;render();
+  setTimeout(function(){
+    var c=cur(),m=aiMove(c,+$("level").value);busy=false;
+    if(m!=null){hist.push(apply(c,m));redo=[]}
+    render();maybeAI()},60)}
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+function li(x){return"<li>"+(typeof x==="string"?x:x.t+"<ul>"+x.sub.map(li).join("")+"</ul>")+"</li>"}
+function rulesHTML(){$("rules").innerHTML=GAME.rules().map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("")}
+$("vr").innerHTML=SETUPS.map(function(u,i){return'<option value="'+i+'">'+u.name+(i?"":" (default)")+'</option>'}).join("");
+$("side").innerHTML=GAME.sides.map(function(x,i){return'<option value="'+i+'">You are '+x.name+'</option>'}).join("");
+for(var i=0;i<2;i++)$("n"+i).textContent=GAME.sides[i].name;
+$("board").onclick=function(e){var p=e.target.closest("[data-p]");if(p){pickPromo(+p.getAttribute("data-p"));return}
+  var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
+$("new").onclick=start;$("sim").onclick=runSim;$("showHL").onchange=render;
+$("mode").onchange=$("side").onchange=$("vr").onchange=$("ck").onchange=start;
+function aiSide(){return $("mode").value==="ai"&&cur().turn!==+$("side").value}
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  hist.push(redo.pop());
+  while(redo.length&&aiSide())hist.push(redo.pop());
+  note="";sel=-1;promo=null;render()};
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;note="";sel=-1;promo=null;render();maybeAI()};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+if(typeof window!=="undefined"&&window.__HX_TEST)window.__HX={newState:newState,legal:legal,apply:apply,aiMove:aiMove,cn:cn,cell:cell,
+  depth:function(){return LASTD},nodes:function(){return nodes},hist:function(){return hist},click:click,load:load,B:B,inCheck:inCheck,attacked:attacked,
+  setVar:function(v){VAR=v;CTRK=SETUPS[v].k},setCk:function(v){CKANY=v}};
+start();
+})();
+</script>
+</body>
+</html>
