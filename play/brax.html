@@ -1,0 +1,586 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Brax</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--cell:#dfe3cf;--edge:#b9bfa3;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1080px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:860px){.layout{grid-template-columns:minmax(0,600px) minmax(300px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:100%;max-width:600px;margin:0 auto;touch-action:manipulation}
+#board [data-i]{cursor:pointer}
+#braxbar{display:none}
+#braxbar.show{display:flex}
+button.ctl.brax{background:#e0803a;color:#fff;border-color:#c46a28;font-weight:700}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend">Click one of your pieces, then a green dot. A ringed dot is a capture, and a double ring marks the first piece taken in a double capture. Your pieces that can move get a thin dashed outline. When your move leaves you threatening an enemy piece and Brax is allowed, choose “Call Brax!” or “No Brax”. Orange rings mark the pieces a Brax forces to move, and dashed orange rings mark the pieces that threaten them. The big number next to each player is their pieces left. The gold rings and path mark the last move. Untick “Show highlights” to show only the board and pieces (moves are entered the same way).</p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <select id="side" aria-label="Your side"></select>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+  <label class="f"><input type="checkbox" id="showLast" checked> Show highlights</label>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="status" aria-live="polite"></div>
+<div class="bar" id="braxbar">
+  <button class="ctl brax" id="byes">Call Brax!</button>
+  <button class="ctl" id="bno">No Brax</button>
+  <button class="ctl" id="bcancel">Choose another move</button>
+</div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening moves <input id="simR" type="number" min="0" max="20" value="4"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+<details>
+<summary>How the computer plays</summary>
+<ul id="aiinfo"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - Brax rules, line colours of the board, move generation, the Brax rule
+   2. ENGINE           - alpha-beta computer opponent (iterative deepening, capture search), simulations
+   3. INTERFACE        - SVG board, click handling, controls
+   Points (x,y), x = 0..8 (columns a..i), y = 0..8 (y = 0 is the top, row 9). Point index p = y*9 + x.
+   Every segment between two neighbouring points is Blue (0) or Red (1). Board cells: 0 empty, 1 Blue, 2 Red.
+   Blue (side 0) starts on row 1 and moves first; Red (side 1) starts on row 9.
+   A move is {f:from, p:[points passed, last one = landing point], c:[captured points], bx:1 if Brax is called}.
+   A state is {b, turn, cnt:[pieces Blue, Red], bx:null or {f:[threatening points], t:[threatened points]} (a Brax the player to move must answer),
+               lk:[for Blue / Red: null, or the points of the pieces that called a Brax on several pieces (rule 6)], nc:plies since a capture, w:winner (-1 none, 2 draw), mv, ev}.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var W=9,NP=81,NOCAP=80,LONE=10;
+// line colours copied from the commercial board: B = blue, R = red
+var HROW=["RRBBRRBB","BRBRBRBR","BBRRBBRR","BRBRBRBR","RRBBRRBB","BRBRBRBR","BBRRBBRR","BRBRBRBR","RRBBRRBB"],   // segment (x,y)-(x+1,y)
+    VROW=["RRBRRRBRR","RBBBRBBBR","BRRRBRRRB","BBRBBBRBB","RRBRRRBRR","RBBBRBBBR","BRRRBRRRB","BBRBBBRBB"];        // segment (x,y)-(x,y+1)
+var ADJ=[],SEG=[];   // ADJ[p] = [q, colour, q, colour, ...]; SEG = [p, q, colour]
+(function(){
+  var x,y,p;for(p=0;p<NP;p++)ADJ.push([]);
+  function add(a,b,c){ADJ[a].push(b,c);ADJ[b].push(a,c);SEG.push([a,b,c])}
+  for(y=0;y<W;y++)for(x=0;x<W-1;x++)add(y*W+x,y*W+x+1,HROW[y][x]==="B"?0:1);
+  for(y=0;y<W-1;y++)for(x=0;x<W;x++)add(y*W+x,(y+1)*W+x,VROW[y][x]==="B"?0:1);
+})();
+var GAME={
+  title:"Brax",
+  subtitle:function(){return "Frederic Denham’s game of capture (1889), with its “braxing” rule. 8×8 board of red and blue lines, seven men each. Capture all the enemy men."},
+  sides:[{name:"Blue",fill:"#1f62d0",edge:"#0f3a86",shine:"#4f8ff0",line:"#2f9be0"},{name:"Red",fill:"#de2f2b",edge:"#8f1714",shine:"#f0605a",line:"#e8443c"}],
+  rules:[
+  {h:"Board and pieces",items:[
+    "The board is a grid of 8×8 squares. Pieces stand on the 81 points where lines meet and move along the lines. Every line segment between two neighbouring points is red or blue; each square has three sides of one colour and one of the other. The line pattern is the one of the commercial board (blue lines play the role of the black lines of the 1889 rules).",
+    "Each player has seven men, of their own colour, set on the seven inner points of their first row: Blue on row 1, Red on row 9. (The starred discs of the commercial set are for the three- and four-player team variants and are not used here.)",
+    "Blue moves first, then the players alternate, moving one piece per turn."]},
+  {h:"Moving",items:[
+    "Along lines of its own colour a piece moves one or two points. A two-point move must use own-colour lines for both steps; the second step may turn a right angle, but may not go back to the starting point.",
+    "Along lines of the opponent’s colour a piece moves only one point.",
+    "A piece never moves onto its own pieces and may not pass over any piece on a two-point move, with one exception: the double capture."]},
+  {h:"Capturing",items:[
+    "A piece captures an enemy by landing on it; the enemy is removed. Capturing is never compulsory.",
+    "Double capture: on a two-point move along its own colour, a piece may capture an enemy on the first point and another on the landing point.",
+    "A piece threatens an enemy if it could capture it on its next move."]},
+  {h:"Braxing",items:[
+    "After moving a piece of their own, a player who threatens one or more enemy pieces may call “Brax!”. Calling is optional, and the threat need not come from the piece just moved: a player can keep the right in reserve and call it on a later turn, as long as the threat still stands. Two pieces may threaten each other until one player finds it worth calling.",
+    "After a Brax, the opponent must move one of the threatened pieces (their choice if several are threatened) to a point where it is no longer threatened, or use it to capture a piece that threatens it. If no threatened piece can reach safety, any move of a threatened piece is allowed; if none can move at all, the opponent moves freely.",
+    "When a Brax threatened several pieces, the caller may not call Brax again until they have first moved a piece other than the one(s) that made the threat.",
+    "A player with a single piece left may no longer call Brax."]},
+  {h:"End of the game",items:[
+    "A player who captures all the opponent’s pieces wins. A player who cannot make any legal move loses.",
+    "Draw: when both players are down to a single man, play goes on for five moves each; if neither has captured the other by then, the game is drawn. After 40 moves each without any capture, the game ends: the player who has made more captures wins; with equal captures it is a draw (a house rule, not in the original rules)."]}],
+  ai:[
+    "Hard searches for up to about 2 seconds a move, deepening step by step; Medium looks three moves ahead; Easy looks one move ahead and plays more loosely. Every level finishes its look-ahead with the capture sequences still open, and considers calling Brax as part of each move.",
+    "Material counts most. It also values threats against enemy pieces, keeping its own pieces out of reach of enemy captures unless they are defended, mobility (two-point moves need lines of your own colour, so pieces standing on own-colour lines are freer), and central placement.",
+    "When ahead in pieces, it closes in on the remaining enemy pieces; when it is behind, it knows that 40 quiet moves each would hand the game to the opponent, so it looks for captures."],
+  stats:function(s,i){return{big:s.cnt[i],text:"· pieces"+(s.lk[i]?" · Brax locked":"")}},
+  describe:function(s){return moveText(s)}
+};
+function cn(p){return String.fromCharCode(97+p%W)+(W-Math.floor(p/W))}
+function nameOf(i){return GAME.sides[i].name}
+function newState(){
+  var b=new Int8Array(NP),x;
+  for(x=1;x<8;x++){b[8*W+x]=1;b[x]=2}
+  return{b:b,turn:0,cnt:[7,7],bx:null,lk:[null,null],nc:0,w:-1,mv:null,ev:""};
+}
+// every move of the piece on f for side P, ignoring the Brax restriction
+function pieceMoves(b,f,P,out){
+  var own=P+1,en=2-P,A=ADJ[f],k,j,q,v,B,r,vr,seen={},key;
+  for(k=0;k<A.length;k+=2){
+    q=A[k];v=b[q];
+    if(v!==own)out.push({f:f,p:[q],c:v?[q]:[]});
+    if(A[k+1]!==P||v===own)continue;
+    B=ADJ[q];
+    for(j=0;j<B.length;j+=2){
+      if(B[j+1]!==P)continue;r=B[j];if(r===f)continue;vr=b[r];
+      if(vr===own)continue;
+      if(v===0){key=r+":"+(vr?1:0);if(seen[key])continue;seen[key]=1;out.push({f:f,p:[q,r],c:vr?[r]:[]})}
+      else if(vr===en)out.push({f:f,p:[q,r],c:[q,r]});
+    }
+  }
+  return out;
+}
+function threats(b,f,P){   // enemy points the piece on f could capture next move
+  var ms=pieceMoves(b,f,P,[]),t=[],i,k;
+  for(i=0;i<ms.length;i++)for(k=0;k<ms[i].c.length;k++)if(t.indexOf(ms[i].c[k])<0)t.push(ms[i].c[k]);
+  return t;
+}
+function sideThreats(b,P){   // {t:[enemy points P threatens], f:[P's points that threaten something]}
+  var t=[],f=[],p,k,j,A,B,q,v,r,own=P+1,en=2-P,hit;
+  for(p=0;p<NP;p++)if(b[p]===own){
+    A=ADJ[p];hit=false;
+    for(k=0;k<A.length;k+=2){q=A[k];v=b[q];
+      if(v===en){hit=true;if(t.indexOf(q)<0)t.push(q)}
+      if(A[k+1]!==P||v===own)continue;
+      B=ADJ[q];
+      for(j=0;j<B.length;j+=2)if(B[j+1]===P){r=B[j];if(r!==p&&b[r]===en&&(v===0||v===en)){hit=true;if(t.indexOf(r)<0)t.push(r)}}
+    }
+    if(hit)f.push(p);
+  }
+  return{t:t,f:f};
+}
+function anyThreat(b,P){   // does P threaten any enemy piece?
+  var p,k,j,A,B,q,v,own=P+1,en=2-P;
+  for(p=0;p<NP;p++)if(b[p]===own){
+    A=ADJ[p];
+    for(k=0;k<A.length;k+=2){q=A[k];v=b[q];
+      if(v===en)return true;
+      if(A[k+1]!==P||v!==0)continue;
+      B=ADJ[q];
+      for(j=0;j<B.length;j+=2)if(B[j+1]===P&&B[j]!==p&&b[B[j]]===en)return true;
+    }
+  }
+  return false;
+}
+function attacked(b,t,P){   // can side P capture on point t?
+  var A=ADJ[t],k,j,q,v,B,own=P+1;
+  for(k=0;k<A.length;k+=2){q=A[k];v=b[q];
+    if(v===own)return true;
+    if(A[k+1]!==P||v===own)continue;
+    B=ADJ[q];
+    for(j=0;j<B.length;j+=2)if(B[j+1]===P&&B[j]!==t&&b[B[j]]===own&&(v===0||v===b[t]))return true;
+  }
+  return false;
+}
+function rawMoves(s){   // moves of the player to move, with the Brax restriction applied
+  var P=s.turn,own=P+1,b=s.b,all=[],p,i,k,m,ok,thr,bb,to;
+  for(p=0;p<NP;p++)if(b[p]===own)pieceMoves(b,p,P,all);
+  if(!s.bx)return all;
+  ok=[];thr=[];
+  for(i=0;i<all.length;i++){m=all[i];if(s.bx.t.indexOf(m.f)<0)continue;thr.push(m);
+    for(k=0;k<m.c.length;k++)if(s.bx.f.indexOf(m.c[k])>=0)break;
+    if(k<m.c.length){ok.push(m);continue}   // the threatened piece captures a threatening piece
+    bb=b.slice();bb[m.f]=0;for(k=0;k<m.c.length;k++)bb[m.c[k]]=0;to=m.p[m.p.length-1];bb[to]=own;
+    if(!attacked(bb,to,1-P))ok.push(m);   // reaches safety
+  }
+  return ok.length?ok:thr.length?thr:all;
+}
+// the position after move m; bx = 1 calls Brax (only legal if canBrax said so)
+function apply(s,m,bx){
+  var P=s.turn,b=s.b.slice(),cnt=s.cnt.slice(),en=1-P,to=m.p[m.p.length-1],i,ns,lk=s.lk.slice(),L0=s.lk[P];
+  b[m.f]=0;for(i=0;i<m.c.length;i++){b[m.c[i]]=0;cnt[en]--}b[to]=P+1;
+  // rule 6: the lock stays while a locking piece is the one moved, and ends once another piece moves
+  lk[P]=L0&&L0.indexOf(m.f)>=0?L0.map(function(q){return q===m.f?to:q}):null;
+  if(lk[en])lk[en]=lk[en].filter(function(q){return b[q]===en+1});if(lk[en]&&!lk[en].length)lk[en]=null;
+  ns={b:b,turn:en,cnt:cnt,bx:null,lk:lk,nc:m.c.length?0:s.nc+1,w:-1,mv:{f:m.f,p:m.p,c:m.c,bx:bx?1:0,by:P},ev:""};
+  if(bx){ns.bx=sideThreats(b,P);if(ns.bx.t.length>1)lk[P]=ns.bx.f.slice()}
+  if(cnt[en]===0){ns.w=P;ns.why=1}
+  else if(cnt[0]===1&&cnt[1]===1&&(ns.lone=(m.c.length?0:(s.lone||0))+1)>LONE){ns.w=2;ns.why=2}
+  else if(ns.nc>=NOCAP){ns.w=cnt[0]>cnt[1]?0:cnt[1]>cnt[0]?1:2;ns.why=ns.w===2?3:5}
+  return ns;
+}
+function canBrax(s,m){   // may the player to move call Brax after move m?
+  var P=s.turn,to=m.p[m.p.length-1],b;
+  if(s.cnt[P]<2||s.cnt[1-P]-m.c.length<1)return false;   // rule 8: a single piece cannot brax
+  if(s.lk[P]&&s.lk[P].indexOf(m.f)>=0)return false;       // rule 6
+  b=s.b.slice();b[m.f]=0;for(var i=0;i<m.c.length;i++)b[m.c[i]]=0;b[to]=P+1;
+  return anyThreat(b,P);
+}
+function legal(s){   // every legal move with its resulting position: [{m, bx, ns}]
+  var out=[];if(s.w>=0)return out;
+  rawMoves(s).forEach(function(m){
+    out.push({m:m,bx:0,ns:apply(s,m,0)});
+    if(canBrax(s,m))out.push({m:m,bx:1,ns:apply(s,m,1)});
+  });
+  return out;
+}
+// mark a position whose player to move is stuck as lost for them
+function settle(s){if(s.w<0&&!rawMoves(s).length){s.w=1-s.turn;s.why=4}return s}
+function moveText(s){   // description of the move that led to s, and of how the game ended
+  var m=s.mv,P,en,txt="";if(!m)return"";P=m.by;en=1-P;
+  txt=nameOf(P)+" moved "+cn(m.f)+"–"+m.p.map(cn).join("–")+(m.c.length?(m.c.length>1?", a double capture of ":", capturing ")+m.c.map(cn).join(" and "):"")+".";
+  if(s.bx)txt+=" Brax! "+nameOf(en)+" must move "+(s.bx.t.length>1?"one of the pieces on "+s.bx.t.map(cn).join(", "):"the piece on "+cn(s.bx.t[0]))+" to safety, or capture a threatening piece with it.";
+  txt+=["",""+" "+nameOf(P)+" has captured every enemy piece and wins!"," One man each and five moves each without a capture: the game is a draw."," Forty moves each without a capture and equal captures: the game is a draw."," "+nameOf(en)+" has no legal move and loses.",""][s.why||0];
+  if(s.why===5)txt+=" Forty moves each without a capture: "+nameOf(s.w)+" has made more captures ("+(7-s.cnt[1-s.w])+" to "+(7-s.cnt[s.w])+") and wins.";
+  return txt;
+}
+
+/* ================================ 2. ENGINE ================================ */
+var CX=[],CY=[];for(var p0=0;p0<NP;p0++){CX.push(p0%W);CY.push(Math.floor(p0/W))}
+var OWNL=[];   // number of lines of each colour at each point: OWNL[p*2+colour]
+for(p0=0;p0<NP;p0++){OWNL.push(0,0);}
+for(p0=0;p0<NP;p0++)for(var k0=1;k0<ADJ[p0].length;k0+=2)OWNL[p0*2+ADJ[p0][k0]]++;
+// evaluation from the point of view of the player to move
+var EB=[new Int8Array(NP),new Int8Array(NP)];
+function evalS(s){
+  var P=s.turn,b=s.b,sc=[0,0],att=[new Int8Array(NP),new Int8Array(NP)],cov=[new Int8Array(NP),new Int8Array(NP)],pcs=[[],[]],i,p,Q,ms,k,c,bb,mob;
+  for(Q=0;Q<2;Q++){
+    // cover: points an own piece could capture on if an enemy stood there (other own pieces counted as enemies)
+    bb=EB[Q];for(p=0;p<NP;p++)bb[p]=b[p]===Q+1?2-Q:b[p];
+    mob=0;
+    for(p=0;p<NP;p++)if(b[p]===Q+1){pcs[Q].push(p);
+      ms=pieceMoves(b,p,Q,[]);mob+=ms.length;
+      for(i=0;i<ms.length;i++)for(k=0;k<ms[i].c.length;k++)att[Q][ms[i].c[k]]++;
+      bb[p]=Q+1;ms=pieceMoves(bb,p,Q,[]);bb[p]=2-Q;
+      for(i=0;i<ms.length;i++)cov[Q][ms[i].p[ms[i].p.length-1]]=1;
+      sc[Q]+=3*OWNL[p*2+Q]-.75*(Math.abs(CX[p]-4)+Math.abs(CY[p]-4))+1.5*(Q?CY[p]:8-CY[p]);
+    }
+    sc[Q]+=100*s.cnt[Q]+1.5*mob;
+  }
+  for(Q=0;Q<2;Q++)pcs[Q].forEach(function(t){
+    if(!att[1-Q][t])return;
+    sc[Q]-=Q===P?6:cov[Q][t]?20:55;   // the side to move can still react
+  });
+  // when ahead, close in on the enemy
+  for(Q=0;Q<2;Q++)if(s.cnt[Q]>s.cnt[1-Q]){
+    var tot=0;pcs[1-Q].forEach(function(e){var best=99;pcs[Q].forEach(function(a){var d=Math.abs(CX[a]-CX[e])+Math.abs(CY[a]-CY[e]);if(d<best)best=d});tot+=best});
+    sc[Q]-=4*tot;
+  }
+  return sc[P]-sc[1-P];
+}
+var NODES=0,DEADLINE=0,ABORT=false;
+function term(s,ply){return s.w===2?-60*(s.cnt[s.turn]-s.cnt[1-s.turn]):(s.w===s.turn?1:-1)*(10000-ply)}   // a draw is bad for the side ahead
+function order(ms){   // captures first (more and earlier first), then Brax calls
+  ms.forEach(function(x){x.o=x.m.c.length*100+x.bx*10+Math.random()});
+  ms.sort(function(a,b){return b.o-a.o});return ms;
+}
+function qs(s,al,be,ply,qd){
+  if(s.w>=0)return term(s,ply);
+  if((++NODES&1023)===0&&Date.now()>DEADLINE)ABORT=true;
+  var stand=evalS(s);
+  if(qd<=0||stand>=be&&!s.bx)return stand;
+  if(stand>al&&!s.bx)al=stand;
+  var ms=rawMoves(s),best=s.bx?-1e9:stand,i,v,any=false;
+  if(!ms.length)return -(10000-ply);
+  for(i=0;i<ms.length;i++){
+    if(!ms[i].c.length&&!s.bx)continue;
+    if(s.bx&&!ms[i].c.length&&qd<3)continue;
+    any=true;
+    v=-qs(apply(s,ms[i],0),-be,-al,ply+1,qd-1);
+    if(v>best)best=v;if(best>al)al=best;if(al>=be)break;
+  }
+  return any||!s.bx?best:stand;
+}
+function nega(s,d,al,be,ply){
+  if(s.w>=0)return term(s,ply);
+  if(d<=0)return qs(s,al,be,ply,4);
+  if((++NODES&1023)===0&&Date.now()>DEADLINE)ABORT=true;
+  if(ABORT)return 0;
+  var ms=order(legal(s)),best=-1e9,i,v;
+  if(!ms.length)return -(10000-ply);
+  for(i=0;i<ms.length;i++){
+    v=-nega(ms[i].ns,d-1,-be,-al,ply+1);
+    if(ABORT)return 0;
+    if(v>best)best=v;if(best>al)al=best;if(al>=be)break;
+  }
+  return best;
+}
+var NOISE=[0,40,6,1];
+function aiMove(s){
+  var lv=+$("level").value,ms=order(legal(s)),i,v,best,pick=null,d,dmax,bestPrev=null;
+  if(!ms.length)return null;
+  for(i=0;i<ms.length;i++)if(ms[i].ns.w===s.turn)return ms[i];   // a move that wins right now
+  NODES=0;ABORT=false;
+  if(lv===1){DEADLINE=Date.now()+400;dmax=1}
+  else if(lv===2){DEADLINE=Date.now()+1200;dmax=3}
+  else{DEADLINE=Date.now()+2000;dmax=30}
+  for(d=1;d<=dmax;d++){
+    if(bestPrev){ms.splice(ms.indexOf(bestPrev),1);ms.unshift(bestPrev)}
+    best=-1e9;var cand=null,al=-1e9;
+    for(i=0;i<ms.length;i++){
+      v=-nega(ms[i].ns,d-1,-1e9,-al+NOISE[lv],1);
+      if(ABORT)break;
+      v+=Math.random()*NOISE[lv];
+      if(v>best){best=v;cand=ms[i]}
+      if(best-NOISE[lv]>al)al=best-NOISE[lv];
+    }
+    if(ABORT){if(!pick)pick=cand;break}
+    pick=cand;bestPrev=cand;
+    if(best>9000||Date.now()>DEADLINE)break;
+  }
+  return pick||ms[0];
+}
+var sim=null,LOCK=["mode","side","level","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast"];
+function runSim(){   // computer vs computer, to look for first/second-player advantage
+  if(sim){sim.stop=true;return}
+  var CAP=400,me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
+      done=0,w=[0,0,0],un=0,g=newState(),plies=0,lvName=$("level").options[$("level").selectedIndex].text,nm=GAME.sides.map(function(x){return x.name});
+  pend=null;sel=-1;route=null;
+  LOCK.forEach(function(i){$(i).disabled=true});
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function finish(stopped){
+    sim=null;$("sim").textContent="Simulation";
+    ["mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("side").disabled=$("mode").value==="2p";
+    var mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games at "+lvName+" level (computer vs computer), first "+RND+" moves random.\n"+
+      "First player ("+nm[0]+") won "+pc(w[0])+" ("+w[0]+" games, margin ±"+mg+" points at 95% confidence). Second player ("+nm[1]+") won "+pc(w[1])+" ("+w[1]+" games)."+(w[2]?" Draws: "+w[2]+".":"")+(un?" Unfinished: "+un+".":"");
+    render();
+  }
+  function stepSim(){
+    if(me.stop){finish(true);return}
+    var t0=Date.now(),m,ms;
+    while(Date.now()-t0<40){
+      if(g.w>=0||plies>=CAP){
+        if(g.w>=0)w[g.w]++;else un++;
+        done++;g=newState();plies=0;
+        if(done>=TOTALG){finish(false);return}
+        continue;
+      }
+      if(plies<RND){ms=legal(g);m=ms[Math.floor(Math.random()*ms.length)]}
+      else m=aiMove(g);
+      if(!m){g.w=1-g.turn;continue}
+      g=settle(m.ns);plies++;
+    }
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG;
+    setTimeout(stepSim,0);
+  }
+  stepSim();
+}
+
+/* =============================== 3. INTERFACE =============================== */
+var hist,redo=[],view=null,over,busy,note="",sel=-1,route=null,pend=null;   // route: moves to one point by different paths; pend: move waiting for the Brax choice
+var GREEN="#2e9e4f",GOLD="#e0a800",ORANGE="#e0803a",PURPLE="#a456c6",FIELD="#c3e2b3";
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";sel=-1;route=null;pend=null;render();
+}
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if($("mode").value==="ai"){
+    j=k;while(j>=0&&j<Ln.length&&Ln[j].w<0&&Ln[j].turn!==+$("side").value)j+=dir;
+    if(j>=0&&j<Ln.length)k=j;
+  }
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";over=false;render();maybeAI();
+}
+function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").value}
+function start(){
+  $("gsub").textContent=GAME.subtitle();
+  hist=[newState()];redo=[];view=null;note="";sel=-1;route=null;pend=null;$("level").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI();
+}
+function piece(h,p,Q){
+  var x=CX[p],y=CY[p],sd=GAME.sides[Q],id="g"+Q;
+  h.push('<ellipse cx="'+(x+.04)+'" cy="'+(y+.08)+'" rx=".37" ry=".35" fill="#000" fill-opacity=".28"/>');
+  h.push('<circle cx="'+x+'" cy="'+(y+.03)+'" r=".36" fill="'+sd.edge+'"/>');   // flat disc: rim, then face
+  h.push('<circle cx="'+x+'" cy="'+(y-.02)+'" r=".355" fill="url(#'+id+')"/>');
+}
+function render(){
+  var br=browsing(),s=shown(),sd=GAME.sides,h=[],P=s.turn,i,k,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,mv=s.mv,M=1.25,HLT=$("showLast").checked,
+      bs=s;   // board shown: the position after a move that waits for the Brax choice
+  if(pend&&!br){bs=pend.n;mv=bs.mv}
+  over=s.w>=0;
+  h.push('<svg viewBox="'+(-M)+' '+(-M)+' '+(8+2*M)+' '+(8+2*M)+'" role="img" aria-label="Brax board">');
+  h.push('<defs>'+sd.map(function(x,q){return'<linearGradient id="g'+q+'" x1="0" y1="0" x2=".7" y2="1"><stop offset="0" stop-color="'+x.shine+'"/><stop offset=".35" stop-color="'+x.fill+'"/><stop offset="1" stop-color="'+x.fill+'"/></linearGradient>'}).join("")+'</defs>');
+  h.push('<rect x="-.62" y="-.62" width="9.24" height="9.24" rx=".12" fill="'+sd[1].line+'"/>');
+  h.push('<rect x="-.5" y="-.5" width="9" height="9" fill="'+FIELD+'"/>');
+  (function(){   // coordinates: letters = columns (top and bottom), numbers = rows (left and right), row 1 at the bottom
+    function lab(x,y,t){h.push('<text x="'+x+'" y="'+y+'" font-size=".38" text-anchor="middle" dominant-baseline="central" fill="var(--mute)" pointer-events="none">'+t+'</text>')}
+    for(var c=0;c<W;c++){var Lt=String.fromCharCode(97+c);lab(c,-.95,Lt);lab(c,8.95,Lt)}
+    for(var r=0;r<W;r++){lab(-.95,r,W-r);lab(8.95,r,W-r)}
+  })();
+  // line segments and purple crossings
+  SEG.forEach(function(g){var a=g[0],b=g[1],hzz=CY[a]===CY[b],t=.14;
+    h.push('<rect x="'+(hzz?CX[a]:CX[a]-t)+'" y="'+(hzz?CY[a]-t:CY[a])+'" width="'+(hzz?1:2*t)+'" height="'+(hzz?2*t:1)+'" fill="'+sd[g[2]].line+'"/>')});
+  for(i=0;i<NP;i++)h.push('<rect x="'+(CX[i]-.15)+'" y="'+(CY[i]-.15)+'" width=".3" height=".3" fill="'+PURPLE+'"/>');
+  var canAct=!br&&!over&&humanTurn()&&!busy&&!pend,ms=canAct?rawMoves(s):[],mine={},tg=[];
+  ms.forEach(function(m){mine[m.f]=1});
+  if(canAct&&sel>=0)tg=ms.filter(function(m){return m.f===sel});
+  // last move: gold path under the pieces
+  if(HLT&&mv){var pts=[mv.f].concat(mv.p).map(function(q){return CX[q]+","+CY[q]}).join(" ");
+    h.push('<polyline points="'+pts+'" fill="none" stroke="'+GOLD+'" stroke-width=".1" stroke-linecap="round" stroke-linejoin="round" stroke-opacity=".9"/>');
+    h.push('<circle cx="'+CX[mv.f]+'" cy="'+CY[mv.f]+'" r=".2" fill="none" stroke="'+GOLD+'" stroke-width=".07"/>');}
+  for(i=0;i<NP;i++)if(bs.b[i])piece(h,i,bs.b[i]-1);
+  if(HLT){
+    if(mv){var to=mv.p[mv.p.length-1];h.push('<circle cx="'+CX[to]+'" cy="'+CY[to]+'" r=".44" fill="none" stroke="'+GOLD+'" stroke-width=".07"/>')}
+    var bxi=pend&&!br?pend.x:s.bx;
+    if(bxi){bxi.t.forEach(function(q){h.push('<circle cx="'+CX[q]+'" cy="'+CY[q]+'" r=".46" fill="none" stroke="'+ORANGE+'" stroke-width=".09"/>')});
+      bxi.f.forEach(function(q){h.push('<circle cx="'+CX[q]+'" cy="'+CY[q]+'" r=".46" fill="none" stroke="'+ORANGE+'" stroke-width=".06" stroke-dasharray=".12 .08"/>')});}
+    if(canAct){
+      Object.keys(mine).forEach(function(q){q=+q;if(q!==sel)h.push('<circle cx="'+CX[q]+'" cy="'+CY[q]+'" r=".4" fill="none" stroke="#1f2a1c" stroke-opacity=".55" stroke-width=".035" stroke-dasharray=".09 .07"/>')});
+      if(sel>=0)h.push('<circle cx="'+CX[sel]+'" cy="'+CY[sel]+'" r=".44" fill="none" stroke="#fff" stroke-width=".08"/><circle cx="'+CX[sel]+'" cy="'+CY[sel]+'" r=".49" fill="none" stroke="#1f2a1c" stroke-width=".04"/>');
+      if(route)route.forEach(function(m){var q=m.p[0];h.push('<circle cx="'+CX[q]+'" cy="'+CY[q]+'" r=".16" fill="'+GREEN+'" stroke="#fff" stroke-width=".04"/>')});
+      else tg.forEach(function(m){var q=m.p[m.p.length-1];
+        if(m.c.length)h.push('<circle cx="'+CX[q]+'" cy="'+CY[q]+'" r=".42" fill="none" stroke="'+GREEN+'" stroke-width=".08"/>');
+        if(m.c.length>1)h.push('<circle cx="'+CX[m.p[0]]+'" cy="'+CY[m.p[0]]+'" r=".42" fill="none" stroke="'+GREEN+'" stroke-width=".05"/><circle cx="'+CX[m.p[0]]+'" cy="'+CY[m.p[0]]+'" r=".3" fill="none" stroke="'+GREEN+'" stroke-width=".05"/>');
+        h.push('<circle cx="'+CX[q]+'" cy="'+CY[q]+'" r=".13" fill="'+GREEN+'" stroke="#fff" stroke-width=".03"/>')});
+    }
+  }
+  for(i=0;i<NP;i++)h.push('<circle data-i="'+i+'" cx="'+CX[i]+'" cy="'+CY[i]+'" r=".5" fill="#000" fill-opacity="0"/>');
+  h.push('</svg>');
+  $("board").innerHTML=h.join("");
+  var names=sd.map(function(x){return x.name}),st;
+  for(i=0;i<2;i++){var t=GAME.stats(bs,i);$("s"+i).textContent=t.big;$("d"+i).textContent=t.text;
+    $("p"+i).className="pl"+(!over&&s.turn===i?" on":"")}
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)st=s.w===2?"Game over: draw.":"Game over: "+names[s.w]+" wins.";
+  else if(pend)st=names[P]+": you threaten "+pend.x.t.map(cn).join(", ")+". Call Brax?";
+  else if(!humanTurn())st=names[P]+" to move (computer thinking…)";
+  else if(route)st=names[P]+": two routes lead there. Click the point to pass through ("+route.map(function(m){return cn(m.p[0])+(m.c.length>1?", double capture":"")}).join(" or ")+").";
+  else if(s.bx)st="Brax! "+names[P]+" must move a threatened piece ("+s.bx.t.map(cn).join(", ")+") to safety, or capture a threatening piece with it"+(rawMoves(s).some(function(m){return s.bx.t.indexOf(m.f)>=0})?".":". None can move, so any move is allowed.");
+  else if(sel>=0)st=names[P]+": choose where the piece on "+cn(sel)+" goes.";
+  else st=names[P]+" to move: pick one of your pieces.";
+  $("status").textContent=st;
+  $("braxbar").className="bar"+(pend&&!br?" show":"");
+  $("last").textContent=(GAME.describe(pend&&!br?pend.n:s)+" "+note).trim();
+  $("undo").disabled=lock||!(br||hist.length>=2||pend);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT;
+}
+function play(ns){hist.push(settle(ns));redo=[];note="";sel=-1;route=null;pend=null;render();maybeAI()}
+function choose(m){   // a move is picked: ask about Brax if it can be called
+  var s=cur();route=null;
+  if(canBrax(s,m)){var n=apply(s,m,0);pend={m:m,n:n,x:sideThreats(n.b,s.turn)};sel=-1;render();return}
+  play(apply(s,m,0));
+}
+function click(i){
+  if(over||busy||browsing()||!humanTurn()||pend)return;
+  var s=cur(),P=s.turn,ms=rawMoves(s),tg,k;note="";
+  if(route){
+    for(k=0;k<route.length;k++)if(route[k].p[0]===i){choose(route[k]);return}
+    route=null;
+  }
+  if(sel>=0){
+    if(i===sel){sel=-1;render();return}
+    tg=ms.filter(function(m){return m.f===sel&&m.p[m.p.length-1]===i});
+    if(tg.length===1){choose(tg[0]);return}
+    if(tg.length>1){route=tg;render();return}
+  }
+  if(s.b[i]===P+1){
+    if(ms.some(function(m){return m.f===i}))sel=i;
+    else{sel=-1;note=s.bx?"Brax was called: move one of the threatened pieces ("+s.bx.t.map(cn).join(", ")+") to safety, or capture a threatening piece with it.":"That piece is blocked."}
+  }else{
+    note=sel>=0?"That is not a legal move for the piece on "+cn(sel)+". Two-point moves need lines of your own colour for both steps.":s.b[i]?"That piece belongs to "+nameOf(s.b[i]-1)+".":"Click one of your pieces first.";
+  }
+  render();
+}
+function maybeAI(){
+  if(over||$("mode").value!=="ai"||cur().turn===+$("side").value)return;
+  busy=true;render();
+  setTimeout(function(){
+    var c=cur(),m=aiMove(c);busy=false;
+    if(m){hist.push(settle(m.ns));redo=[]}else{c.w=1-c.turn}
+    render();maybeAI();
+  },60);
+}
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+function li(x){return"<li>"+(typeof x==="string"?x:x.t+"<ul>"+x.sub.map(li).join("")+"</ul>")+"</li>"}
+$("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+$("aiinfo").innerHTML=GAME.ai.map(li).join("");
+$("side").innerHTML=GAME.sides.map(function(x,i){return'<option value="'+i+'">You are '+x.name+(i?"":" (first)")+'</option>'}).join("");
+for(var i=0;i<2;i++)$("n"+i).textContent=GAME.sides[i].name;
+$("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
+$("new").onclick=start;$("sim").onclick=runSim;$("showLast").onchange=render;
+$("byes").onclick=function(){if(pend)play(apply(cur(),pend.m,1))};
+$("bno").onclick=function(){if(pend)play(pend.n)};
+$("bcancel").onclick=function(){pend=null;sel=-1;render()};
+$("mode").onchange=$("side").onchange=start;
+function aiSide(){return $("mode").value==="ai"&&cur().turn!==+$("side").value}
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  pend=null;sel=-1;route=null;
+  hist.push(redo.pop());
+  while(redo.length&&aiSide())hist.push(redo.pop());
+  note="";render();
+};
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(pend){pend=null;sel=-1;render();return}
+  if(hist.length<2)return;
+  sel=-1;route=null;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;note="";render();maybeAI();
+};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+start();
+})();
+</script>
+</body>
+</html>
