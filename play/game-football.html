@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>The Game of Football</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--cell:#dfe3cf;--edge:#b9bfa3;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1080px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:860px){.layout{grid-template-columns:minmax(0,600px) minmax(300px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:100%;max-width:600px;margin:0 auto;touch-action:manipulation}
+#board .sl{cursor:pointer}
+#board .sl .pv{opacity:0;transition:opacity .08s}
+#board .sl:hover .pv{opacity:.55}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend">Click one of your men, then the square to move to; green dots mark the legal squares. A jump is compulsory: when one is possible, the men that can jump are ringed in green. For a multiple jump, click each landing square in turn (the rest is filled in once only one route is left). The soccer ball marks the ball: loose on its square, or carried by the man it sits on. The gold outlines mark the last move’s route. Untick “Show highlights” to show only the board and pieces (moves are entered the same way).</p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <select id="side" aria-label="Your side"></select>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+  <label class="f"><input type="checkbox" id="showLast" checked> Show highlights</label>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="status" aria-live="polite"></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening moves <input id="simR" type="number" min="0" max="20" value="4"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - The Game of Football rules, board geometry, move generation
+   2. ENGINE           - alpha-beta computer opponent, simulations
+   3. INTERFACE        - SVG board, click handling, controls
+   Board: 7x7, columns a-g (c = 0..6), rows 1-7 (r = 0..6, row 1 at the bottom, White's side). Square i = r*7+c.
+   The four corners are goals: a1 and g1 are White's goals (Red scores there), a7 and g7 are Red's goals (White scores there).
+   A board is an array of 49 strings: "" empty, "w" a White man, "r" a Red man.
+   bp is the ball's square: if a man stands there he carries the ball, otherwise the ball lies loose on that square.
+   A move descriptor is {p:[squares visited, origin first], c:[squares jumped over]}; a move is {m, ns:resulting state}.
+   A state is {b, bp, turn (0 White, 1 Red), w:winner (-1 none, 0 White, 1 Red, 2 draw), pa:previous state,
+               q:plies since the last capture or change of ball, key, ml:cached legal move descriptors, mv:last move, ev:text}.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var SZ=7,NSQ=49,SQC=[],SQR=[],NB=[],JP=[],GOAL=[],SCORE=[[],[]];
+var DRAW={rep:3,quiet:60};   // draw on threefold repetition, or after 60 plies (30 moves each) with no capture and no change of ball (0 = off)
+var COL={w:0,r:1},CH=["w","r"];
+var START=[["b1","c1","d1","e1","f1","c2","d2","e2","a3","d3","g3"],["b7","c7","d7","e7","f7","c6","d6","e6","a5","d5","g5"]],BALL0="d4";
+var GAME={
+  title:"The Game of Football",
+  subtitle:function(){return "An uncredited Parker Brothers game from 1892. 7×7 field with a goal in each corner, eleven men a side and one ball: take the ball by jumping it, then carry it into one of the two goals on the far side."},
+  sides:[{name:"White",fill:"#F2E5C8",edge:"#8f7f5c",ink:"#4a3a2a",goal:"#e9dcbc"},{name:"Red",fill:"#A84A3A",edge:"#5e2219",ink:"#F2E5C8",goal:"#b8584a"}],
+  rules:[
+  {h:"Board",items:[
+    "A 7×7 field. The four corner squares are goals: a1 and g1 are White’s goals, a7 and g7 are Red’s goals.",
+    "Each player has eleven men, set up on the ringed squares of their colour: White on b1–f1, c2–e2, a3, d3 and g3; Red on b7–f7, c6–e6, a5, d5 and g5. The ball starts loose on d4, the centre square."]},
+  {h:"Moving",items:[
+    "The players move alternately; White moves first. On a turn a player moves one man.",
+    "A man moves one square in any direction except diagonally (up, down, left or right) to an empty square. Men may never enter a goal, except the man carrying the ball when he scores.",
+    "The loose ball blocks its square: a man cannot step onto it, only jump over it."]},
+  {h:"Jumping",items:[
+    "A man can jump, in a straight line up, down, left or right, over an enemy man next to him onto the vacant square right behind. The man jumped over is taken from the board.",
+    "When the men stand on alternate squares, several can be jumped in one turn: after a jump, if the same man can jump again he must go on.",
+    "A jump must always be made when possible. If several jumps are possible, you choose which one.",
+    "The ball is taken by jumping over it while it lies loose: it is then placed on top of the man who jumped it, and he carries it from then on.",
+    "The opposition can jump the man with the ball: he is taken from the board and the ball is placed on top of the man who jumped him (in a multiple jump, the man who made it keeps the ball)."]},
+  {h:"End of the game",items:[
+    "The game is won by carrying the ball into one of the two goals on the opposite side of the board: a7 or g7 for White, a1 or g1 for Red. The man with the ball can step into the goal, or land there with a jump (which ends the jump).",
+    "Added for this version (the rules do not cover it): a player who cannot move on their turn, because they have no men left or none of them can move, loses.",
+    "Draw (also added, the rules give none): the same position with the same player to move occurs for the third time, or 30 moves by each player pass with no man jumped and no change of ball."]},
+  {h:"Choices made for this version",items:[
+    "The rules say only that the first move is optional; here White always moves first.",
+    "Jumps follow the moving rule (no diagonal jumps), only enemy men can be jumped, and a man jumped over is removed at once.",
+    "Jumping the ball counts as a jump, so it is compulsory too."]}],
+  stats:function(s,i){var n=0,k;for(k=0;k<NSQ;k++)if(s.b[k]===CH[i])n++;
+    return{big:n,text:s.b[s.bp]===CH[i]?"· has the ball · men:":"· men:"}},
+  describe:function(s){return s.ev||""}
+};
+function sq(n){return (+n.slice(1)-1)*SZ+(n.charCodeAt(0)-97)}
+function build(){
+  var r,c,d,D=[[0,1],[1,0],[0,-1],[-1,0]];
+  SQC=[];SQR=[];NB=[];JP=[];GOAL=[];SCORE=[[],[]];
+  for(r=0;r<SZ;r++)for(c=0;c<SZ;c++){SQC.push(c);SQR.push(r)}
+  function at(c,r){return c<0||r<0||c>=SZ||r>=SZ?-1:r*SZ+c}
+  for(var i=0;i<NSQ;i++){NB.push([]);JP.push([]);
+    for(d=0;d<4;d++){NB[i].push(at(SQC[i]+D[d][0],SQR[i]+D[d][1]));JP[i].push(at(SQC[i]+2*D[d][0],SQR[i]+2*D[d][1]))}
+    var corner=(SQC[i]===0||SQC[i]===SZ-1)&&(SQR[i]===0||SQR[i]===SZ-1);
+    GOAL.push(corner);SCORE[0].push(corner&&SQR[i]===SZ-1);SCORE[1].push(corner&&SQR[i]===0);
+  }
+}
+function sname(i){return String.fromCharCode(97+SQC[i])+(SQR[i]+1)}
+function nameOf(P){return GAME.sides[P].name}
+function mk(b,bp,turn,pa,mv,ev,reset,win){
+  var s={b:b,bp:bp,turn:turn,w:-1,pa:pa,q:reset||!pa?0:pa.q+1,key:b.map(function(x){return x||"."}).join("")+bp+"/"+turn,ml:null,mv:mv,ev:ev||""};
+  if(win){s.w=1-turn;return s}
+  if(DRAW.quiet&&s.q>=DRAW.quiet){s.w=2;s.ev=(s.ev+" "+(DRAW.quiet/2)+" moves each without a jump or a change of ball: the game is a draw.").trim();return s}
+  if(DRAW.rep&&s.q>=4){var n=1,a=pa,k=1;
+    for(;a&&k<=s.q;a=a.pa,k++)if(!(k&1)&&a.key===s.key&&++n>=DRAW.rep){s.w=2;s.ev=(s.ev+" The same position has occurred three times: the game is a draw.").trim();return s}}
+  if(!gen(s).length){s.w=1-turn;s.ev=(s.ev+" "+nameOf(turn)+" cannot move: "+nameOf(1-turn)+" wins!").trim()}
+  return s;
+}
+function newState(){
+  var b=[],i;for(i=0;i<NSQ;i++)b.push("");
+  START.forEach(function(L,P){L.forEach(function(n){b[sq(n)]=CH[P]})});
+  return mk(b,sq(BALL0),0,null,null,"");
+}
+// all jump sequences of a man of colour me now standing on at (bb: board with the jumps so far applied; loose: loose-ball square or -1; has: carrying the ball)
+function jumpDFS(bb,at,me,loose,has,bp,path,jumped,out){
+  var ext=false,d,o,t,enemy,nh,nb;
+  for(d=0;d<4;d++){o=NB[at][d];t=JP[at][d];
+    if(t<0||bb[t]||t===loose)continue;
+    enemy=bb[o]&&bb[o]!==me;
+    if(!enemy&&o!==loose)continue;
+    nh=has||o===loose||(enemy&&o===bp);
+    if(GOAL[t]){if(nh&&SCORE[COL[me]][t]){ext=true;out.push({p:path.concat(t),c:jumped.concat(o)})}continue}
+    ext=true;
+    nb=bb;if(enemy){nb=bb.slice();nb[o]=""}
+    jumpDFS(nb,t,me,o===loose?-1:loose,nh,bp,path.concat(t),jumped.concat(o),out);
+  }
+  if(!ext&&jumped.length)out.push({p:path,c:jumped});
+}
+function gen(s){
+  if(s.ml)return s.ml;
+  var b=s.b,P=s.turn,me=CH[P],loose=b[s.bp]?-1:s.bp,jumps=[],quiet=[],i,d,t,bb;
+  for(i=0;i<NSQ;i++){if(b[i]!==me)continue;
+    bb=b.slice();bb[i]="";jumpDFS(bb,i,me,loose,s.bp===i,s.bp,[i],[],jumps);
+  }
+  if(jumps.length)return s.ml=jumps;
+  for(i=0;i<NSQ;i++){if(b[i]!==me)continue;
+    for(d=0;d<4;d++){t=NB[i][d];if(t<0||b[t]||t===loose)continue;
+      if(GOAL[t]&&!(s.bp===i&&SCORE[P][t]))continue;
+      quiet.push({p:[i,t],c:[]})}
+  }
+  return s.ml=quiet;
+}
+function apply(s,m){
+  var b=s.b.slice(),P=s.turn,p=m.p,me=CH[P],to=p[p.length-1],bp=s.bp,loose=b[bp]?-1:bp,had=bp===p[0],i,o,men=0,got="",win,txt;
+  b[p[0]]="";
+  for(i=0;i<m.c.length;i++){o=m.c[i];
+    if(o===loose){got="loose";loose=-1}
+    else{if(o===bp)got="man";b[o]="";men++}}
+  b[to]=me;
+  if(had||got)bp=to;
+  win=GOAL[to];
+  var it=[];if(men)it.push(men===1?"a man":men+" men");if(got)it.push("the ball");
+  txt=nameOf(P)+(m.c.length?" jumped ":" moved ")+p.map(sname).join(m.c.length?"×":"–")+(it.length?", taking "+it.join(" and "):"")+".";
+  if(win)txt+=" Goal! "+nameOf(P)+" wins!";
+  return mk(b,bp,1-P,s,{p:p,c:m.c,by:P,ball:!!got},txt,m.c.length>0,win);
+}
+function legal(s){if(s.w>=0)return[];return gen(s).map(function(m){return{m:m,ns:apply(s,m)}})}
+
+/* ================================ 2. ENGINE ================================ */
+var AIW={M:1,B:.9,D:.22,L:.12,F:.06,X:.03,A:.05};   // man, holding the ball, per square closer to a scoring goal, loose ball nearness, defence guard, mobility, advance per row
+function gdist(i,P){var r=P?SQR[i]:SZ-1-SQR[i],c=Math.min(SQC[i],SZ-1-SQC[i]);return r+c}   // squares to the nearest goal P scores in
+function ev(s){   // value from White's point of view
+  if(s.w>=0)return s.w===2?0:s.w===0?1000:-1000;
+  var b=s.b,v=0,i,P,sg,x,bp=s.bp,loose=!b[bp],near=[99,99],d;
+  for(i=0;i<NSQ;i++){x=b[i];if(!x)continue;P=COL[x];sg=P?-1:1;
+    v+=sg*(AIW.M+AIW.A*(P?SZ-1-SQR[i]:SQR[i]));
+    if(loose){d=Math.abs(SQC[i]-SQC[bp])+Math.abs(SQR[i]-SQR[bp]);if(d<near[P])near[P]=d}
+    else if(!b[bp]||COL[b[bp]]!==P){   // defending: men between the ball and their own goals
+      var dg=gdist(i,1-P);if(dg<=2)v+=sg*AIW.F}
+  }
+  if(loose)v+=AIW.L*(near[1]-near[0]);
+  else{P=COL[b[bp]];sg=P?-1:1;v+=sg*(AIW.B+AIW.D*(9-gdist(bp,P)))}
+  return v+(s.turn?-1:1)*AIW.X*gen(s).length;
+}
+var NOISE=[0,1.2,.15,.02],REP=.15,QX=8,nodes=0,limit=1e9,deadline=0,abort=false;
+function nega(s,d,al,be,ply){
+  if(s.w>=0)return s.w===2?0:-(1000-ply);
+  var ms=gen(s),sg=s.turn?-1:1;
+  if(++nodes>limit||((nodes&255)===0&&deadline&&Date.now()>deadline)){abort=true;return 0}
+  if(d<=0&&(!ms[0].c.length||d<=-QX))return sg*ev(s);   // forced jumps are searched to the end (up to QX extra plies)
+  var kids=ms.map(function(m){return apply(s,m)}),best=-1e9,i,v;
+  for(i=0;i<kids.length;i++)if(kids[i].w===s.turn)return 1000-ply-1;   // a goal right now
+  if(d>=2){kids.forEach(function(k){k.o=-(k.turn?-1:1)*ev(k)});kids.sort(function(a,b){return b.o-a.o})}
+  for(i=0;i<kids.length;i++){v=-nega(kids[i],d-1,-be,-al,ply+1);if(abort)return 0;
+    if(v>best)best=v;if(best>al)al=best;if(al>=be)break}
+  return best;
+}
+function aiMove(s){
+  var ms=legal(s),lv=+$("level").value,P=s.turn,i,v,best,pick=null,d;
+  if(!ms.length)return null;
+  if(ms.length===1)return ms[0];
+  for(i=0;i<ms.length;i++)if(ms[i].ns.w===P)return ms[i];    // a move that wins right now
+  nodes=0;limit=1e9;deadline=0;abort=false;
+  ms.forEach(function(m){m.v=-nega(m.ns,0,-1e9,1e9,1);m.r=Math.random()*NOISE[lv]});
+  if(lv===1){best=-1e9;ms.forEach(function(m){if(m.v+m.r>best){best=m.v+m.r;pick=m}});return pick}
+  var maxD=lv===2?3:30;nodes=0;limit=lv===2?250000:1e9;deadline=lv===3?Date.now()+1800:0;abort=false;
+  for(d=lv===2?3:2;d<=maxD;d++){
+    ms.sort(function(a,b){return b.v-a.v});
+    var al=-1e9,res=[];
+    for(i=0;i<ms.length;i++){v=-nega(ms[i].ns,d-1,-1e9,-(al-NOISE[lv])+.001,1);if(abort)break;res.push(v);if(v>al)al=v}
+    if(abort){for(i=0;i<res.length;i++)ms[i].v=res[i];break}   // keep the part of the deeper search that finished (best-first order)
+    for(i=0;i<ms.length;i++)ms[i].v=res[i];
+    if(al>900||al<-900)break;   // a forced result is found
+  }
+  deadline=0;
+  ms.forEach(function(m){   // avoid shuffling back to a position already seen (keeps the game moving instead of drifting into a repetition draw)
+    for(var a=s,k=0;a&&k<=s.q;a=a.pa,k++)if(a.key===m.ns.key){m.v-=REP;break}});
+  best=-1e9;ms.forEach(function(m){if(m.v+m.r>best){best=m.v+m.r;pick=m}});
+  return pick;
+}
+var sim=null,LOCK=["mode","side","level","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast"];
+function runSim(){   // computer vs computer, to look for first/second-player advantage
+  if(sim){sim.stop=true;return}
+  var CAP=400,me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
+      done=0,w=[0,0,0],un=0,g=newState(),plies=0,lvName=$("level").options[$("level").selectedIndex].text,nm=GAME.sides.map(function(x){return x.name});
+  LOCK.forEach(function(i){$(i).disabled=true});
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function finish(stopped){
+    sim=null;$("sim").textContent="Simulation";
+    ["mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("side").disabled=$("mode").value==="2p";
+    var mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games at "+lvName+" level (computer vs computer), first "+RND+" moves random.\n"+
+      "First player ("+nm[0]+") won "+pc(w[0])+" ("+w[0]+" games, margin ±"+mg+" points at 95% confidence). Second player ("+nm[1]+") won "+pc(w[1])+" ("+w[1]+" games)."+(w[2]?" Draws: "+w[2]+".":"")+(un?" Unfinished: "+un+".":"");
+    render();
+  }
+  function stepSim(){
+    if(me.stop){finish(true);return}
+    var t0=Date.now(),m,ms;
+    while(Date.now()-t0<40){
+      if(g.w>=0||plies>=CAP){
+        if(g.w>=0)w[g.w]++;else un++;
+        done++;g=newState();plies=0;
+        if(done>=TOTALG){finish(false);return}
+        continue;
+      }
+      if(plies<RND){ms=legal(g);m=ms[Math.floor(Math.random()*ms.length)]}
+      else m=aiMove(g);
+      if(!m){g.w=2;continue}
+      g=m.ns;plies++;
+    }
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG;
+    setTimeout(stepSim,0);
+  }
+  stepSim();
+}
+
+/* =============================== 3. INTERFACE =============================== */
+var hist,redo=[],view=null,over,busy,note="",sel=[];   // view: null = live position, otherwise the index being reviewed; sel: squares clicked so far this move
+var GREEN="#7fe08f",GOLD="#e0a800",HI="#e0803a",FIELD="#538D4E",FIELD2="#5a9655",LINE="#e9f1df",BALLC="#BC9873",BALLE="#6b4c2e";
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}   // every position, including those that can still be redone
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";sel=[];render();
+}
+// Undo/Redo while reviewing: leave review and play on from the reviewed position (in computer mode, from the nearest position where it is the human's turn)
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if($("mode").value==="ai"){
+    j=k;while(j>=0&&j<Ln.length&&Ln[j].w<0&&Ln[j].turn!==+$("side").value)j+=dir;
+    if(j>=0&&j<Ln.length)k=j;
+  }
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";sel=[];over=false;render();maybeAI();
+}
+function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").value}
+function start(){
+  build();
+  $("gsub").textContent=GAME.subtitle();
+  hist=[newState()];redo=[];view=null;note="";sel=[];$("level").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI();
+}
+function px(i){return SQC[i]+.5}
+function py(i){return SZ-1-SQR[i]+.5}
+function pre(m,a){if(m.p.length<a.length)return false;for(var k=0;k<a.length;k++)if(m.p[k]!==a[k])return false;return true}
+// a soccer ball of radius R centred on (cx,cy)
+function drawBall(h,cx,cy,R){
+  var k,a,pts=[],sp=[];
+  for(k=0;k<5;k++){a=-Math.PI/2+k*2*Math.PI/5;pts.push([Math.cos(a)*.36,Math.sin(a)*.36]);sp.push(a)}
+  h.push('<g transform="translate('+cx+' '+cy+') scale('+R+')">');
+  h.push('<circle r="1" fill="'+BALLC+'"/>');
+  h.push('<g clip-path="url(#ballclip)" fill="'+BALLE+'" stroke="'+BALLE+'" stroke-width=".07" stroke-linejoin="round">');
+  h.push('<polygon points="'+pts.map(function(q){return q[0].toFixed(3)+','+q[1].toFixed(3)}).join(' ')+'"/>');
+  for(k=0;k<5;k++){var a0=sp[k],x0=pts[k][0],y0=pts[k][1],x1=Math.cos(a0)*.66,y1=Math.sin(a0)*.66;
+    h.push('<line x1="'+x0.toFixed(3)+'" y1="'+y0.toFixed(3)+'" x2="'+x1.toFixed(3)+'" y2="'+y1.toFixed(3)+'"/>');
+    var pp=[],j,b;for(j=0;j<5;j++){b=a0+Math.PI+j*2*Math.PI/5;pp.push((Math.cos(a0)*.98+Math.cos(b)*.32).toFixed(3)+','+(Math.sin(a0)*.98+Math.sin(b)*.32).toFixed(3))}
+    h.push('<polygon points="'+pp.join(' ')+'"/>');
+    var a1=a0+Math.PI/5;h.push('<line x1="'+(Math.cos(a0)*.66).toFixed(3)+'" y1="'+(Math.sin(a0)*.66).toFixed(3)+'" x2="'+(Math.cos(a1)*.8).toFixed(3)+'" y2="'+(Math.sin(a1)*.8).toFixed(3)+'"/>');
+    h.push('<line x1="'+(Math.cos(a1)*.8).toFixed(3)+'" y1="'+(Math.sin(a1)*.8).toFixed(3)+'" x2="'+(Math.cos(a0+2*Math.PI/5)*.66).toFixed(3)+'" y2="'+(Math.sin(a0+2*Math.PI/5)*.66).toFixed(3)+'"/>');
+  }
+  h.push('</g><circle r="1" fill="#fff" fill-opacity=".14" clip-path="url(#ballhl)"/>');
+  h.push('<circle r=".97" fill="none" stroke="'+BALLE+'" stroke-width=".07"/></g>');
+}
+// a man: a round token with a running footballer on it
+function drawMan(h,cx,cy,P){
+  var sd=GAME.sides[P];
+  h.push('<g transform="translate('+cx+' '+cy+')">');
+  h.push('<circle cy=".04" r=".4" fill="#000" fill-opacity=".22"/>');
+  h.push('<circle r=".4" fill="'+sd.fill+'" stroke="'+sd.edge+'" stroke-width=".035"/>');
+  h.push('<circle r=".33" fill="none" stroke="'+sd.edge+'" stroke-width=".015" stroke-opacity=".6"/>');
+  h.push('<g stroke="'+sd.ink+'" stroke-width=".055" stroke-linecap="round" stroke-linejoin="round" fill="none">'+
+    '<path d="M.02 -.13 L-.03 .03"/>'+                       // torso
+    '<path d="M.01 -.11 L.1 -.05 L.16 -.1"/>'+               // arm forward
+    '<path d="M.01 -.11 L-.09 -.07 L-.15 -.01"/>'+           // arm back
+    '<path d="M-.03 .03 L.07 .1 L.15 .15"/>'+                // kicking leg
+    '<path d="M-.03 .03 L-.06 .14 L-.15 .2"/></g>'+           // standing leg
+    '<circle cx=".05" cy="-.205" r=".06" fill="'+sd.ink+'"/>');
+  h.push('</g>');
+}
+function render(){
+  var br=browsing(),s=shown(),sd=GAME.sides,h=[],P=s.turn,i,k,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,mv=s.mv,M=1;
+  over=s.w>=0;
+  h.push('<svg viewBox="'+(-M)+' '+(-M)+' '+(SZ+2*M)+' '+(SZ+2*M)+'" role="img" aria-label="The Game of Football board">');
+  h.push('<defs><clipPath id="ballclip"><circle r=".95"/></clipPath><clipPath id="ballhl"><circle cx="-.35" cy="-.35" r=".75"/></clipPath></defs>');
+  h.push('<rect x="-.4" y="-.4" width="'+(SZ+.8)+'" height="'+(SZ+.8)+'" rx=".16" fill="#3c6a38"/>');
+  (function(){   // coordinates: letters = columns (top and bottom), numbers = rows (left and right), row 1 at the bottom
+    function lab(x,y,t){h.push('<text x="'+x+'" y="'+y+'" font-size=".3" text-anchor="middle" dominant-baseline="central" fill="var(--mute)" pointer-events="none">'+t+'</text>')}
+    for(var c=0;c<SZ;c++){var Lt=String.fromCharCode(97+c);lab(c+.5,-.7,Lt);lab(c+.5,SZ+.7,Lt)}
+    for(var r=0;r<SZ;r++){lab(-.7,SZ-r-.5,r+1);lab(SZ+.7,SZ-r-.5,r+1)}
+  })();
+  // the field: mown stripes, grid lines, goals in the corners, start rings and the centre spot
+  for(var r=0;r<SZ;r++)h.push('<rect x="0" y="'+r+'" width="'+SZ+'" height="1" fill="'+(r%2?FIELD2:FIELD)+'"/>');
+  for(i=0;i<NSQ;i++)if(GOAL[i]){var gs=SCORE[0][i]?sd[1]:sd[0],gx=SQC[i],gy=SZ-1-SQR[i];
+    h.push('<rect x="'+gx+'" y="'+gy+'" width="1" height="1" fill="'+gs.goal+'"/>');
+    for(k=1;k<6;k++)h.push('<line x1="'+(gx+k/6)+'" y1="'+gy+'" x2="'+(gx+k/6)+'" y2="'+(gy+1)+'" stroke="#fff" stroke-opacity=".28" stroke-width=".015"/><line x1="'+gx+'" y1="'+(gy+k/6)+'" x2="'+(gx+1)+'" y2="'+(gy+k/6)+'" stroke="#fff" stroke-opacity=".28" stroke-width=".015"/>');
+    h.push('<text x="'+(gx+.5)+'" y="'+(gy+.52)+'" font-size=".22" font-weight="700" letter-spacing=".02" text-anchor="middle" dominant-baseline="central" fill="'+gs.ink+'" pointer-events="none">GOAL</text>')}
+  for(k=1;k<SZ;k++)h.push('<line x1="'+k+'" y1="0" x2="'+k+'" y2="'+SZ+'" stroke="'+LINE+'" stroke-opacity=".55" stroke-width=".025"/><line x1="0" y1="'+k+'" x2="'+SZ+'" y2="'+k+'" stroke="'+LINE+'" stroke-opacity=".55" stroke-width=".025"/>');
+  h.push('<rect x="0" y="0" width="'+SZ+'" height="'+SZ+'" fill="none" stroke="'+LINE+'" stroke-width=".06"/>');
+  START.forEach(function(L,Pi){L.forEach(function(n){var q=sq(n);h.push('<circle cx="'+px(q)+'" cy="'+py(q)+'" r=".43" fill="none" stroke="'+sd[Pi].fill+'" stroke-opacity=".7" stroke-width=".03"/>')})});
+  h.push('<circle cx="'+px(sq(BALL0))+'" cy="'+py(sq(BALL0))+'" r=".06" fill="'+LINE+'" fill-opacity=".8"/><circle cx="'+px(sq(BALL0))+'" cy="'+py(sq(BALL0))+'" r="1.25" fill="none" stroke="'+LINE+'" stroke-opacity=".35" stroke-width=".03"/>');
+  // last move: gold route and outlines
+  var HL=$("showLast").checked;
+  if(mv&&HL){
+    for(k=0;k<mv.p.length;k++)h.push('<rect x="'+(SQC[mv.p[k]]+.05)+'" y="'+(SZ-1-SQR[mv.p[k]]+.05)+'" width=".9" height=".9" rx=".06" fill="none" stroke="'+GOLD+'" stroke-width=".07"/>');
+    h.push('<polyline points="'+mv.p.map(function(q){return px(q)+','+py(q)}).join(' ')+'" fill="none" stroke="'+GOLD+'" stroke-width=".07" stroke-linecap="round" stroke-linejoin="round" stroke-opacity=".8"/>');
+    mv.c.forEach(function(q){h.push('<circle cx="'+px(q)+'" cy="'+py(q)+'" r=".3" fill="none" stroke="'+GOLD+'" stroke-width=".05" stroke-dasharray=".1 .07"/>')});
+  }
+  var canAct=!br&&!over&&humanTurn()&&!busy,ms=canAct?gen(s):[],cand=[],nxt={};
+  if(canAct&&sel.length){cand=ms.filter(function(m){return pre(m,sel)});if(!cand.length)sel=[]}
+  if(canAct&&sel.length){
+    cand.forEach(function(m){nxt[m.p[sel.length]]=1});
+    if(HL)sel.forEach(function(q){h.push('<rect x="'+(SQC[q]+.05)+'" y="'+(SZ-1-SQR[q]+.05)+'" width=".9" height=".9" rx=".06" fill="'+HI+'" fill-opacity=".22" stroke="'+HI+'" stroke-width=".06"/>')});
+    if(HL&&sel.length>1)h.push('<polyline points="'+sel.map(function(q){return px(q)+','+py(q)}).join(' ')+'" fill="none" stroke="'+HI+'" stroke-width=".06" stroke-dasharray=".12 .08"/>');
+  }else if(HL&&canAct&&ms.length&&ms[0].c.length){   // compulsory jump: ring the men that can jump
+    var seen={};ms.forEach(function(m){if(!seen[m.p[0]]){seen[m.p[0]]=1;h.push('<circle cx="'+px(m.p[0])+'" cy="'+py(m.p[0])+'" r=".47" fill="none" stroke="'+GREEN+'" stroke-width=".045" stroke-dasharray=".1 .07"/>')}});
+  }
+  // men and ball (while a move is being entered, the moving man is shown on his starting square)
+  for(i=0;i<NSQ;i++)if(s.b[i])drawMan(h,px(i),py(i),COL[s.b[i]]);
+  if(s.b[s.bp])drawBall(h,px(s.bp)+.27,py(s.bp)-.27,.2);else drawBall(h,px(s.bp),py(s.bp),.32);
+  if(HL)for(k in nxt)h.push('<circle cx="'+px(+k)+'" cy="'+py(+k)+'" r=".12" fill="'+GREEN+'" stroke="#1f4a1c" stroke-width=".02" fill-opacity=".9" pointer-events="none"/>');
+  // click targets
+  for(i=0;i<NSQ;i++)h.push('<rect data-i="'+i+'" x="'+SQC[i]+'" y="'+(SZ-1-SQR[i])+'" width="1" height="1" fill="#000" fill-opacity="0" style="cursor:pointer"/>');
+  h.push('</svg>');
+  $("board").innerHTML=h.join("");
+  var names=sd.map(function(x){return x.name}),st;
+  for(i=0;i<2;i++){var t=GAME.stats(s,i);$("s"+i).textContent=t.big;$("d"+i).textContent=t.text;
+    $("p"+i).className="pl"+(!over&&s.turn===i?" on":"")}
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)st=s.w===2?"Game over: draw.":"Game over: "+names[s.w]+" wins.";
+  else if(!humanTurn())st=names[P]+" to move (computer thinking…)";
+  else{var cap=gen(s)[0].c.length>0;
+    if(sel.length>1)st=names[P]+": the jump goes on, choose the next landing square.";
+    else if(sel.length)st=names[P]+": choose where the man on "+sname(sel[0])+" goes"+(cap?" (he must jump)":"")+".";
+    else st=names[P]+" to move"+(cap?": a jump is compulsory.":": pick one of your men.")}
+  $("status").textContent=st;
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT;
+}
+function play(ns){hist.push(ns);redo=[];note="";sel=[];render();maybeAI()}
+function click(i){
+  if(over||busy||browsing()||!humanTurn())return;
+  var s=cur(),ms=gen(s),x=s.b[i],cand,full;note="";
+  if(sel.length){
+    var a=sel.concat(i);cand=ms.filter(function(m){return pre(m,a)});
+    if(cand.length){
+      full=cand.filter(function(m){return m.p.length===a.length});
+      if(full.length||cand.length===1){play(apply(s,full.length?full[0]:cand[0]));return}
+      sel=a;render();return;
+    }
+    if(sel.length>1){note="That is not a landing square for this jump: the jump must go on.";render();return}
+    if(i===sel[0]){sel=[];render();return}
+  }
+  if(x&&COL[x]===s.turn){
+    if(ms.some(function(m){return m.p[0]===i}))sel=[i];
+    else{sel=[];note=ms[0].c.length?"A jump is compulsory, and this man cannot jump.":"This man has no free square to move to."}
+  }else{
+    note=sel.length?"That is not a legal move for the man on "+sname(sel[0])+".":x?"That man belongs to "+nameOf(COL[x])+".":"Click one of your men first.";
+  }
+  render();
+}
+function maybeAI(){
+  if(over||$("mode").value!=="ai"||cur().turn===+$("side").value)return;
+  busy=true;render();
+  setTimeout(function(){
+    var c=cur(),m=aiMove(c);busy=false;
+    if(m){hist.push(m.ns);redo=[]}
+    render();maybeAI();
+  },60);
+}
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+function li(x){return"<li>"+(typeof x==="string"?x:x.t+"<ul>"+x.sub.map(li).join("")+"</ul>")+"</li>"}
+$("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+$("side").innerHTML=GAME.sides.map(function(x,i){return'<option value="'+i+'">You are '+x.name+(i?"":" (first)")+'</option>'}).join("");
+for(var i=0;i<2;i++)$("n"+i).textContent=GAME.sides[i].name;
+$("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
+$("new").onclick=start;$("sim").onclick=runSim;$("showLast").onchange=render;
+$("mode").onchange=$("side").onchange=start;
+function aiSide(){return $("mode").value==="ai"&&cur().turn!==+$("side").value}
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  hist.push(redo.pop());
+  while(redo.length&&aiSide())hist.push(redo.pop());
+  note="";sel=[];render();
+};
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;note="";sel=[];render();maybeAI();
+};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+start();
+})();
+</script>
+
+</body>
+</html>

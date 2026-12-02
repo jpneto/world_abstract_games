@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Le Jeu de la Guerre</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--cell:#dfe3cf;--edge:#b9bfa3;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1080px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:860px){.layout{grid-template-columns:minmax(0,600px) minmax(300px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:100%;max-width:600px;margin:0 auto;touch-action:manipulation}
+#board .sl{cursor:pointer}
+#board .sl .pv{opacity:0;transition:opacity .08s}
+#board .sl:hover .pv{opacity:.55}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend">Click one of your pieces, then the point to move to; orange dots mark the legal points. For a multiple capture, click each landing point in turn, or click the final point straight away when that leaves only one way to get there. When the Attacker’s pawns must capture, the pawns that can are ringed. Dames carry a gold crown ring. The gold outline marks the last move’s route and gold crosses the pieces it captured. Point names follow Sorel’s letters (A bastions, B the Fort, C small forts, D, E and F redoubts) and are numbered clockwise from the top; hover a point to see its name. Untick “Show highlights” to show only the board and pieces (moves are entered the same way).</p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <select id="side" aria-label="Your side"></select>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+  <label class="f"><input type="checkbox" id="showLast" checked> Show highlights</label>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="status" aria-live="polite"></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening moves <input id="simR" type="number" min="0" max="20" value="4"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - Le Jeu de la Guerre rules, board graph (from the 1668 engraving), move generation
+   2. ENGINE           - alpha-beta computer opponent (iterative deepening, capture quiescence), simulations
+   3. INTERFACE        - SVG board, click handling, controls
+   Board: 45 points (x,y), y downwards, the Fort B at (0,0). Sorel's letters: A the 4 bastions, B the Fort,
+   C the 8 small forts and D the 8 redoubts of the first (outer) trench, E the 16 redoubts of the second trench,
+   F the 8 redoubts leading from the first trench down to the second. Each kind is numbered clockwise from the top.
+   Rank (distance from the Fort, used for the pawns' "never backwards"): C,D 0 · F 1 · E 2 · A 3 · B 4.
+   Lines (for jumps): the two trench rings, the four short spokes D-F-E and the two long diagonals
+   D-F-E-A-B-A-E-F-D through the Fort. The bastions are also linked along the fort walls (steps only, no jumps).
+   Pieces: 0 empty, 1 Attacker pawn, 2 Attacker Dame, 3 Defender Dame.
+   A move descriptor is {p:[points visited, origin first], c:[points of captured pieces], k:key}.
+   A state is {b:Int8Array(45), turn (0 Attacker, 1 Defender), w:winner (-1 none, 0, 1), pa:previous state,
+               q:plies since the last capture or pawn advance, ml/ma:cached legal moves (deduplicated / every route), mv, ev}.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var WALLS=true;          // neighbouring bastions are linked along the fort walls
+var QUIET=60;            // 30 moves each with no capture and no pawn advance: the siege fails, the Defender wins
+var PT=[],NP=0,ADJ=[],JMP=[],RK=[],BF=-1,LINES=[],EDGES=[],WALL=[];
+function COL(x){return x>2?1:0}
+function DAME(x){return x>1}
+var GAME={
+  title:"Le Jeu de la Guerre",
+  subtitle:function(){return "The Game of War: an anonymous siege game, described by Charles Sorel in La Maison des Jeux Académiques (1668). Seven pawns and a Dame storm a fortress held by five Dames."},
+  sides:[{name:"Attacker",fill:"#9b3b32",edge:"#5e1f19",ring:"#e0b44a"},{name:"Defender",fill:"#EFE6D2",edge:"#8e8064",ring:"#b8892a"}],
+  rules:[
+  {h:"Board",items:[
+    "The board is a fortress besieged on every side. In the middle is the Fort (B), with four bastions (A) at its corners. Around it lie the Attacker’s trenches, drawn as double lines.",
+    "The first (outer) trench is a ring of 8 small forts (C) alternating with 8 redoubts (D). The second trench is a ring of 16 redoubts (E). Eight more redoubts (F) lead from the first trench down into the second, each joining a D to an E.",
+    "From the second trench the four E redoubts on the diagonals lead onto the bastions, and from the bastions into the Fort. The bastions are also joined to each other along the fort walls (this version’s reading of the engraving).",
+    "The two diagonals run straight across the whole board: D, F, E, bastion, Fort, bastion, E, F, D."]},
+  {h:"Pieces",items:[
+    "The Defender has 5 Dames: one on each bastion and one in the Fort.",
+    "The Attacker has 7 pawns and 1 Dame, placed on the 8 small forts C of the first trench. The Dame starts on C6 (the board is symmetric, so any fort is equivalent).",
+    "The Attacker moves first (“c’est à l’assaillant de jouer le premier”)."]},
+  {h:"Moving",items:[
+    "A move is one step along a line to an empty neighbouring point.",
+    "Dames move in every direction.",
+    "Pawns have three moves: to the right or to the left along a trench (or along the fort walls), and forward toward the Fort. They never move backwards. A pawn that has reached the Fort may not leave it unless it is capturing."]},
+  {h:"Capturing",items:[
+    "Capture is as in draughts: jump over an adjacent enemy piece, straight along a line, onto the empty point just beyond it, and remove it. A piece that can go on jumping must continue, and it chooses freely between routes. A piece may not be jumped twice, and captured pieces are lifted at the end of the move.",
+    "Straight lines are the two trench rings, the spokes D–F–E, and the diagonals through the bastions and the Fort.",
+    "Dames capture in every direction, and capturing is optional for them: “they can’t be huffed even if they don’t take when they could”.",
+    "Pawns capture sideways or toward the Fort, never backwards. A pawn on a bastion may take a Dame in the Fort by jumping to the opposite bastion, but after that it may never move further from the Fort.",
+    "Pawns that fail to capture are huffed. This version makes the rule compulsory instead: whenever one of the Attacker’s pawns can capture, the Attacker must make a pawn capture."]},
+  {h:"End of the game",items:[
+    "“Whoever remains master of the Fort has won the game.”",
+    "The Attacker wins by holding the Fort: an Attacker piece is still standing in B when the Defender’s reply is over. The Attacker also wins by taking all five Dames.",
+    "The Defender wins by capturing every Attacker piece or leaving the Attacker with no legal move. A player who cannot move loses.",
+    "Added for this version: if 30 moves each pass with no capture and no pawn stepping toward the Fort, the siege has failed and the Defender wins."]}],
+  stats:function(s,i){var m=0,k=0,x;for(var j=0;j<NP;j++){x=s.b[j];if(x&&COL(x)===i){if(DAME(x))k++;else m++}}
+    return i===0?{big:m+k,text:"· "+m+" pawn"+(m===1?"":"s")+(k?" + Dame":"")+":"}:{big:k,text:"· Dames:"}},
+  describe:function(s){return s.ev||""}
+};
+function build(){
+  if(NP)return;
+  var q,k,R=function(p,n){var x=p[0],y=p[1];for(var r=0;r<n;r++){var t=x;x=-y;y=t}return[x,y]};
+  var QD={C:[[1.6,-3.8],[3.8,-1.6]],D:[[0,-4.2],[3,-3]],E:[[0,-2.4],[.85,-2.15],[1.6,-1.6],[2.15,-.85]],F:[[0,-3.3],[2.25,-2.25]],A:[[.8,-.8]]};
+  var rank={C:0,D:0,F:1,E:2,A:3,B:4};
+  "ABCDEF".split("").forEach(function(t){
+    if(t==="B"){PT.push({x:0,y:0,t:"B",n:"B"});return}
+    var n=1;for(q=0;q<4;q++)QD[t].forEach(function(p){var r=R(p,q);PT.push({x:+r[0].toFixed(3),y:+r[1].toFixed(3),t:t,n:t+(n++)})});
+  });
+  NP=PT.length;
+  PT.forEach(function(p,i){p.i=i;RK.push(rank[p.t]);p.a=Math.atan2(p.x,-p.y);if(p.t==="B")BF=i;ADJ.push([]);JMP.push([])});
+  function find(x,y){for(var i=0;i<NP;i++)if(Math.abs(PT[i].x-x)<.01&&Math.abs(PT[i].y-y)<.01)return i;return -1}
+  function ring(ts){var a=PT.filter(function(p){return ts.indexOf(p.t)>=0}).map(function(p){return p.i});
+    a.sort(function(u,v){return((PT[u].a+6.3)%6.2832)-((PT[v].a+6.3)%6.2832)});return a}
+  function edge(a,b){if(ADJ[a].indexOf(b)<0){ADJ[a].push(b);ADJ[b].push(a);EDGES.push([a,b])}}
+  function addLine(seq,cyc){LINES.push(seq);var n=seq.length,m=cyc?n:n-2,i;
+    for(i=0;i<(cyc?n:n-1);i++)edge(seq[i],seq[(i+1)%n]);
+    for(i=0;i<m;i++){var a=seq[i],b=seq[(i+1)%n],c=seq[(i+2)%n];JMP[a].push([b,c]);JMP[c].push([b,a])}}
+  addLine(ring("CD"),true);addLine(ring("E"),true);
+  var ax=[[0,-1],[1,0],[0,1],[-1,0]];
+  ax.forEach(function(u){addLine([find(4.2*u[0],4.2*u[1]),find(3.3*u[0],3.3*u[1]),find(2.4*u[0],2.4*u[1])],false)});
+  [[1,-1],[1,1]].forEach(function(u){var L=[3,2.25,1.6,.8].map(function(r){return find(r*u[0],r*u[1])});
+    addLine(L.concat([BF]).concat(L.slice().reverse().map(function(i){return find(-PT[i].x,-PT[i].y)})),false)});
+  if(WALLS){var A=ring("A");for(k=0;k<4;k++){WALL.push([A[k],A[(k+1)%4]]);edge(A[k],A[(k+1)%4])}}
+}
+function sname(i){return PT[i].n}
+function nameOf(P){return GAME.sides[P].name}
+function mk(b,turn,pa,mv,ev,reset){
+  var s={b:b,turn:turn,w:-1,pa:pa,q:reset||!pa?0:pa.q+1,ml:null,ma:null,mv:mv,ev:ev||""},i,n=[0,0];
+  for(i=0;i<NP;i++)if(b[i])n[COL(b[i])]++;
+  if(turn===0&&b[BF]&&COL(b[BF])===0){s.w=0;s.ev=(s.ev+" The Attacker holds the Fort and wins!").trim();return s}
+  if(!n[1]){s.w=0;s.ev=(s.ev+" All five Dames are taken: the Attacker wins!").trim();return s}
+  if(!n[0]){s.w=1;s.ev=(s.ev+" The whole besieging army is taken: the Defender wins!").trim();return s}
+  if(QUIET&&s.q>=QUIET){s.w=1;s.ev=(s.ev+" "+(QUIET/2)+" moves each without a capture or a pawn advance: the siege has failed and the Defender wins.").trim();return s}
+  if(!gen(s).length){s.w=1-turn;s.ev=(s.ev+" "+nameOf(turn)+" cannot move: "+nameOf(1-turn)+" wins!").trim()}
+  return s;
+}
+function newState(){
+  build();
+  var b=new Int8Array(NP);
+  PT.forEach(function(p,i){if(p.t==="A"||p.t==="B")b[i]=3;if(p.t==="C")b[i]=p.n==="C6"?2:1});
+  return mk(b,0,null,null,"");
+}
+// every capture route of the piece x standing (in thought) on point at. bb: board with the piece lifted off its origin;
+// captured pieces stay on bb until the move ends (they block), cap marks them so they are not jumped twice.
+var CB={out:null};
+function capDFS(bb,cap,at,x,P,path,jumped){
+  var ext=false,J=JMP[at],k,o,t,y;
+  for(k=0;k<J.length;k++){o=J[k][0];t=J[k][1];y=bb[o];
+    if(!y||COL(y)===P||cap[o]||bb[t])continue;
+    if(x===1&&RK[t]<RK[at]&&at!==BF)continue;   // pawns never capture backwards (except out of the Fort)
+    ext=true;cap[o]=1;path.push(t);jumped.push(o);capDFS(bb,cap,t,x,P,path,jumped);path.pop();jumped.pop();cap[o]=0}
+  if(!ext&&jumped.length)CB.out.push({p:path.slice(),c:jumped.slice(),x:x});
+}
+function mkey(m){return m.p[0]+">"+m.p[m.p.length-1]+":"+m.c.slice().sort(function(a,b){return a-b}).join(",")}
+function gen(s){
+  if(s.ml)return s.ml;
+  var b=s.b,P=s.turn,quiet=[],i,k,x,A,bb=new Int8Array(b),cap=new Uint8Array(NP),all;
+  CB.out=[];
+  for(i=0;i<NP;i++){x=b[i];if(!x||COL(x)!==P)continue;bb[i]=0;capDFS(bb,cap,i,x,P,[i],[]);bb[i]=x}
+  all=CB.out;
+  if(P===0&&all.some(function(m){return m.x===1}))all=all.filter(function(m){return m.x===1});   // pawns must capture
+  else for(i=0;i<NP;i++){x=b[i];if(!x||COL(x)!==P)continue;
+    if(x===1&&i===BF)continue;   // a pawn in the Fort stays there unless it captures
+    A=ADJ[i];for(k=0;k<A.length;k++)if(!b[A[k]]&&(x!==1||RK[A[k]]>=RK[i]))quiet.push({p:[i,A[k]],c:[],x:x});
+  }
+  var seen={},ded=[];
+  all.forEach(function(m){m.k=mkey(m);if(!seen[m.k]){seen[m.k]=1;ded.push(m)}});
+  quiet.forEach(function(m){m.k=m.p[0]+">"+m.p[1];ded.push(m)});
+  s.ma=all.concat(quiet);return s.ml=ded;
+}
+function genAll(s){gen(s);return s.ma}
+function apply(s,m){
+  var b=new Int8Array(s.b),P=s.turn,p=m.p,from=p[0],to=p[p.length-1],x=b[from],i,txt,adv;
+  b[from]=0;for(i=0;i<m.c.length;i++)b[m.c[i]]=0;b[to]=x;
+  var kind=x===1?"pawn":"Dame";adv=x===1&&RK[to]>RK[from];
+  if(m.c.length)txt=nameOf(P)+"’s "+kind+" captured "+p.map(sname).join("×")+", taking "+(m.c.length===1?(P?(s.b[m.c[0]]===2?"the Dame":"a pawn"):"a Dame"):m.c.length+" pieces")+".";
+  else txt=nameOf(P)+" moved "+(P?"":"a "+kind+" ")+sname(from)+"–"+sname(to)+(to===BF?", into the Fort":"")+".";
+  return mk(b,1-P,s,{p:p,c:m.c,by:P},txt,m.c.length>0||adv);
+}
+function legal(s){if(s.w>=0)return[];return gen(s).map(function(m){return{m:m,ns:apply(s,m)}})}
+
+/* ================================ 2. ENGINE ================================ */
+var AIW={PW:1,ADV:.14,AD:2.2,DD:2.7,FORT:.9,BAST:.25,NEAR:.12,CLK:1.2,M:.02};
+// pawn value, per rank of advance, Attacker Dame, Defender Dame, Defender Dame in the Fort, Attacker on a bastion,
+// Attacker piece next to an empty Fort, siege clock pressure on the Attacker, mobility
+function ev(s){   // value from the Attacker's point of view
+  if(s.w>=0)return s.w===0?1000:-1000;
+  var b=s.b,v=0,i,x,A,k;
+  for(i=0;i<NP;i++){x=b[i];if(!x)continue;
+    if(x===1)v+=AIW.PW+AIW.ADV*RK[i];
+    else if(x===2)v+=AIW.AD+.05*RK[i];
+    else v-=AIW.DD;
+    if(x<3&&RK[i]===3)v+=AIW.BAST;
+  }
+  if(b[BF]===3)v-=AIW.FORT;
+  else if(!b[BF]){A=ADJ[BF];for(k=0;k<A.length;k++)if(b[A[k]]&&b[A[k]]<3)v+=AIW.NEAR}
+  v-=AIW.CLK*Math.pow(s.q/QUIET,2);
+  return v+(s.turn?-1:1)*AIW.M*gen(s).length;
+}
+var NOISE=[0,1.0,.12,.02],QX=8,nodes=0,deadline=1e15,abort=false,TLIM=1800;
+function term(s,ply){return (s.w===s.turn?1:-1)*(1000-ply)}
+function nega(s,d,al,be,ply){
+  if(s.w>=0)return term(s,ply);
+  if((++nodes&511)===0&&Date.now()>deadline)abort=true;
+  if(abort)return 0;
+  var ms=gen(s),sg=s.turn?-1:1,best=-1e9,i,v,kids;
+  if(d<=0){   // quiescence: only captures; standing pat is allowed unless a capture is compulsory
+    var caps=ms.filter(function(m){return m.c.length}),forced=caps.length===ms.length;
+    if(!caps.length||d<=-QX)return sg*ev(s);
+    if(!forced){best=sg*ev(s);if(best>=be)return best;if(best>al)al=best}
+    ms=caps;
+  }
+  kids=ms.map(function(m){return apply(s,m)});
+  if(d>=2){kids.forEach(function(k){k.o=-(k.turn?-1:1)*ev(k)});kids.sort(function(a,b){return b.o-a.o})}
+  for(i=0;i<kids.length;i++){v=-nega(kids[i],d-1,-be,-al,ply+1);if(abort)return 0;
+    if(v>best)best=v;if(best>al)al=best;if(al>=be)break}
+  return best;
+}
+function aiMove(s){
+  var ms=legal(s),lv=+$("level").value,P=s.turn,i,v,best,pick=null,d;
+  if(!ms.length)return null;
+  if(ms.length===1)return ms[0];
+  for(i=0;i<ms.length;i++)if(ms[i].ns.w===P)return ms[i];    // a move that wins right now
+  nodes=0;deadline=1e15;abort=false;
+  ms.forEach(function(m){m.v=-nega(m.ns,0,-1e9,1e9,1);m.r=Math.random()*NOISE[lv]});
+  if(lv===1){best=-1e9;ms.forEach(function(m){if(m.v+m.r>best){best=m.v+m.r;pick=m}});return pick}
+  var maxD=lv===2?3:30;if(lv===3)deadline=Date.now()+TLIM;
+  for(d=2;d<=maxD;d++){
+    ms.sort(function(a,b){return b.v-a.v});
+    var al=-1e9,res=[];
+    for(i=0;i<ms.length;i++){v=-nega(ms[i].ns,d-1,-1e9,-(al-NOISE[lv])+.001,1);if(abort)break;res.push(v);if(v>al)al=v}
+    if(abort)break;   // the unfinished depth is discarded
+    for(i=0;i<ms.length;i++)ms[i].v=res[i];
+    if(al>900||al<-900)break;   // a forced result is found
+    if(lv===3&&Date.now()>deadline-TLIM*.55)break;   // the next depth would not finish in time
+  }
+  best=-1e9;ms.forEach(function(m){if(m.v+m.r>best){best=m.v+m.r;pick=m}});
+  return pick;
+}
+var sim=null,LOCK=["mode","side","level","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast"];
+function runSim(){   // computer vs computer, to look for first/second-player advantage
+  if(sim){sim.stop=true;return}
+  var CAP=600,me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
+      done=0,w=[0,0,0],un=0,g=newState(),plies=0,lvName=$("level").options[$("level").selectedIndex].text,nm=GAME.sides.map(function(x){return x.name});
+  LOCK.forEach(function(i){$(i).disabled=true});
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function finish(stopped){
+    sim=null;$("sim").textContent="Simulation";
+    ["mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("side").disabled=$("mode").value==="2p";
+    var mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games at "+lvName+" level (computer vs computer), first "+RND+" moves random.\n"+
+      "First player ("+nm[0]+") won "+pc(w[0])+" ("+w[0]+" games, margin ±"+mg+" points at 95% confidence). Second player ("+nm[1]+") won "+pc(w[1])+" ("+w[1]+" games)."+(w[2]?" Draws: "+w[2]+".":"")+(un?" Unfinished: "+un+".":"");
+    render();
+  }
+  function stepSim(){
+    if(me.stop){finish(true);return}
+    var t0=Date.now(),m,ms;
+    while(Date.now()-t0<40){
+      if(g.w>=0||plies>=CAP){
+        if(g.w>=0)w[g.w]++;else un++;
+        done++;g=newState();plies=0;
+        if(done>=TOTALG){finish(false);return}
+        continue;
+      }
+      if(plies<RND){ms=legal(g);m=ms[Math.floor(Math.random()*ms.length)]}
+      else m=aiMove(g);
+      if(!m){g.w=1-g.turn;continue}
+      g=m.ns;plies++;
+    }
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG;
+    setTimeout(stepSim,0);
+  }
+  stepSim();
+}
+
+/* =============================== 3. INTERFACE =============================== */
+var hist,redo=[],view=null,over,busy,note="",sel=[];   // view: null = live position, otherwise the index being reviewed; sel: points clicked so far this move
+var GOLD="#e0a800",HI="#e0803a",INK="#26221c",PAPER="#f6f1e2";
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}   // every position, including those that can still be redone
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";sel=[];render();
+}
+// Undo/Redo while reviewing: leave review and play on from the reviewed position (in computer mode, from the nearest position where it is the human's turn)
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if($("mode").value==="ai"){
+    j=k;while(j>=0&&j<Ln.length&&Ln[j].w<0&&Ln[j].turn!==+$("side").value)j+=dir;
+    if(j>=0&&j<Ln.length)k=j;
+  }
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";sel=[];over=false;render();maybeAI();
+}
+function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").value}
+function start(){
+  build();
+  $("gsub").textContent=GAME.subtitle();
+  hist=[newState()];redo=[];view=null;note="";sel=[];$("level").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI();
+}
+function px(i){return PT[i].x}
+function py(i){return PT[i].y}
+function pre(m,a){if(m.p.length<a.length)return false;for(var k=0;k<a.length;k++)if(m.p[k]!==a[k])return false;return true}
+function f2(v){return +v.toFixed(3)}
+function poly(cx,cy,pts,rot){var c=Math.cos(rot),s=Math.sin(rot);
+  return pts.map(function(p){return f2(cx+p[0]*c-p[1]*s)+","+f2(cy+p[0]*s+p[1]*c)}).join(" ")}
+var BOARD=null;   // the static engraving, drawn once
+function boardSVG(){
+  if(BOARD)return BOARD;
+  var h=[],i;
+  h.push('<rect x="-5.15" y="-5.15" width="10.3" height="10.3" rx=".2" fill="#cfc8b6"/>');
+  h.push('<rect x="-5.05" y="-5.05" width="10.1" height="10.1" rx=".16" fill="#efe7d2" stroke="'+INK+'" stroke-width=".05"/>');
+  h.push('<circle cx="0" cy="0" r="4.95" fill="'+PAPER+'" stroke="'+INK+'" stroke-width=".04"/>');
+  h.push('<circle cx="0" cy="0" r="4.88" fill="none" stroke="'+INK+'" stroke-width=".015"/>');
+  // corner flourishes
+  [[-1,-1],[1,-1],[1,1],[-1,1]].forEach(function(c){var x=c[0]*4.55,y=c[1]*4.55;
+    h.push('<circle cx="'+x+'" cy="'+y+'" r=".16" fill="none" stroke="'+INK+'" stroke-width=".03" stroke-opacity=".55"/><circle cx="'+x+'" cy="'+y+'" r=".05" fill="'+INK+'" fill-opacity=".55"/>')});
+  // the fort walls
+  if(WALLS){var A=WALL.map(function(w){return w[0]});
+    h.push('<polygon points="'+A.map(function(a){return px(a)+","+py(a)}).join(" ")+'" fill="none" stroke="'+INK+'" stroke-width=".2" stroke-linejoin="miter"/>')}
+  // the trenches: double lines
+  EDGES.forEach(function(e){if(PT[e[0]].t==="A"&&PT[e[1]].t==="A")return;
+    var a=e[0],b=e[1],s='x1="'+px(a)+'" y1="'+py(a)+'" x2="'+px(b)+'" y2="'+py(b)+'"';
+    h.push('<line '+s+' stroke="'+INK+'" stroke-width=".17"/><line '+s+' stroke="'+PAPER+'" stroke-width=".09"/>')});
+  // the works: bastion-shaped small forts C, square redoubts, bastions, the Fort
+  for(i=0;i<NP;i++){var p=PT[i],x=p.x,y=p.y,rot=p.a;
+    if(p.t==="C"){var st=[],k;for(k=0;k<8;k++){var r=k%2?.3:.6,an=k*Math.PI/4;st.push([r*Math.cos(an),r*Math.sin(an)])}
+      h.push('<polygon points="'+poly(x,y,st,rot)+'" fill="'+INK+'" stroke="'+PAPER+'" stroke-width=".03"/>')}
+    else if(p.t==="B")h.push('<circle cx="0" cy="0" r=".36" fill="'+INK+'"/>');
+    else{var d=p.t==="A"?.43:.41,sq=[[0,-d],[d,0],[0,d],[-d,0]];
+      h.push('<polygon points="'+poly(x,y,sq,p.t==="A"?Math.PI/4:rot)+'" fill="'+INK+'" stroke="'+PAPER+'" stroke-width=".03"/>')}
+    h.push('<circle cx="'+x+'" cy="'+y+'" r=".27" fill="'+PAPER+'"/>');
+  }
+  return BOARD=h.join("");
+}
+function drawPiece(h,i,x){
+  var sd=GAME.sides[COL(x)],cx=px(i),cy=py(i);
+  h.push('<circle cx="'+cx+'" cy="'+(cy+.035)+'" r=".25" fill="#000" fill-opacity=".3"/>');
+  h.push('<circle cx="'+cx+'" cy="'+cy+'" r=".25" fill="'+sd.fill+'" stroke="'+sd.edge+'" stroke-width=".03"/>');
+  h.push('<circle cx="'+cx+'" cy="'+cy+'" r=".19" fill="none" stroke="'+sd.edge+'" stroke-width=".014" stroke-opacity=".45"/>');
+  if(DAME(x))h.push('<circle cx="'+cx+'" cy="'+cy+'" r=".11" fill="none" stroke="'+sd.ring+'" stroke-width=".055"/>');
+}
+function render(){
+  var br=browsing(),s=shown(),sd=GAME.sides,h=[],P=s.turn,i,k,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,mv=s.mv,M=5.25;
+  over=s.w>=0;
+  h.push('<svg viewBox="'+(-M)+' '+(-M)+' '+(2*M)+' '+(2*M)+'" role="img" aria-label="Le Jeu de la Guerre board">');
+  h.push(boardSVG());
+  // coordinates: Sorel's letter and a number on every empty point
+  for(i=0;i<NP;i++)if(!s.b[i])h.push('<text x="'+px(i)+'" y="'+py(i)+'" font-size=".17" text-anchor="middle" dominant-baseline="central" fill="#8a7f68" pointer-events="none">'+PT[i].n+'</text>');
+  var HL=$("showLast").checked;
+  if(mv&&HL)mv.p.forEach(function(q){h.push('<circle cx="'+px(q)+'" cy="'+py(q)+'" r=".33" fill="none" stroke="'+GOLD+'" stroke-width=".07"/>')});
+  var canAct=!br&&!over&&humanTurn()&&!busy,ms=canAct?genAll(s):[],cand=[],nxt={},fin={};
+  if(canAct&&sel.length){cand=ms.filter(function(m){return pre(m,sel)});if(!cand.length)sel=[]}
+  if(canAct&&sel.length){
+    cand.forEach(function(m){nxt[m.p[sel.length]]=1;fin[m.p[m.p.length-1]]=1});
+    if(HL)sel.forEach(function(q){h.push('<circle cx="'+px(q)+'" cy="'+py(q)+'" r=".33" fill="'+HI+'" fill-opacity=".25" stroke="'+HI+'" stroke-width=".06"/>')});
+    if(HL&&sel.length>1)h.push('<polyline points="'+sel.map(function(q){return px(q)+','+py(q)}).join(' ')+'" fill="none" stroke="'+HI+'" stroke-width=".06" stroke-dasharray=".12 .08"/>');
+  }else if(HL&&canAct&&ms.length&&ms.every(function(m){return m.c.length})){   // compulsory pawn capture: ring the pawns that can
+    var seen={};ms.forEach(function(m){if(!seen[m.p[0]]){seen[m.p[0]]=1;h.push('<circle cx="'+px(m.p[0])+'" cy="'+py(m.p[0])+'" r=".36" fill="none" stroke="'+HI+'" stroke-width=".05" stroke-dasharray=".1 .07"/>')}});
+  }
+  for(i=0;i<NP;i++)if(s.b[i])drawPiece(h,i,s.b[i]);
+  if(mv&&HL){
+    if(mv.p.length>2||mv.c.length)h.push('<polyline points="'+mv.p.map(function(q){return px(q)+','+py(q)}).join(' ')+'" fill="none" stroke="'+GOLD+'" stroke-width=".06" stroke-linecap="round" stroke-linejoin="round" stroke-opacity=".85" pointer-events="none"/>');
+    mv.c.forEach(function(q){var x=px(q),y=py(q),e=.14;h.push('<path d="M'+(x-e)+' '+(y-e)+'L'+(x+e)+' '+(y+e)+'M'+(x+e)+' '+(y-e)+'L'+(x-e)+' '+(y+e)+'" stroke="'+GOLD+'" stroke-width=".07" stroke-linecap="round" pointer-events="none"/>')});
+  }
+  if(HL){
+    for(k in nxt)h.push('<circle cx="'+px(+k)+'" cy="'+py(+k)+'" r=".1" fill="'+HI+'" stroke="#fff" stroke-width=".025" pointer-events="none"/>');
+    for(k in fin)if(!nxt[k])h.push('<circle cx="'+px(+k)+'" cy="'+py(+k)+'" r=".09" fill="none" stroke="'+HI+'" stroke-width=".035" pointer-events="none"/>');
+  }
+  for(i=0;i<NP;i++)h.push('<circle data-i="'+i+'" cx="'+px(i)+'" cy="'+py(i)+'" r=".42" fill="#000" fill-opacity="0" style="cursor:pointer"><title>'+PT[i].n+'</title></circle>');
+  h.push('</svg>');
+  $("board").innerHTML=h.join("");
+  var names=sd.map(function(x){return x.name}),st;
+  for(i=0;i<2;i++){var t=GAME.stats(s,i);$("s"+i).textContent=t.big;$("d"+i).textContent=t.text;
+    $("p"+i).className="pl"+(!over&&s.turn===i?" on":"")}
+  var clock=s.q>=QUIET/3?" Siege clock: "+Math.floor(s.q/2)+" of "+(QUIET/2)+" moves without a capture or pawn advance.":"";
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)st="Game over: "+names[s.w]+" wins.";
+  else if(!humanTurn())st=names[P]+" to move (computer thinking…)";
+  else{var forced=gen(s).every(function(m){return m.c.length});
+    if(sel.length>1)st=names[P]+": the capture goes on, choose the next landing point.";
+    else if(sel.length)st=names[P]+": choose where the piece on "+sname(sel[0])+" goes"+(forced?" (it must capture)":"")+".";
+    else st=names[P]+" to move"+(forced?": a pawn can capture, so a pawn capture is compulsory.":": pick one of your pieces.")}
+  $("status").textContent=st+(over||br?"":clock);
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT;
+}
+function play(ns){hist.push(ns);redo=[];note="";sel=[];render();maybeAI()}
+function sameKey(a){for(var k=1;k<a.length;k++)if(a[k].k!==a[0].k)return false;return a.length>0}
+function click(i){
+  if(over||busy||browsing()||!humanTurn())return;
+  var s=cur(),ms=genAll(s),x=s.b[i],cand,full;note="";
+  if(sel.length){
+    var a=sel.concat(i);cand=ms.filter(function(m){return pre(m,a)});
+    if(cand.length){
+      full=cand.filter(function(m){return m.p.length===a.length});
+      if(full.length&&(full.length===cand.length||sameKey(cand))){play(apply(s,full[0]));return}
+      if(!full.length&&sameKey(cand)){play(apply(s,cand[0]));return}
+      sel=a;render();return;
+    }
+    // a click on the final point of the capture: accept it when it leaves only one outcome
+    var end=ms.filter(function(m){return pre(m,sel)&&m.p[m.p.length-1]===i});
+    if(end.length&&sameKey(end)){play(apply(s,end[0]));return}
+    if(end.length){note="Several captures end there: click the landing points one by one.";render();return}
+    if(sel.length>1){note="That is not a landing point for this capture: the capture must go on.";render();return}
+    if(i===sel[0]){sel=[];render();return}
+  }
+  if(x&&COL(x)===s.turn){
+    if(ms.some(function(m){return m.p[0]===i}))sel=[i];
+    else{sel=[];note=ms.length&&ms.every(function(m){return m.c.length})?"A pawn capture is compulsory, and this piece cannot make one.":x===1&&i===BF?"A pawn in the Fort may not leave it unless it captures.":"This piece has no legal move."}
+  }else{
+    note=sel.length?"That is not a legal move for the piece on "+sname(sel[0])+".":x?"That piece belongs to the "+nameOf(COL(x))+".":"Click one of your pieces first.";
+  }
+  render();
+}
+function maybeAI(){
+  if(over||$("mode").value!=="ai"||cur().turn===+$("side").value)return;
+  busy=true;render();
+  setTimeout(function(){
+    var c=cur(),m=aiMove(c);busy=false;
+    if(m){hist.push(m.ns);redo=[]}
+    render();maybeAI();
+  },60);
+}
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+function li(x){return"<li>"+(typeof x==="string"?x:x.t+"<ul>"+x.sub.map(li).join("")+"</ul>")+"</li>"}
+$("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+$("side").innerHTML=GAME.sides.map(function(x,i){return'<option value="'+i+'">You are the '+x.name+(i?"":" (first)")+'</option>'}).join("");
+for(var i=0;i<2;i++)$("n"+i).textContent=GAME.sides[i].name;
+$("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
+$("new").onclick=start;$("sim").onclick=runSim;$("showLast").onchange=render;
+$("mode").onchange=$("side").onchange=start;
+function aiSide(){return $("mode").value==="ai"&&cur().turn!==+$("side").value}
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  hist.push(redo.pop());
+  while(redo.length&&aiSide())hist.push(redo.pop());
+  note="";sel=[];render();
+};
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;note="";sel=[];render();maybeAI();
+};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+start();
+})();
+</script>
+</body>
+</html>
