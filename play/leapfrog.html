@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Leapfrog</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--cell:#dfe3cf;--edge:#b9bfa3;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1080px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:860px){.layout{grid-template-columns:minmax(0,600px) minmax(300px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:100%;max-width:600px;margin:0 auto;touch-action:manipulation}
+#board .sl{cursor:pointer}
+#board .sl .pv{opacity:0;transition:opacity .08s}
+#board .sl:hover .pv{opacity:.55}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+#board .sl:hover .ring{opacity:1}
+</style>
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend">The pieces belong to nobody: on your turn you may jump with any piece. Click a piece, then one of the green dots to jump over a neighbouring piece into the empty hole beyond; the piece you jump over is yours. After a jump the same piece may jump again (more green dots appear): click a dot to go on, or click the piece itself to end the move. Undo cancels a jump in progress. Green rings mark the pieces that can jump. The gold outlines mark where the last move started and ended, and the gold dotted line its jumps. Untick “Show highlights” to show only the board and pieces.</p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="vr" aria-label="Rules"><option value="o">Original rules (plain pieces)</option><option value="m" selected>Murray’s rules (coloured pieces)</option><option value="p">Partizan Leapfrog</option></select>
+  <select id="size" aria-label="Board size"><option value="15" selected>15×15</option><option value="16">16×16</option><option value="17">17×17</option><option value="18">18×18</option></select>
+  <select id="dg" aria-label="Jump directions"><option value="0" selected>Orthogonal jumps</option><option value="1">Orthogonal and diagonal jumps</option></select>
+</div>
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <select id="side" aria-label="Your side"></select>
+  <label class="f"><input type="checkbox" id="showHL" checked> Show highlights</label>
+</div>
+<div class="bar">
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="status" aria-live="polite"></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening moves <input id="simR" type="number" min="0" max="20" value="4"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - Leapfrog rules (original, Murray's coloured version, Partizan Leapfrog), board, jump chains
+   2. ENGINE           - alpha-beta search on score difference, simulations
+   3. INTERFACE        - SVG board, click handling (jump by jump), controls
+   Board: S×S cells, q = y*S + x, y=0 is the top row. b[q]: 0 empty hole, 1 white, 2 yellow, 3 red, 4 green
+   (in the original rules every piece is 1). Pieces belong to nobody; either player may jump with any piece.
+   A move is a removal {rem:q} (the two opening captures) or a jump chain {f,t,path,caps,g:gain,lc:last captured colour}.
+   A state is {b, turn, sc:[scores], cp:[[captures per colour] x2], rm:opening removals made, need:colour the mover
+               must jump with (Partizan, 0 = any), w:winner (-1 none, 0, 1, 2 draw), mv, ev, n:plies}.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var S=15,NN=225,VAR="m",DIAG=false,JT;
+var CNAME=["","white","yellow","red","green"];
+function RMN(){return VAR==="p"?4:2}   // opening removals: one each, two each in Partizan
+function VAL(c){return VAR==="o"?1:c}   // white 1, yellow 2, red 3, green 4 (original rules: every piece 1)
+function counts(){var g=Math.floor(NN/10),r=Math.round(NN*.2),y=Math.round(NN*.3);return[0,NN-g-r-y,y,r,g]}
+var GAME={
+  title:"Leapfrog",
+  subtitle:function(){var c=counts();
+    return (VAR==="o"?"The original Leapfrog (before 1898): "+S+"×"+S+" plain pieces, each capture scores 1.":
+      VAR==="m"?"H. J. R. Murray’s coloured Leapfrog (1898): "+S+"×"+S+" board, "+c[4]+" green, "+c[3]+" red, "+c[2]+" yellow and "+c[1]+" white pieces worth 4, 3, 2 and 1.":
+      "Partizan Leapfrog (João Pedro Neto, 2025): Murray’s coloured board, but you must jump with a piece of the colour your opponent captured last.")+
+      (DIAG?" Diagonal jumps allowed.":"")},
+  sides:[{name:"Player 1"},{name:"Player 2"}],
+  rules:[
+  {h:"Board",items:[
+    "A square board of 15 to 18 holes a side, every hole filled with a piece at the start. The pieces belong to nobody: on each turn a player may move any piece.",
+    "Original rules: all pieces are alike. Murray’s rules and Partizan Leapfrog: the pieces are coloured and set at random, 1 green for every 2 red, 3 yellow and 4 white (on 15×15: 22 green, 45 red, 68 yellow and 90 white)."]},
+  {h:"Play",items:[
+    "To open, each player in turn captures one piece by simply removing it from the board, without jumping (Player 1 first). In Partizan Leapfrog each player removes two pieces in their first turn. These pieces count for their captor.",
+    "Then the players take turns to move. A move is a jump: a piece jumps over an adjacent piece, horizontally or vertically, into the empty hole just beyond, and the piece jumped over is captured by the player who moved.",
+    "If it can, the same piece may go on jumping, capturing further pieces, as in draughts. Further jumps are optional: you may stop after any jump."]},
+  {h:"End and scoring",items:[
+    "The game ends when the player to move has no jump.",
+    "Original rules: the winner is the player who captured the most pieces.",
+    "Murray’s rules: pieces are worth 1 (white), 2 (yellow), 3 (red) and 4 (green); the winner is the player whose captures are worth most.",
+    "Equal scores are a draw."]},
+  {h:"Partizan Leapfrog (João Pedro Neto, 2025)",items:[
+    "Murray’s coloured pieces and values. The colour of the last piece captured is the colour the adversary must jump with next: after a jump chain, it is the colour of the final piece it captured.",
+    "Each player removes two pieces in their first turn (Player 1 first), without jumping. These four opening removals do not restrict the first jump, which may be made with any piece.",
+    "If the player to move has no jump with that colour, the game ends and the highest scorer wins, as in the original rules."]},
+  {h:"Option: diagonal jumps",items:[
+    "Murray does not say that jumps are limited to the horizontal and vertical directions; that is implied by the game’s resemblance to peg solitaire. With this option pieces may also jump diagonally."]}],
+  stats:function(s,i){var n=0,c=s.cp[i];for(var k=1;k<5;k++)n+=c[k];
+    return{big:s.sc[i],text:VAR==="o"?"· pieces":"· "+n+" piece"+(n===1?"":"s")+(n?" ("+[4,3,2,1].filter(function(k){return c[k]}).map(function(k){return c[k]+" "+CNAME[k]}).join(", ")+")":"")}},
+  describe:function(s){return s.ev||""}
+};
+function build(n,diag){
+  S=n;NN=n*n;DIAG=diag;JT=[];
+  var D=[[1,0],[-1,0],[0,1],[0,-1]];if(diag)D=D.concat([[1,1],[1,-1],[-1,1],[-1,-1]]);
+  for(var q=0;q<NN;q++){var x=q%S,y=q/S|0,A=[];
+    D.forEach(function(d){var tx=x+2*d[0],ty=y+2*d[1];if(tx>=0&&ty>=0&&tx<S&&ty<S)A.push(q+d[0]+d[1]*S,tx+ty*S)});
+    JT.push(A)}
+}
+function cn(q){return String.fromCharCode(97+q%S)+(S-(q/S|0))}
+function nameOf(P){return GAME.sides[P].name}
+function pname(c){return VAR==="o"?"a piece":"a "+CNAME[c]+" piece"}
+function newBoard(){
+  var b=new Int8Array(NN),i=0,k,c=counts(),j,t;
+  if(VAR==="o"){b.fill(1);return b}
+  for(k=1;k<5;k++)for(j=0;j<c[k];j++)b[i++]=k;
+  for(i=NN-1;i>0;i--){j=Math.floor(Math.random()*(i+1));t=b[i];b[i]=b[j];b[j]=t}
+  return b;
+}
+function newState(){return{b:newBoard(),turn:0,sc:[0,0],cp:[[0,0,0,0,0],[0,0,0,0,0]],rm:0,need:0,w:-1,mv:null,ev:"",n:0}}
+function canJump(b,q){var A=JT[q];for(var k=0;k<A.length;k+=2)if(b[A[k]]&&!b[A[k+1]])return true;return false}
+function hasMove(b,need){for(var q=0;q<NN;q++)if(b[q]&&(!need||b[q]===need)&&canJump(b,q))return true;return false}
+// every jump chain (deduplicated by start, end, captured set and, in Partizan, last captured colour)
+var NODECAP=1500;
+function jumps(b,need){
+  var out=[],keys={},f,pc,path,caps,gain,nodes;
+  function dfs(p){
+    if(++nodes>NODECAP)return;
+    var A=JT[p],k,m,t,c,key;
+    for(k=0;k<A.length;k+=2){m=A[k];t=A[k+1];
+      if(!b[m]||b[t])continue;
+      c=b[m];b[m]=0;path.push(t);caps.push(m);gain+=VAL(c);
+      key=f+":"+t+":"+caps.slice().sort(function(a,z){return a-z}).join(",")+(VAR==="p"?":"+c:"");
+      if(!keys[key]){keys[key]=1;out.push({f:f,t:t,path:path.slice(),caps:caps.slice(),g:gain,lc:c})}
+      dfs(t);
+      path.pop();caps.pop();gain-=VAL(c);b[m]=c;
+    }
+  }
+  for(f=0;f<NN;f++){pc=b[f];if(!pc||(need&&pc!==need)||!canJump(b,f))continue;
+    b[f]=0;path=[f];caps=[];gain=0;nodes=0;dfs(f);b[f]=pc}
+  return out;
+}
+function legal(s){
+  if(s.w>=0)return[];
+  if(s.rm<RMN()){var out=[];for(var q=0;q<NN;q++)if(s.b[q])out.push({rem:q,g:VAL(s.b[q]),lc:s.b[q]});return out}
+  return jumps(s.b,s.need);
+}
+function apply(s,m){
+  var b=s.b.slice(),P=s.turn,sc=s.sc.slice(),cp=[s.cp[0].slice(),s.cp[1].slice()],txt,ns,lc,rem=m.rem!==undefined;
+  if(rem){lc=b[m.rem];sc[P]+=VAL(lc);cp[P][lc]++;b[m.rem]=0;txt=nameOf(P)+" captured "+pname(lc)+" from "+cn(m.rem)+" (+"+VAL(lc)+")."}
+  else{
+    var pc=b[m.f];b[m.f]=0;
+    for(var i=0;i<m.caps.length;i++){lc=b[m.caps[i]];sc[P]+=VAL(lc);cp[P][lc]++;b[m.caps[i]]=0}
+    b[m.t]=pc;
+    txt=nameOf(P)+" jumped "+(VAR==="o"?"":"the "+CNAME[pc]+" piece ")+m.path.map(cn).join("–")+", capturing "+
+      (VAR==="o"?m.caps.length+" piece"+(m.caps.length>1?"s":""):m.caps.map(function(q){return CNAME[s.b[q]]}).join(", "))+" (+"+m.g+").";
+  }
+  var nr=s.rm+(rem?1:0);
+  ns={b:b,turn:rem&&nr<RMN()?(nr/(RMN()/2)|0):1-P,sc:sc,cp:cp,rm:nr,need:VAR==="p"&&!rem?lc:0,w:-1,mv:m,ev:txt,n:s.n+1};
+  if(ns.rm>=RMN()&&!hasMove(b,ns.need)){
+    ns.w=sc[0]>sc[1]?0:sc[1]>sc[0]?1:2;
+    ns.ev=txt+" "+(ns.need&&hasMove(b,0)?nameOf(1-P)+" has no jump with a "+CNAME[ns.need]+" piece, so the game ends.":"No jump is left on the board: the game ends.")+
+      " Final score "+sc[0]+"–"+sc[1]+": "+(ns.w===2?"a draw.":nameOf(ns.w)+" wins.");
+  }
+  return ns;
+}
+
+/* ================================ 2. ENGINE ================================ */
+// Negamax with alpha-beta on the score difference; a finished game is worth ±1000 plus the difference.
+// Moves are ordered by immediate gain; inner nodes keep a beam of the best gains, and in Partizan also a couple of
+// moves for each colour of last capture (which decides what the opponent may move next).
+var DL=Infinity,TOUT={},SIMT=150;
+function diff(s,P){return s.sc[P]-s.sc[1-P]}
+function term(s,P){return s.w===2?0:(s.w===P?1000:-1000)+diff(s,P)}
+function beam(ms,k){
+  for(var i=ms.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1)),t=ms[i];ms[i]=ms[j];ms[j]=t}
+  ms.sort(function(a,z){return z.g-a.g});
+  if(ms.length<=k)return ms;
+  var out=ms.slice(0,k);
+  if(VAR==="p"){var per=[0,0,0,0,0];out.forEach(function(m){per[m.lc]++});
+    for(i=k;i<ms.length;i++)if(per[ms[i].lc]<2){per[ms[i].lc]++;out.push(ms[i])}}
+  else{out.push(ms[ms.length-1])}   // also try the smallest capture, which often gives away least
+  return out;
+}
+var BW=[0,999,10,7,6,5,5,5],QW=.8,HARDT=1800;
+// the most the player to move can take with one single jump (a cheap look past the search horizon)
+function bestSingle(s){var b=s.b,need=s.need,best=0,q,k,A,v;
+  for(q=0;q<NN;q++){if(!b[q]||(need&&b[q]!==need))continue;A=JT[q];
+    for(k=0;k<A.length;k+=2)if(b[A[k]]&&!b[A[k+1]]){v=VAL(b[A[k]]);if(v>best)best=v}}
+  return best}
+function nega(s,d,al,be){
+  var P=s.turn;
+  if(s.w>=0)return term(s,P);
+  if(d===0)return diff(s,P)+(QW?QW*bestSingle(s):0);
+  if(Date.now()>DL)throw TOUT;
+  var ms=legal(s),best=-1e9,i,v;
+  if(d>1)ms=beam(ms,BW[d]);
+  for(i=0;i<ms.length;i++){v=sub(apply(s,ms[i]),P,d-1,al,be);if(v>best)best=v;if(best>al)al=best;if(al>=be)break}
+  return best;
+}
+// a child where the same player moves again (Partizan's two opening removals) keeps the sign
+function sub(ns,P,d,al,be){return ns.turn===P&&ns.w<0?nega(ns,d,al,be):-nega(ns,d,-be,-al)}
+function aiMove(s){
+  var ms=legal(s),lv=+$("level").value,P=s.turn,pick=null,best=-1e9,i,v,d,T,t0=Date.now();
+  if(!ms.length)return null;
+  if(lv===1){ms.forEach(function(m){v=m.g+Math.random()*3;if(v>best){best=v;pick=m}});return pick}
+  if(s.rm<RMN())ms=beam(ms,40);   // opening removal: sample the most valuable pieces
+  if(lv===2){DL=Infinity;ms=beam(ms,60);
+    for(i=0;i<ms.length;i++){v=sub(apply(s,ms[i]),P,1,-1e9,1e9)+Math.random()*.4;if(v>best){best=v;pick=ms[i]}}
+    return pick}
+  // Hard: iterative deepening under a time limit, keeping the result of the last completed depth
+  T=sim?SIMT:HARDT;DL=t0+T;ms=beam(ms,40);pick=ms[0];
+  try{for(d=1;d<=7;d++){var bp=null;best=-1e9;
+      for(i=0;i<ms.length;i++){v=sub(apply(s,ms[i]),P,d,best-.5,1e9)+Math.random()*.05;ms[i].sc=v;if(v>best){best=v;bp=ms[i]}}
+      pick=bp;ms.sort(function(a,z){return z.sc-a.sc});
+      if(Date.now()-t0>T/3)break}}
+  catch(e){if(e!==TOUT)throw e}
+  return pick;
+}
+var sim=null,LOCK=["size","vr","dg","mode","side","level","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast"];
+function runSim(){   // computer vs computer, to look for first/second-player advantage
+  if(sim){sim.stop=true;return}
+  var me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
+      done=0,w=[0,0,0],un=0,g=newState(),tot=[0,0],len=0,lvName=$("level").options[$("level").selectedIndex].text,nm=GAME.sides.map(function(x){return x.name});
+  pend=null;sel=-1;
+  LOCK.forEach(function(i){$(i).disabled=true});
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function finish(stopped){
+    sim=null;$("sim").textContent="Simulation";
+    ["size","vr","dg","mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("side").disabled=$("mode").value==="2p";
+    var mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games of "+$("vr").options[$("vr").selectedIndex].text+" on "+S+"×"+S+(DIAG?" with diagonal jumps":"")+" at "+lvName+" level (computer vs computer), first "+RND+" moves random"+(+$("level").value===3?", Hard limited to "+SIMT+" ms a move":"")+".\n"+
+      "First player ("+nm[0]+") won "+pc(w[0])+" ("+w[0]+" games, margin ±"+mg+" points at 95% confidence). Second player ("+nm[1]+") won "+pc(w[1])+" ("+w[1]+" games)."+(w[2]?" Draws: "+w[2]+".":"")+(un?" Unfinished: "+un+".":"")+
+      (done?" Average final score "+(tot[0]/done).toFixed(1)+"–"+(tot[1]/done).toFixed(1)+", "+(len/done).toFixed(1)+" moves a game.":"");
+    render();
+  }
+  function stepSim(){
+    if(me.stop){finish(true);return}
+    var t0=Date.now(),m,ms;
+    while(Date.now()-t0<40){
+      if(g.w>=0||g.n>NN){
+        if(g.w>=0){w[g.w]++;tot[0]+=g.sc[0];tot[1]+=g.sc[1];len+=g.n}else un++;
+        done++;g=newState();
+        if(done>=TOTALG){finish(false);return}
+        continue;
+      }
+      if(g.n<RND+2&&g.rm>=RMN()){ms=legal(g);m=ms[Math.floor(Math.random()*ms.length)]}
+      else m=aiMove(g);
+      g=apply(g,m);
+      if(+$("level").value===3)break;
+    }
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG;
+    setTimeout(stepSim,0);
+  }
+  stepSim();
+}
+
+/* =============================== 3. INTERFACE =============================== */
+var hist,redo=[],view=null,over,busy,note="",sel=-1,pend=null;   // view: null = live position, otherwise the index being reviewed
+// pend: a jump chain in progress {b, f, pos, path, caps, g, lc}; it becomes one history step when the player ends it
+var GREEN="#2e9e4f",GOLD="#e0a800";
+var PC=[null,   // light, body, edge (colours of the pieces in the picture)
+  {l:"#ffffff",m:"#f3f1ea",e:"#a9a69a"},
+  {l:"#fffbb0",m:"#f7ec1c",e:"#b8a300"},
+  {l:"#ff8a7a",m:"#e3241b",e:"#8e1410"},
+  {l:"#5cb35a",m:"#1d6e21",e:"#0c3f0f"}];
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";sel=-1;pend=null;render();
+}
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if($("mode").value==="ai"){
+    j=k;while(j>=0&&j<Ln.length&&Ln[j].w<0&&Ln[j].turn!==+$("side").value)j+=dir;
+    if(j>=0&&j<Ln.length)k=j;
+  }
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";sel=-1;pend=null;over=false;render();maybeAI();
+}
+function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").value}
+function start(){
+  VAR=$("vr").value;build(+$("size").value,$("dg").value==="1");
+  $("gsub").textContent=GAME.subtitle();
+  hist=[newState()];redo=[];view=null;note="";sel=-1;pend=null;$("level").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI();
+}
+function cx(q){return q%S+.5}
+function cy(q){return (q/S|0)+.5}
+function disc(q,c,cls){
+  return'<g'+(cls?' class="'+cls+'"':'')+' pointer-events="none"><circle cx="'+cx(q)+'" cy="'+(cy(q)+.045)+'" r=".33" fill="'+PC[c].e+'"/>'+
+    '<circle cx="'+cx(q)+'" cy="'+cy(q)+'" r=".33" fill="url(#pg'+c+')" stroke="'+PC[c].e+'" stroke-width=".025"/></g>';
+}
+function defs(){
+  var o=['<defs><linearGradient id="bdg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fbd75a"/><stop offset=".5" stop-color="#f5c22e"/><stop offset="1" stop-color="#e9ad18"/></linearGradient>',
+    '<radialGradient id="hole" cx=".5" cy=".38" r=".62"><stop offset="0" stop-color="#e2a820"/><stop offset=".7" stop-color="#c98f10"/><stop offset="1" stop-color="#9c6a05"/></radialGradient>'];
+  for(var c=1;c<5;c++)o.push('<radialGradient id="pg'+c+'" cx=".38" cy=".32" r=".75"><stop offset="0" stop-color="'+PC[c].l+'"/><stop offset=".55" stop-color="'+PC[c].m+'"/><stop offset="1" stop-color="'+PC[c].e+'"/></radialGradient>');
+  return o.join("")+'</defs>';
+}
+function ring(q,col,r,w){return'<circle cx="'+cx(q)+'" cy="'+cy(q)+'" r="'+r+'" fill="none" stroke="'+col+'" stroke-width="'+w+'" pointer-events="none"/>'}
+function gold(q){return ring(q,"#4a3300",.44,.15)+ring(q,GOLD,.44,.08)}
+function poly(path,col,dash){return'<polyline points="'+path.map(function(q){return cx(q)+","+cy(q)}).join(" ")+'" fill="none" stroke="'+col+'" stroke-width=".09" '+(dash?'stroke-dasharray=".02 .17" ':'')+'stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>'}
+function singles(b,p){var r=[],A=JT[p];for(var k=0;k<A.length;k+=2)if(b[A[k]]&&!b[A[k+1]])r.push(A[k+1]);return r}
+function render(){
+  var br=browsing(),s=shown(),g=[],P=s.turn,q,i,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,mv=s.mv,HL=$("showHL").checked,M=1.3,canAct,st,dest={},movers={};
+  over=s.w>=0;
+  canAct=!br&&!over&&humanTurn()&&!lock;
+  if(!canAct){sel=-1;pend=null}
+  var b=pend?pend.b:s.b;
+  if(canAct&&s.rm>=RMN()){
+    if(pend)singles(b,pend.pos).forEach(function(t){dest[t]=1});
+    else{for(q=0;q<NN;q++)if(b[q]&&(!s.need||b[q]===s.need)&&canJump(b,q))movers[q]=1;
+      if(sel>=0)singles(b,sel).forEach(function(t){dest[t]=1})}
+  }
+  g.push('<svg viewBox="'+(-M)+' '+(-M)+' '+(S+2*M)+' '+(S+2*M)+'" role="img" aria-label="Leapfrog board" font-family="system-ui,sans-serif">');
+  g.push(defs());
+  g.push('<rect x="-.42" y="-.32" width="'+(S+.84)+'" height="'+(S+.84)+'" rx=".22" fill="#b07d0c"/>');
+  g.push('<rect x="-.42" y="-.42" width="'+(S+.84)+'" height="'+(S+.84)+'" rx=".22" fill="url(#bdg)" stroke="#c99512" stroke-width=".05"/>');
+  (function(){   // coordinates: letters = columns (top and bottom), numbers = rows (left and right), row 1 at the bottom
+    var fs=.42,tx=function(x,y,t){g.push('<text x="'+x+'" y="'+y+'" font-size="'+fs+'" text-anchor="middle" dominant-baseline="central" fill="var(--mute)" pointer-events="none">'+t+'</text>')};
+    for(var c=0;c<S;c++){var L=String.fromCharCode(97+c);tx(c+.5,-.88,L);tx(c+.5,S+.92,L)}
+    for(var r=0;r<S;r++){tx(-.9,r+.5,S-r);tx(S+.9,r+.5,S-r)}})();
+  for(q=0;q<NN;q++)g.push('<circle cx="'+cx(q)+'" cy="'+cy(q)+'" r=".37" fill="url(#hole)"/>');
+  // last move: gold outlines on its start and end, gold dotted line along its jumps; a removal gets one outline
+  if(HL&&mv&&!pend){
+    if(mv.rem!==undefined)g.push(gold(mv.rem));
+    else{g.push(gold(mv.f));g.push(poly(mv.path,GOLD,true))}
+  }
+  if(HL&&pend)g.push(poly(pend.path,GREEN,true));
+  for(q=0;q<NN;q++)if(b[q])g.push(disc(q,b[q]));
+  if(HL&&mv&&!pend&&mv.rem===undefined)g.push(gold(mv.t));
+  if(HL){
+    for(q in movers)if(+q!==sel)g.push(ring(+q,"#fff",.43,.09)+ring(+q,GREEN,.43,.055));
+    var sq=pend?pend.pos:sel;
+    if(sq>=0)g.push(ring(sq,"#fff",.45,.15)+ring(sq,GREEN,.45,.1));
+    for(q in dest)g.push('<circle cx="'+cx(+q)+'" cy="'+cy(+q)+'" r=".14" fill="'+GREEN+'" fill-opacity=".9" stroke="#fff" stroke-opacity=".8" stroke-width=".035" pointer-events="none"/>');
+  }
+  // click targets on top; jump destinations show a hover preview of the piece
+  var jc=pend?b[pend.pos]:sel>=0?b[sel]:0;
+  for(q=0;q<NN;q++){var ok=canAct&&(dest[q]||(s.rm<RMN()?b[q]:pend?q===pend.pos:movers[q]));
+    g.push('<g'+(ok?' class="sl"':'')+' data-i="'+q+'">'+(dest[q]&&HL&&jc?disc(q,jc,"pv"):'')+
+      (ok&&HL&&s.rm<RMN()?'<circle class="pv" cx="'+cx(q)+'" cy="'+cy(q)+'" r=".43" fill="none" stroke="'+GREEN+'" stroke-width=".08"/>':'')+
+      '<rect x="'+(q%S)+'" y="'+(q/S|0)+'" width="1" height="1" fill="#000" fill-opacity="0"/></g>')}
+  g.push('</svg>');
+  $("board").innerHTML=g.join("");
+  var names=GAME.sides.map(function(x){return x.name});
+  for(i=0;i<2;i++){var t=GAME.stats(s,i);$("s"+i).textContent=t.big;$("d"+i).textContent=t.text;
+    $("p"+i).className="pl"+(!over&&s.turn===i?" on":"")}
+  var col=s.need?" with a "+CNAME[s.need]+" piece (the last piece captured was "+CNAME[s.need]+")":"";
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)st=s.w===2?"Game over: draw, "+s.sc[0]+"–"+s.sc[1]+".":"Game over: "+names[s.w]+" wins, "+s.sc[0]+"–"+s.sc[1]+".";
+  else if(!humanTurn())st=names[P]+" to move (computer thinking…)";
+  else if(s.rm<RMN())st=names[P]+": capture any piece to begin (click it to remove it from the board)"+(RMN()>2?", "+(s.rm%2?"second":"first")+" of two":"")+".";
+  else if(pend)st=names[P]+": jump again with the same piece (+"+pend.g+" so far), or click it to end the move. Undo cancels the jump.";
+  else if(sel>=0)st=names[P]+": choose where the piece on "+cn(sel)+" jumps, or pick another piece.";
+  else st=names[P]+" to move: jump"+(col||" with any piece")+".";
+  $("status").textContent=st;
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("undo").disabled=lock||!(br||hist.length>=2||pend);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT;
+}
+function play(ns){hist.push(ns);redo=[];note="";sel=-1;pend=null;render();maybeAI()}
+function commit(){var p=pend;play(apply(cur(),{f:p.f,t:p.pos,path:p.path,caps:p.caps,g:p.g,lc:p.lc}))}
+function step(m,t){
+  var p=pend,c=p.b[m];p.b[m]=0;p.b[t]=p.b[p.pos];p.b[p.pos]=0;p.pos=t;p.path.push(t);p.caps.push(m);p.g+=VAL(c);p.lc=c;
+  if(!singles(p.b,t).length){commit();return}
+  render();
+}
+function tryJump(from,i){var A=JT[from],b=pend?pend.b:cur().b;
+  for(var k=0;k<A.length;k+=2)if(A[k+1]===i&&b[A[k]]&&!b[i])return A[k];return -1}
+function click(i){
+  if(over||busy||sim||browsing()||!humanTurn())return;
+  var s=cur(),m;note="";
+  if(s.rm<RMN()){if(s.b[i]){play(apply(s,{rem:i,g:VAL(s.b[i]),lc:s.b[i]}));return}note="That hole is empty: click a piece to capture it.";render();return}
+  if(pend){
+    if(i===pend.pos){commit();return}
+    m=tryJump(pend.pos,i);if(m>=0){step(m,i);return}
+    note="Jump again from "+cn(pend.pos)+", or click the piece to end the move. Undo cancels the whole jump.";render();return}
+  if(sel>=0&&!s.b[i]){m=tryJump(sel,i);
+    if(m>=0){pend={b:s.b.slice(),f:sel,pos:sel,path:[sel],caps:[],g:0,lc:0};step(m,i);return}
+    note="The piece on "+cn(sel)+" cannot jump to "+cn(i)+".";render();return}
+  if(s.b[i]){
+    if(s.need&&s.b[i]!==s.need)note="You must jump with a "+CNAME[s.need]+" piece: the last piece captured was "+CNAME[s.need]+".";
+    else if(!canJump(s.b,i))note="The piece on "+cn(i)+" has no jump.";
+    else{sel=sel===i?-1:i}
+  }
+  render();
+}
+function maybeAI(){
+  if(over||sim||$("mode").value!=="ai"||cur().turn===+$("side").value||cur().w>=0)return;
+  busy=true;render();
+  setTimeout(function(){
+    var c=cur(),m=aiMove(c);busy=false;
+    if(m){hist.push(apply(c,m));redo=[]}
+    render();maybeAI();
+  },60);
+}
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+function li(x){return"<li>"+(typeof x==="string"?x:x.t+"<ul>"+x.sub.map(li).join("")+"</ul>")+"</li>"}
+$("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+$("side").innerHTML=GAME.sides.map(function(x,i){return'<option value="'+i+'">You are '+x.name+(i?" (second)":" (first)")+'</option>'}).join("");
+for(var i=0;i<2;i++)$("n"+i).textContent=GAME.sides[i].name;
+$("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
+$("new").onclick=start;$("sim").onclick=runSim;$("showHL").onchange=render;
+$("mode").onchange=$("side").onchange=$("size").onchange=$("vr").onchange=$("dg").onchange=start;
+function aiSide(){return $("mode").value==="ai"&&cur().turn!==+$("side").value}
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  pend=null;sel=-1;
+  hist.push(redo.pop());
+  while(redo.length&&aiSide())hist.push(redo.pop());
+  note="";render();
+};
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(pend){pend=null;sel=-1;note="Jump cancelled.";render();return}
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  sel=-1;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;note="";render();maybeAI();
+};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+start();
+})();
+</script>
+</body>
+</html>
