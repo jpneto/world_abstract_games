@@ -1,0 +1,629 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>The New Game of War</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--cell:#dfe3cf;--edge:#b9bfa3;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1080px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:860px){.layout{grid-template-columns:minmax(0,600px) minmax(300px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+.pl[hidden]{display:none}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:100%;max-width:600px;margin:0 auto;touch-action:manipulation}
+#board .sl{cursor:pointer}
+#board .sl .pv{opacity:0;transition:opacity .08s}
+#board .sl:hover .pv{opacity:.55}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend">Click one of your pieces, then a green dot. A green dot inside the citadel means the piece enters it and leaves play. For a capture of several pieces, click each landing circle in turn, or click the final circle straight away when only one route ends there. When a capture is compulsory, only the pieces that can capture get a dashed ring. Exchanged prisoners go back onto their owners’ starting rows automatically. The gold line and rings mark the last move, gold crosses the pieces it captured, and dashed gold rings the pieces put back by an exchange. Untick “Show highlights” to show only the board and pieces (moves are entered the same way).</p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="np" aria-label="Number of players"><option value="2" selected>Two players</option><option value="3">Three players</option><option value="4">Four players</option></select>
+  <select id="vr" aria-label="Variant"><option value="0" selected>Any capture sequence</option><option value="1">Variant: maximum capture</option></select>
+</div>
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">All human</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <select id="side" aria-label="Your side"></select>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+  <label class="f"><input type="checkbox" id="showHL" checked> Show highlights</label>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+  <div class="pl" id="p2" hidden><span><span id="n2"></span> <small id="d2"></small></span><b id="s2">0</b></div>
+  <div class="pl" id="p3" hidden><span><span id="n3"></span> <small id="d3"></small></span><b id="s3">0</b></div>
+</div>
+<div id="status" aria-live="polite"></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening moves <input id="simR" type="number" min="0" max="20" value="4"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+<details>
+<summary>How the computer plays</summary>
+<ul id="aiinfo"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - The New Game of War rules, board geometry, captures, prisoners, move generation
+   2. ENGINE           - alpha-beta computer opponent (iterative deepening; with 3 or 4 players a "paranoid"
+                         search that assumes every opponent plays against it), simulations
+   3. INTERFACE        - SVG board, click handling, controls
+   Board: an 11×11 grid of circles, row r = 0..10 from the top, column c = 0..10 from the left, drawn at
+   (x,y) = (c,r). The four corner squares are pictures, not circles, and the five squares of the central
+   cross form the citadel, which is ONE node (index CIT = NC). The citadel is entered only through its four
+   gates, the arm ends: the circles f8, f4, d6 and h6 lead into it, and a piece jumping out of it lands
+   beyond one of them. Coordinates: columns a..k, rows 1..11 from the bottom.
+   Seats (fixed colours of the 1892 board): 0 Black (bottom), 1 Brown (left), 2 Green (top), 3 Red (right).
+   Two players use Black and Green, three Black, Brown and Green, four all of them; play goes clockwise in
+   that order. Each seat owns 14 coloured circles: a row of 9 (where its 9 pieces start) and 5 in front.
+   Board cells: 0 empty, p+1 a piece of player p. A move is {p:[from, landing, …], c:[captured cells]},
+   Swapped prisoners are put back automatically inside apply (mv.pl lists the circles). A legal move entry is {m, ns}.
+   A state is {b, turn, out:[pieces in the citadel], res:[pieces in reserve], held:[q*NP+r = pieces of r held
+   by q], w:winner (-1 none, player, DRAW), mv, ev:text, hm:moves since a capture or a citadel entry,
+   key, par:previous state, gm:legal moves of the player to move}.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var DRAWHM=120,NPC=9,DRAW=9;
+var SEATS=[
+  {name:"Black",home:"bottom",light:"#6A645E",body:"#2B2724",dark:"#0E0C0B",print:"#2E2A27"},
+  {name:"Brown",home:"left",light:"#B8925F",body:"#7E5A33",dark:"#45300F",print:"#4E4630"},
+  {name:"Green",home:"top",light:"#5DAE95",body:"#1E6E59",dark:"#0B3A2E",print:"#1E6B58"},
+  {name:"Red",home:"right",light:"#F59A84",body:"#DD442D",dark:"#8E1F10",print:"#E84A31"}];
+var SEATSETS={2:[0,2],3:[0,1,2],4:[0,1,2,3]};
+var NP=2,VAR=0,SEAT=[0,2],SIDES=[];
+var GAME={
+  title:"The New Game of War",
+  subtitle:function(){return "An uncredited race-and-capture game published by Feltham & Co. in 1892. "+(NP===2?"Two":NP===3?"Three":"Four")+" players, nine pieces each: bring all your pieces into the citadel first"+(VAR?". Variant: the largest capture is compulsory.":".")},
+  get sides(){return SIDES},
+  rules:[
+  {h:"Board and pieces",items:[
+    "The board has 112 circles on an 11 × 11 grid (the four corner squares hold pictures) around the citadel, the cross in the centre. Each of the four colours (Black at the bottom, Brown on the left, Green at the top, Red on the right) owns 14 coloured circles: a row of nine along its edge and five in front of them.",
+    "Each player has nine pieces, which start on the nine circles of their first row.",
+    "Two players play Black against Green, face to face; three players Black, Brown and Green; four players all four colours. Unused coloured circles are ordinary circles. Black moves first and play goes clockwise: Black, Brown, Green, Red."]},
+  {h:"Moving",items:[
+    "On a turn a player moves one of their own pieces one step, up, down, left or right, to an empty neighbouring circle. Pieces never move diagonally.",
+    "The citadel is walled except at its four gates, the ends of the cross, so it can only be entered from the four circles in front of them (d6, f4, h6 and f8). A piece that enters the citadel is removed from play for good: it has reached its goal. The citadel holds any number of pieces."]},
+  {h:"Capturing",items:[
+    "A piece captures an enemy piece on a neighbouring circle (up, down, left or right) by jumping over it to the circle just beyond, which must be empty. Captures are compulsory: when a player can capture, they must.",
+    "After a jump the same piece must go on jumping as long as it can, in any direction, so one move can take several pieces. In the standard game any capture sequence may be chosen, it need not be the largest one. Jumped pieces leave the board when the move ends and cannot be jumped twice.",
+    "A piece can jump into the citadel over an enemy standing in front of a gate. If it can capture again from there, it must jump out over an enemy at another gate (or the same one) and carry on; otherwise it stays in the citadel and is removed from play like any piece that enters.",
+    "Variant: maximum capture. When several capture sequences are possible, the player must choose one that takes the largest number of pieces."]},
+  {h:"Prisoners",items:[
+    "A captured piece is kept by the player who took it, as a prisoner.",
+    "As soon as a capture leaves two players each holding at least one of the other’s pieces, the prisoners are exchanged one for one, automatically. Each swapped piece goes straight back onto an empty circle of its owner’s starting row (the one nearest the citadel; if the whole row is full, the nearest empty circle among the five coloured circles in front). This is part of the capturing move and costs nobody a turn.",
+    "In the rare case that all 14 coloured circles of a player are occupied, the swapped piece waits off the board and is put back automatically, the same way, as soon as one of them is free.",
+    "A prisoner that is never exchanged stays out of play."]},
+  {h:"End of the game",items:[
+    "The first player to bring all nine of their pieces into the citadel wins. Pieces held as prisoners still have to come back and enter.",
+    "A player who cannot move (no piece on the board, or every piece blocked) passes. If nobody can move, the game is a draw.",
+    "Added for computer play: the game is drawn when the same position occurs for the third time with the same player to move, or after "+DRAWHM+" moves in a row (all players counted) without a capture or a piece entering the citadel."]}],
+  ai:[
+    "Hard searches for up to about 2 seconds a move, deepening step by step; Medium looks three moves ahead; Easy looks one move ahead and plays loosely.",
+    "Every level plays out all compulsory captures at the end of its look-ahead, so it sees forced exchanges, decoy sacrifices that drag an enemy piece away from the citadel, and jumps into the citadel.",
+    "It counts each player’s progress: a piece in the citadel is worth 100, a piece on the board 100 minus 6 for each step it still needs, and pieces held prisoner a good deal less.",
+    "With three or four players the computer takes every seat except yours, each playing for itself, and assumes that all its opponents work against it.",
+    "It avoids returning to positions already seen in the game, so it does not shuffle into a draw by repetition."],
+  stats:function(s,i){var n=0,j,c=0,h=0;for(j=0;j<NC;j++)if(s.b[j]===i+1)n++;
+    for(j=0;j<NP;j++)if(j!==i){c+=s.held[j*NP+i];h+=s.held[i*NP+j]}
+    var t=["· "+n+" on board"];if(s.res[i])t.push(s.res[i]+" waiting");if(c)t.push(c+" prisoner"+(c>1?"s":""));if(h)t.push("holds "+h);
+    return{big:s.out[i],text:t.join(", ")+" · citadel"}},
+  describe:function(s){return s.ev||""}
+};
+// ---- geometry (fixed); the players' homes depend on the number of players (build)
+var PLACE=[],CELLS=[],IDX={},NC,CIT,NB,DIST,SEATHOME=[],HOME=[],HOMED=[],GATES=[];
+function isCit(r,c){return (r===5&&c>=4&&c<=6)||(c===5&&r>=4&&r<=6)}
+(function(){
+  var r,c,i,k,D=[[-1,0],[0,1],[1,0],[0,-1]];   // up, right, down, left
+  for(r=0;r<11;r++)for(c=0;c<11;c++){if((r===0||r===10)&&(c===0||c===10))continue;if(isCit(r,c))continue;IDX[r+","+c]=CELLS.length;CELLS.push({r:r,c:c})}
+  NC=CELLS.length;CIT=NC;NB=new Int16Array((NC+1)*4).fill(-1);
+  GATES=[IDX["3,5"],IDX["5,7"],IDX["7,5"],IDX["5,3"]];
+  for(i=0;i<NC;i++)for(k=0;k<4;k++){r=CELLS[i].r+D[k][0];c=CELLS[i].c+D[k][1];
+    if(isCit(r,c)){if(GATES[(k+2)%4]===i)NB[i*4+k]=CIT}
+    else if(IDX[r+","+c]!==undefined)NB[i*4+k]=IDX[r+","+c]}
+  for(k=0;k<4;k++)NB[CIT*4+k]=GATES[k];
+  DIST=new Int8Array(NC+1).fill(99);DIST[CIT]=0;var Q=[CIT],h,t;
+  for(h=0;h<Q.length;h++)for(k=0;k<4;k++){t=NB[Q[h]*4+k];if(t>=0&&DIST[t]===99){DIST[t]=DIST[Q[h]]+1;Q.push(t)}}
+  // seat homes: 2 = first row (starting circles), 1 = the five coloured circles in front
+  function rc(s,a,b){return s===0?[10-a,b]:s===2?[a,b]:s===1?[b,a]:[b,10-a]}   // a = depth from the edge, b = position along it
+  for(var s=0;s<4;s++){var H=new Uint8Array(NC);
+    for(k=1;k<=9;k++){var p=rc(s,0,k);H[IDX[p[0]+","+p[1]]]=2}
+    for(k=3;k<=7;k++){p=rc(s,1,k);H[IDX[p[0]+","+p[1]]]=1}
+    SEATHOME.push(H)}
+})();
+function build(np,vr){
+  NP=np;VAR=vr;SEAT=SEATSETS[np];SIDES=SEAT.map(function(s){return SEATS[s]});
+  HOME=SEAT.map(function(s){return SEATHOME[s]});
+  PLACE=HOME.map(function(H){var L=[];for(var i=0;i<NC;i++)if(H[i])L.push(i);
+    return L.sort(function(a,z){return (H[z]-H[a])||(DIST[a]-DIST[z])||(Math.abs(CELLS[a].c-5)+Math.abs(CELLS[a].r-5))-(Math.abs(CELLS[z].c-5)+Math.abs(CELLS[z].r-5))})});
+  HOMED=HOME.map(function(H){var n=0,t=0;for(var i=0;i<NC;i++)if(H[i]){n++;t+=DIST[i]}return t/n});
+}
+function sname(i){return i===CIT?"the citadel":String.fromCharCode(97+CELLS[i].c)+(11-CELLS[i].r)}
+function cname(i){return i===CIT?"citadel":sname(i)}
+function nameOf(P){return SIDES[P].name}
+function keyOf(s){return s.turn+String.fromCharCode.apply(null,s.b)+s.out.join("")+s.res.join("")+Array.prototype.join.call(s.held,"")}
+function newState(){
+  var b=new Int8Array(NC+1),i,q;
+  for(i=0;i<NC;i++)for(q=0;q<NP;q++)if(HOME[q][i]===2)b[i]=q+1;
+  var s={b:b,turn:0,out:new Array(NP).fill(0),res:new Array(NP).fill(0),held:new Int8Array(NP*NP),w:-1,mv:null,ev:"",hm:0,par:null};
+  s.gm=gen(s,0);s.key=keyOf(s);return s;
+}
+// ---- move generation. Captures: the moving piece is lifted from its start circle; jumped pieces stay on the board
+// (so they cannot be jumped twice or landed on) until the move ends. The citadel is always empty.
+var CAPMARK=new Uint8Array(NC+1);
+function dfs(b,P,cur,path,caps,out){
+  var k,m,t,v,found=false;
+  for(k=0;k<4;k++){m=NB[cur*4+k];if(m<0||m===CIT)continue;v=b[m];
+    if(!v||v===P+1||CAPMARK[m])continue;
+    t=NB[m*4+k];if(t<0||b[t])continue;
+    CAPMARK[m]=1;path.push(t);caps.push(m);
+    dfs(b,P,t,path,caps,out);
+    CAPMARK[m]=0;path.pop();caps.pop();found=true}
+  if(!found&&caps.length)out.push({p:path.slice(),c:caps.slice()});
+}
+function gen(s,P){
+  var b=s.b,out=[],i,k,t,best=0,p=P+1;
+  for(i=0;i<NC;i++)if(b[i]===p){b[i]=0;dfs(b,P,i,[i],[],out);b[i]=p}
+  if(out.length){
+    if(!VAR)return out;
+    for(k=0;k<out.length;k++)if(out[k].c.length>best)best=out[k].c.length;
+    return out.filter(function(m){return m.c.length===best});
+  }
+  for(i=0;i<NC;i++)if(b[i]===p)for(k=0;k<4;k++){t=NB[i*4+k];if(t>=0&&!b[t])out.push({p:[i,t],c:[]})}
+  return out;
+}
+function mtext(m){return m.p.map(cname).join(m.c.length?"×":"–")}
+function apply(s,m,quick){
+  var P=s.turn,b=s.b.slice(),out=s.out.slice(),res=s.res.slice(),held=s.held.slice(),t=m.p[m.p.length-1],ent=false,k,q,n,txt="",ex=[];
+  if(m.dr){b[t]=P+1;res[P]--}
+  else{
+    b[m.p[0]]=0;
+    for(k=0;k<m.c.length;k++){q=s.b[m.c[k]]-1;held[P*NP+q]++;b[m.c[k]]=0}
+    if(t===CIT){out[P]++;ent=true}else b[t]=P+1;
+    if(m.c.length)for(q=0;q<NP;q++)if(q!==P){n=Math.min(held[P*NP+q],held[q*NP+P]);
+      if(n){held[P*NP+q]-=n;held[q*NP+P]-=n;res[P]+=n;res[q]+=n;ex.push([q,n])}}
+  }
+  var placed=[];   // swapped pieces go straight back onto their owners' starting circles
+  for(q=0;q<NP;q++)while(res[q]>0){var c=-1;for(k=0;k<PLACE[q].length;k++)if(!b[PLACE[q][k]]){c=PLACE[q][k];break}
+    if(c<0)break;b[c]=q+1;res[q]--;placed.push(c)}
+  var hm=(m.c.length||ent)?0:s.hm+1;
+  if(!quick){
+    if(m.dr)txt=nameOf(P)+" put a piece from reserve back on "+sname(t)+".";
+    else{
+      txt=nameOf(P)+" moved "+mtext(m);
+      if(m.c.length){var by=[];for(q=0;q<NP;q++){n=0;for(k=0;k<m.c.length;k++)if(s.b[m.c[k]]===q+1)n++;if(n)by.push(n+" "+nameOf(q))}
+        txt+=", taking "+by.join(" and ")+" piece"+(m.c.length>1?"s":"")+" prisoner"}
+      txt+=ent?(m.c.length?"; the piece stays in the citadel and leaves play.":": the piece enters the citadel and leaves play."):".";
+      ex.forEach(function(e){txt+=" "+nameOf(P)+" and "+nameOf(e[0])+" exchange "+(e[1]>1?e[1]+" prisoners each":"a prisoner")+"."});
+      if(placed.length)txt+=" Back on the board: "+placed.map(function(c){return nameOf(b[c]-1)+" on "+sname(c)}).join(", ")+".";
+    }
+  }
+  var ns={b:b,turn:P,out:out,res:res,held:held,w:-1,mv:{p:m.p,c:m.c,dr:m.dr?1:0,by:P,pl:placed},ev:txt,hm:hm,par:quick?null:s,gm:null};
+  if(out[P]===NPC){ns.w=P;if(!quick)ns.ev+=" All nine "+nameOf(P)+" pieces are in the citadel: "+nameOf(P)+" wins!";return ns}
+  for(k=1;k<=NP;k++){q=(P+k)%NP;var g=gen(ns,q);
+    if(g.length){ns.turn=q;ns.gm=g;break}
+    if(!quick&&k<NP)ns.ev+=" "+nameOf(q)+" cannot move and passes."}
+  if(!ns.gm){ns.w=DRAW;if(!quick)ns.ev+=" Nobody can move: the game is a draw.";return ns}
+  if(hm>=DRAWHM){ns.w=DRAW;if(!quick)ns.ev+=" "+DRAWHM+" moves in a row without a capture or a piece entering the citadel: the game is a draw.";return ns}
+  if(!quick){
+    ns.key=keyOf(ns);
+    var rep=1,qq=s,st=hm;
+    while(qq&&st-->=0){if(qq.key===ns.key)rep++;qq=qq.par}
+    if(rep>=3){ns.w=DRAW;ns.ev+=" The same position has occurred three times: the game is a draw."}
+  }
+  return ns;
+}
+function legal(s){if(s.w>=0)return[];return s.gm.map(function(m){return{m:m,ns:apply(s,m)}})}
+
+/* ================================ 2. ENGINE ================================ */
+// Scores are from the point of view of the computer's player R. Two players: plain minimax with alpha-beta.
+// Three or four players: paranoid minimax (every opponent minimises R's score).
+var WIN=10000,INF=30000,MAXPLY=40;
+var AIW={IN:100,P:100,D:6,RES:6,CAP:20,TEMPO:4};
+var nodes=0,deadline=1e18,abort=false,HIS=new Int32Array(4*(NC+1)*(NC+1));
+function scores(s){
+  var sc=new Array(NP).fill(0),i,v,q,r,back;
+  for(i=0;i<NC;i++){v=s.b[i];if(v)sc[v-1]+=AIW.P-AIW.D*DIST[i]}
+  for(q=0;q<NP;q++){back=AIW.P-AIW.D*(HOMED[q]+1)-AIW.RES;
+    sc[q]+=s.out[q]*AIW.IN+s.res[q]*back;
+    for(r=0;r<NP;r++)if(r!==q)sc[q]+=s.held[r*NP+q]*(back-AIW.CAP)}
+  return sc;
+}
+function evalS(s,R){
+  var sc=scores(s),q,mx=-1e9,sm=0;
+  sc[s.turn]+=AIW.TEMPO;
+  if(NP===2)return sc[R]-sc[1-R];
+  for(q=0;q<NP;q++)if(q!==R){if(sc[q]>mx)mx=sc[q];sm+=sc[q]}
+  return sc[R]-(.6*mx+.4*sm/(NP-1));
+}
+function ordered(s,ms){
+  var P=s.turn,N1=NC+1,sc=ms.map(function(m){var f=m.p[0],t=m.p[m.p.length-1];
+    if(m.c.length)return 1e6+m.c.length*1000+(t===CIT?500:0);
+    if(m.dr)return -1e5+HIS[(P*N1+t)*N1+t]/64;
+    return (t===CIT?1e5:0)+(DIST[f]-DIST[t])*50+HIS[(P*N1+f)*N1+t]/64});
+  var ord=ms.map(function(m,i){return i});ord.sort(function(a,z){return sc[z]-sc[a]});
+  return ord.map(function(i){return ms[i]});
+}
+function srch(s,d,al,be,ply,R){
+  if((++nodes&255)===0&&Date.now()>deadline){abort=true;return 0}
+  if(s.w>=0)return s.w===DRAW?0:s.w===R?WIN-ply:-(WIN-ply);
+  var ms=s.gm,P=s.turn,cap=ms[0].c.length>0,i,m,v,ns,maxi=P===R,best=maxi?-INF:INF,N1=NC+1;
+  if(d<=0&&(!cap||ply>=MAXPLY))return evalS(s,R);
+  if(ms.length>1)ms=ordered(s,ms);
+  for(i=0;i<ms.length;i++){m=ms[i];
+    ns=apply(s,m,true);
+    v=srch(ns,d-1,al,be,ply+1,R);
+    if(abort)return 0;
+    if(maxi){if(v>best)best=v;if(best>al)al=best}else{if(v<best)best=v;if(best<be)be=best}
+    if(al>=be){if(!m.c.length)HIS[(P*N1+m.p[0])*N1+m.p[m.p.length-1]]+=d*d;break}
+  }
+  return best;
+}
+var DEPTH=[0,1,3,40],NOISE=[0,40,6,0],TIME=[0,0,4000,1800];
+function seen(s,key){var n=0,q=s,steps=s.hm+1;while(q&&steps-->0){if(q.key===key)n++;q=q.par}return n}
+function aiMove(s,lv){
+  var R=s.turn,gm=s.gm,i,d,v,al,best,pick=null,list;
+  if(!gm||!gm.length)return null;
+  if(gm.length===1)return{m:gm[0],ns:apply(s,gm[0])};
+  for(i=0;i<gm.length;i++){var w=apply(s,gm[i],true);if(w.w===R)return{m:gm[i],ns:apply(s,gm[i])}}   // a move that wins right now
+  nodes=0;abort=false;deadline=Date.now()+TIME[lv]||1e18;if(!TIME[lv])deadline=1e18;HIS.fill(0);
+  list=ordered(s,gm).map(function(m){var ns=apply(s,m,true);if(ns.w<0)ns.key=keyOf(ns);
+    return{m:m,ns:ns,v:0,r:(Math.random()-.5)*2*NOISE[lv]-25*(ns.w<0?seen(s,ns.key):0)}});
+  for(d=1;d<=DEPTH[lv];d++){
+    var res=[];al=-INF;
+    for(i=0;i<list.length;i++){var x=list[i];
+      v=srch(x.ns,d-1,lv<3?-INF:al,INF,1,R);
+      if(abort)break;res.push(v);if(v>al)al=v}
+    if(abort){   // keep the last full iteration, but take a better move found in this partial one
+      if(res.length&&res[0]>=list[0].v)for(i=0;i<res.length;i++)list[i].v=res[i];
+      break}
+    for(i=0;i<list.length;i++)list[i].v=res[i];
+    list.sort(function(a,z){return (z.v+z.r)-(a.v+a.r)});
+    if(lv===3&&(al>WIN-200||al<-(WIN-200)))break;
+    if(lv===3&&Date.now()>deadline-(TIME[3]*.6))break;   // the next iteration would not finish in time
+  }
+  best=-INF;list.forEach(function(x){if(x.v+x.r>best){best=x.v+x.r;pick=x}});
+  return{m:pick.m,ns:apply(s,pick.m)};
+}
+var sim=null,LOCK=["np","vr","mode","side","level","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast"];
+function runSim(){   // computer vs computer, to look for an advantage of moving first
+  if(sim){sim.stop=true;return}
+  var CAP=800,me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
+      done=0,w=[0,0,0,0,0],un=0,g=newState(),plies=0,lv=+$("level").value,lvName=$("level").options[$("level").selectedIndex].text,nm=SIDES.map(function(x){return x.name});
+  LOCK.forEach(function(i){$(i).disabled=true});
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function finish(stopped){
+    sim=null;$("sim").textContent="Simulation";
+    ["np","vr","mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("side").disabled=$("mode").value==="2p";
+    var mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"},ord=["First","Second","Third","Fourth"],t=[];
+    for(var q=1;q<NP;q++)t.push(ord[q]+" player ("+nm[q]+") won "+pc(w[q])+" ("+w[q]+" games).");
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games, "+NP+" players"+(VAR?", maximum-capture variant,":"")+" at "+lvName+" level (computer vs computer), first "+RND+" moves random.\n"+
+      "First player ("+nm[0]+") won "+pc(w[0])+" ("+w[0]+" games, margin ±"+mg+" points at 95% confidence). "+t.join(" ")+(w[4]?" Draws: "+w[4]+".":"")+(un?" Unfinished after "+CAP+" moves: "+un+".":"");
+    render();
+  }
+  function stepSim(){
+    if(me.stop){finish(true);return}
+    var t0=Date.now(),m,ms;
+    while(Date.now()-t0<40){
+      if(g.w>=0||plies>=CAP){
+        if(g.w>=0)w[g.w===DRAW?4:g.w]++;else un++;
+        done++;g=newState();plies=0;
+        if(done>=TOTALG){finish(false);return}
+        continue;
+      }
+      if(plies<RND){ms=g.gm;m={ns:apply(g,ms[Math.floor(Math.random()*ms.length)])}}
+      else m=aiMove(g,lv);
+      if(!m){g.w=DRAW;continue}
+      g=m.ns;g.par=null;plies++;
+      if(lv===3)break;   // one Hard move can take two seconds: let the page breathe after each one
+    }
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG;
+    setTimeout(stepSim,0);
+  }
+  stepSim();
+}
+
+/* =============================== 3. INTERFACE =============================== */
+var hist,redo=[],view=null,over,busy,note="",sel=[];   // sel: the piece picked and the landing circles clicked so far
+var GREEN="#2e9e4f",GOLD="#e0a800",HI="#e0803a",
+    PAPER="#EEE7D4",CIRC="#F3EEDF",RED="#D9412B",INK="#2B2420",STONE="#4A3D35";
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}   // every position, including those that can still be redone
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";sel=[];render();
+}
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if($("mode").value==="ai"){
+    j=k;while(j>=0&&j<Ln.length&&Ln[j].w<0&&Ln[j].turn!==+$("side").value)j+=dir;
+    if(j>=0&&j<Ln.length)k=j;
+  }
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";sel=[];over=false;render();maybeAI();
+}
+function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").value}
+function start(){
+  build(+$("np").value,+$("vr").value);
+  $("side").innerHTML=SIDES.map(function(x,i){return'<option value="'+i+'">You are '+x.name+(i?"":" (first)")+'</option>'}).join("");
+  if(sideWant<NP)$("side").value=sideWant;
+  for(var i=0;i<4;i++){$("p"+i).hidden=i>=NP;if(i<NP)$("n"+i).textContent=SIDES[i].name}
+  $("gsub").textContent=GAME.subtitle();
+  hist=[newState()];redo=[];view=null;note="";sel=[];$("level").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI();
+}
+// ---- drawing helpers (board units: neighbouring circles are 1 apart)
+function f3(v){return (+v).toFixed(3)}
+function XY(i){return i===CIT?[5,5]:[CELLS[i].c,CELLS[i].r]}
+function rot(p,k){var x=p[0]-5,y=p[1]-5,t;for(var j=0;j<k;j++){t=x;x=-y;y=t}return[5+x,5+y]}   // k quarter turns clockwise about the centre
+function pts(P){return P.map(function(p){return f3(p[0])+","+f3(p[1])}).join(" ")}
+function star(h,x,y,s,col){
+  h.push('<path d="M'+f3(x)+' '+f3(y-s)+' L'+f3(x+s*.3)+' '+f3(y-s*.3)+' L'+f3(x+s)+' '+f3(y)+' L'+f3(x+s*.3)+' '+f3(y+s*.3)+' L'+f3(x)+' '+f3(y+s)+' L'+f3(x-s*.3)+' '+f3(y+s*.3)+' L'+f3(x-s)+' '+f3(y)+' L'+f3(x-s*.3)+' '+f3(y-s*.3)+'Z" fill="'+col+'"/>');
+  h.push('<path d="M'+f3(x)+' '+f3(y-s*.55)+' L'+f3(x+s*.55)+' '+f3(y)+' L'+f3(x)+' '+f3(y+s*.55)+' L'+f3(x-s*.55)+' '+f3(y)+'Z" fill="none" stroke="'+PAPER+'" stroke-width=".018"/>');
+}
+var BOARDSVG="";
+function drawBoard(){   // the printed board: red ornamental border, corner vignettes, home outlines, circles, citadel
+  var h=[],i,k,x,y,E=-1.02,W=12.04,B=.5;
+  h.push('<defs><radialGradient id="paper" cx=".5" cy=".5" r=".75"><stop offset="0" stop-color="#F2ECDC"/><stop offset="1" stop-color="#E4DAC2"/></radialGradient>');
+  SEATS.forEach(function(x,q){
+    h.push('<radialGradient id="pc'+q+'" cx=".38" cy=".33" r=".75"><stop offset="0" stop-color="'+x.light+'"/><stop offset=".6" stop-color="'+x.body+'"/><stop offset="1" stop-color="'+x.dark+'"/></radialGradient>')});
+  h.push('</defs>');
+  h.push('<rect x="'+(E-.06)+'" y="'+(E-.06)+'" width="'+(W+.12)+'" height="'+(W+.12)+'" rx=".1" fill="#2A2522"/>');
+  h.push('<rect x="'+E+'" y="'+E+'" width="'+W+'" height="'+W+'" fill="url(#paper)"/>');
+  // the red border band with its zig-zag and rules
+  h.push('<rect x="'+(E+.05)+'" y="'+(E+.05)+'" width="'+(W-.1)+'" height="'+(W-.1)+'" fill="none" stroke="'+RED+'" stroke-width=".06"/>');
+  h.push('<path fill-rule="evenodd" fill="'+RED+'" d="M'+(E+.12)+' '+(E+.12)+'h'+(W-.24)+'v'+(W-.24)+'h'+(-(W-.24))+'Z M'+(E+B)+' '+(E+B)+'v'+(W-2*B)+'h'+(W-2*B)+'v'+(-(W-2*B))+'Z"/>');
+  var zz=function(x0,y0,dx,dy,n,amp,nx,ny){var p='M'+f3(x0)+' '+f3(y0),j;for(j=1;j<=n;j++){var t=j/n,o=(j%2?amp:0);p+=' L'+f3(x0+dx*t+nx*o)+' '+f3(y0+dy*t+ny*o)}return p};
+  var a=E+.2,L=W-.4,n=70,m=E+.31;
+  [[a,a,L,0,0,1],[a+L,a,0,L,-1,0],[a+L,a+L,-L,0,0,-1],[a,a+L,0,-L,1,0]].forEach(function(s){
+    h.push('<path d="'+zz(s[0],s[1],s[2],s[3],n,.2,s[4],s[5])+'" fill="none" stroke="'+PAPER+'" stroke-width=".03" stroke-linejoin="miter"/>')});
+  h.push('<rect x="'+f3(E+.17)+'" y="'+f3(E+.17)+'" width="'+f3(W-.34)+'" height="'+f3(W-.34)+'" fill="none" stroke="'+PAPER+'" stroke-width=".025"/>');
+  h.push('<rect x="'+f3(E+.44)+'" y="'+f3(E+.44)+'" width="'+f3(W-.88)+'" height="'+f3(W-.88)+'" fill="none" stroke="'+PAPER+'" stroke-width=".025"/>');
+  h.push('<rect x="'+(E+B+.04)+'" y="'+(E+B+.04)+'" width="'+(W-2*B-.08)+'" height="'+(W-2*B-.08)+'" fill="none" stroke="'+RED+'" stroke-width=".03"/>');
+  // corner vignettes: a framed square with a red rosette
+  [[0,0],[10,0],[0,10],[10,10]].forEach(function(c){
+    x=c[0];y=c[1];
+    h.push('<rect x="'+(x-.42)+'" y="'+(y-.42)+'" width=".84" height=".84" fill="#EFE8D6" stroke="'+RED+'" stroke-width=".035"/>');
+    h.push('<rect x="'+(x-.36)+'" y="'+(y-.36)+'" width=".72" height=".72" fill="none" stroke="'+RED+'" stroke-width=".012"/>');
+    for(k=0;k<8;k++){var an=k*Math.PI/4;h.push('<ellipse cx="'+f3(x+Math.cos(an)*.15)+'" cy="'+f3(y+Math.sin(an)*.15)+'" rx=".11" ry=".045" transform="rotate('+(k*45)+' '+f3(x+Math.cos(an)*.15)+' '+f3(y+Math.sin(an)*.15)+')" fill="'+RED+'" fill-opacity=".85"/>')}
+    h.push('<circle cx="'+x+'" cy="'+y+'" r=".07" fill="#EFE8D6" stroke="'+RED+'" stroke-width=".025"/>');
+  });
+  // the red rules around each home (green's outline turned by quarter turns)
+  var G=[[.5,-.5],[.5,.5],[2.5,.5],[2.5,1.5],[7.5,1.5],[7.5,.5],[9.5,.5],[9.5,-.5]];
+  [2,3,0,1].forEach(function(seat,k){var P=G.map(function(p){return rot(p,k)});
+    h.push('<polyline points="'+pts(P)+'" fill="none" stroke="'+RED+'" stroke-width=".055" stroke-linejoin="miter"/>')});
+  // ornaments between the circles
+  function cellAt(r,c){return IDX[r+","+c]}
+  for(y=0;y<10;y++)for(x=0;x<10;x++){var q4=[cellAt(y,x),cellAt(y,x+1),cellAt(y+1,x),cellAt(y+1,x+1)];
+    if(q4.some(function(v){return v===undefined}))continue;
+    var hn=0;q4.forEach(function(v){for(var s=0;s<4;s++)if(SEATHOME[s][v])hn++});
+    star(h,x+.5,y+.5,.15,hn>=2?RED:INK)}
+  // the citadel: a walled cross with gates at its four ends and a dark octagon in the middle
+  var a1=.47,a2=1.47,cx=5,cy=5,cross=[[-a1,-a2],[a1,-a2],[a1,-a1],[a2,-a1],[a2,a1],[a1,a1],[a1,a2],[-a1,a2],[-a1,a1],[-a2,a1],[-a2,-a1],[-a1,-a1]];
+  h.push('<polygon points="'+pts(cross.map(function(p){return[cx+p[0],cy+p[1]]}))+'" fill="#F1EBDA" stroke="'+RED+'" stroke-width=".06"/>');
+  h.push('<polygon points="'+pts(cross.map(function(p){return[cx+p[0]*.9,cy+p[1]*.96]}))+'" fill="none" stroke="'+RED+'" stroke-width=".02"/>');
+  var o=.3,o2=.13;
+  h.push('<rect x="'+(cx-.36)+'" y="'+(cy-.36)+'" width=".72" height=".72" fill="'+STONE+'"/>');
+  h.push('<polygon points="'+pts([[-o2,-o],[o2,-o],[o,-o2],[o,o2],[o2,o],[-o2,o],[-o,o2],[-o,-o2]].map(function(p){return[cx+p[0],cy+p[1]]}))+'" fill="#7A675A" stroke="#2A221D" stroke-width=".02"/>');
+  h.push('<polygon points="'+pts([[-o2,-o],[o2,-o],[o,-o2],[o,o2],[o2,o],[-o2,o],[-o,o2],[-o,-o2]].map(function(p){return[cx+p[0]*.7,cy+p[1]*.7]}))+'" fill="none" stroke="#2A221D" stroke-width=".012"/>');
+  for(k=0;k<4;k++){   // gates: a small grille at each arm's end, and a battlement mark on each arm
+    var g1=rot([cx,cy-a2],k),gx=g1[0],gy=g1[1],hz=k%2===0;
+    h.push('<rect x="'+f3(gx-(hz?.16:.05))+'" y="'+f3(gy-(hz?.05:.16))+'" width="'+(hz?.32:.1)+'" height="'+(hz?.1:.32)+'" fill="'+PAPER+'" stroke="'+INK+'" stroke-width=".02"/>');
+    for(var j=-2;j<=2;j++)h.push(hz?'<line x1="'+f3(gx+j*.055)+'" y1="'+f3(gy-.05)+'" x2="'+f3(gx+j*.055)+'" y2="'+f3(gy+.05)+'" stroke="'+INK+'" stroke-width=".012"/>':'<line x1="'+f3(gx-.05)+'" y1="'+f3(gy+j*.055)+'" x2="'+f3(gx+.05)+'" y2="'+f3(gy+j*.055)+'" stroke="'+INK+'" stroke-width=".012"/>');
+    var m1=rot([cx+.24,cy-.78],k),m2=rot([cx-.24,cy-.78],k);
+    [m1,m2].forEach(function(mm){h.push('<rect x="'+f3(mm[0]-.06)+'" y="'+f3(mm[1]-.06)+'" width=".12" height=".12" fill="none" stroke="'+INK+'" stroke-width=".02"/><path d="M'+f3(mm[0]-.035)+' '+f3(mm[1]+.035)+' L'+f3(mm[0]-.035)+' '+f3(mm[1]-.035)+' L'+f3(mm[0]+.035)+' '+f3(mm[1]+.035)+' L'+f3(mm[0]+.035)+' '+f3(mm[1]-.035)+'" fill="none" stroke="'+INK+'" stroke-width=".015"/>')});
+  }
+  // circles: plain ones with a red ring, coloured ones filled with fine pale rings
+  for(i=0;i<NC;i++){x=CELLS[i].c;y=CELLS[i].r;var hs=-1;for(k=0;k<4;k++)if(SEATHOME[k][i])hs=k;
+    if(hs<0)h.push('<circle cx="'+x+'" cy="'+y+'" r=".43" fill="'+CIRC+'" stroke="'+RED+'" stroke-width=".035"/>');
+    else{var col=SEATS[hs].print;
+      h.push('<circle cx="'+x+'" cy="'+y+'" r=".44" fill="'+col+'"/>');
+      h.push('<circle cx="'+x+'" cy="'+y+'" r=".385" fill="none" stroke="'+PAPER+'" stroke-width=".022" stroke-opacity=".85"/>');
+      h.push('<circle cx="'+x+'" cy="'+y+'" r=".335" fill="none" stroke="'+PAPER+'" stroke-width=".016" stroke-opacity=".85"/>')}}
+  // coordinates outside the board: letters for columns, numbers for rows (1 at the bottom)
+  function lab(x,y,t){h.push('<text x="'+f3(x)+'" y="'+f3(y)+'" font-size=".34" text-anchor="middle" dominant-baseline="central" fill="var(--mute)" pointer-events="none">'+t+'</text>')}
+  for(k=0;k<11;k++){var Lt=String.fromCharCode(97+k);lab(k,-1.38,Lt);lab(k,11.38,Lt);lab(-1.38,k,11-k);lab(11.38,k,11-k)}
+  BOARDSVG=h.join("");
+}
+function piece(h,i,p){   // a turned draughtsman in the player's colour, with a pale rim and incised rings
+  var c=XY(i),x=c[0],y=c[1],sd=SIDES[p],q=SEAT[p];
+  h.push('<g pointer-events="none"><circle cx="'+f3(x+.04)+'" cy="'+f3(y+.06)+'" r=".38" fill="#000" fill-opacity=".38"/>');
+  h.push('<circle cx="'+x+'" cy="'+y+'" r=".36" fill="url(#pc'+q+')" stroke="#FBF7EC" stroke-width=".065"/>');
+  h.push('<circle cx="'+x+'" cy="'+y+'" r=".38" fill="none" stroke="'+sd.dark+'" stroke-width=".02"/>');
+  h.push('<circle cx="'+x+'" cy="'+y+'" r=".25" fill="none" stroke="'+sd.light+'" stroke-width=".03" stroke-opacity=".9"/>');
+  h.push('<circle cx="'+x+'" cy="'+y+'" r=".22" fill="none" stroke="'+sd.dark+'" stroke-width=".02" stroke-opacity=".7"/>');
+  h.push('<circle cx="'+x+'" cy="'+y+'" r=".1" fill="none" stroke="'+sd.light+'" stroke-width=".02" stroke-opacity=".6"/>');
+  h.push('<ellipse cx="'+f3(x-.11)+'" cy="'+f3(y-.13)+'" rx=".1" ry=".055" transform="rotate(-35 '+f3(x-.11)+' '+f3(y-.13)+')" fill="#fff" fill-opacity=".28"/></g>');
+}
+function render(){
+  var br=browsing(),s=shown(),sd=SIDES,h=[],P=s.turn,i,k,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,mv=s.mv,HLT=$("showHL").checked;
+  over=s.w>=0;
+  h.push('<svg viewBox="-1.75 -1.75 13.5 13.5" role="img" aria-label="The New Game of War board">');
+  h.push(BOARDSVG);
+  var canAct=!br&&!over&&humanTurn()&&!busy,ms=canAct?s.gm:[],cand=[],nxt={},movable={},drops={};
+  if(canAct){ms.forEach(function(m){if(m.dr)drops[m.p[0]]=1;else movable[m.p[0]]=1});
+    if(sel.length){cand=ms.filter(function(m){return !m.dr&&pre(m,sel)});cand.forEach(function(m){if(m.p.length>sel.length)nxt[m.p[sel.length]]=m.c.length>0})}}
+  if(mv&&HLT){   // last move: gold route, rings on its first and last circles
+    var rt=mv.p.map(function(q){return pts([XY(q)])}).join(" ");
+    if(mv.p.length>1)h.push('<polyline points="'+rt+'" fill="none" stroke="'+GOLD+'" stroke-width=".08" stroke-linecap="round" stroke-linejoin="round" stroke-opacity=".9"/>');
+    [mv.p[0],mv.p[mv.p.length-1]].forEach(function(q){var c=XY(q);h.push('<circle cx="'+c[0]+'" cy="'+c[1]+'" r="'+(q===CIT?.5:.46)+'" fill="none" stroke="'+GOLD+'" stroke-width=".08"/>')});
+  }
+  if(canAct&&HLT){
+    if(sel.length){var c0=XY(sel[0]);
+      h.push('<circle cx="'+c0[0]+'" cy="'+c0[1]+'" r=".46" fill="'+HI+'" fill-opacity=".3" stroke="'+HI+'" stroke-width=".07"/>');
+      if(sel.length>1)h.push('<polyline points="'+sel.map(function(q){return pts([XY(q)])}).join(" ")+'" fill="none" stroke="'+HI+'" stroke-width=".07" stroke-dasharray=".14 .09"/>');
+    }else for(i in movable){var cm=XY(+i);h.push('<circle cx="'+cm[0]+'" cy="'+cm[1]+'" r=".47" fill="none" stroke="'+GREEN+'" stroke-width=".05" stroke-dasharray=".12 .08"/>')}
+  }
+  for(i=0;i<NC;i++)if(s.b[i])piece(h,i,s.b[i]-1);
+  if(mv&&HLT&&mv.pl)mv.pl.forEach(function(q){var c=XY(q);h.push('<circle cx="'+c[0]+'" cy="'+c[1]+'" r=".46" fill="none" stroke="'+GOLD+'" stroke-width=".07" stroke-dasharray=".12 .08" pointer-events="none"/>')});
+  if(mv&&HLT)mv.c.forEach(function(q){var c=XY(q),x=c[0],y=c[1],d=.18;   // pieces captured by the last move
+    h.push('<path d="M'+f3(x-d)+' '+f3(y-d)+' L'+f3(x+d)+' '+f3(y+d)+' M'+f3(x+d)+' '+f3(y-d)+' L'+f3(x-d)+' '+f3(y+d)+'" stroke="'+GOLD+'" stroke-width=".08" stroke-linecap="round" pointer-events="none"/>')});
+  if(HLT&&!sel.length)for(i in drops){var cd=XY(+i);h.push('<circle cx="'+cd[0]+'" cy="'+cd[1]+'" r=".12" fill="'+GREEN+'" fill-opacity=".9" stroke="#fff" stroke-opacity=".8" stroke-width=".02" pointer-events="none"/>')}
+  if(HLT)for(i in nxt){var cx=XY(+i);
+    if(nxt[i])h.push('<circle cx="'+cx[0]+'" cy="'+cx[1]+'" r=".24" fill="none" stroke="'+GREEN+'" stroke-width=".055" pointer-events="none"/>');
+    h.push('<circle cx="'+cx[0]+'" cy="'+cx[1]+'" r=".12" fill="'+GREEN+'" fill-opacity=".9" stroke="#fff" stroke-opacity=".8" stroke-width=".02" pointer-events="none"/>')}
+  for(i=0;i<NC;i++)h.push('<circle data-i="'+i+'" cx="'+CELLS[i].c+'" cy="'+CELLS[i].r+'" r=".49" fill="#000" fill-opacity="0" style="cursor:pointer"/>');
+  h.push('<rect data-i="'+CIT+'" x="4.53" y="3.53" width=".94" height="2.94" fill="#000" fill-opacity="0" style="cursor:pointer"/>');
+  h.push('<rect data-i="'+CIT+'" x="3.53" y="4.53" width="2.94" height=".94" fill="#000" fill-opacity="0" style="cursor:pointer"/>');
+  h.push('</svg>');
+  $("board").innerHTML=h.join("");
+  var names=sd.map(function(x){return x.name}),st,nc=s.gm&&s.gm.length&&s.gm[0].c.length;
+  for(i=0;i<NP;i++){var tt=GAME.stats(s,i);$("s"+i).textContent=tt.big;$("d"+i).textContent=tt.text;
+    $("p"+i).className="pl"+(!over&&s.turn===i?" on":"")}
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)st=s.w===DRAW?"Game over: draw.":"Game over: "+names[s.w]+" wins.";
+  else if(!humanTurn())st=names[P]+" to move (computer thinking…)";
+  else if(sel.length>1)st=names[P]+": the capture goes on; click the next landing circle.";
+  else if(sel.length)st=names[P]+": choose where the piece on "+sname(sel[0])+" goes.";
+  else if(nc)st=names[P]+" must capture: pick a ringed piece.";
+  else st=names[P]+" ("+sd[P].home+") to move: pick one of your pieces"+".";
+  $("status").textContent=st;
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT;
+}
+function pre(m,a){if(m.p.length<a.length)return false;for(var k=0;k<a.length;k++)if(m.p[k]!==a[k])return false;return true}
+function mkey(m){return m.p[m.p.length-1]+":"+m.c.slice().sort(function(a,b){return a-b}).join(",")}
+function sameKey(a){for(var k=1;k<a.length;k++)if(mkey(a[k])!==mkey(a[0]))return false;return a.length>0}
+function play(ns){hist.push(ns);redo=[];note="";sel=[];render();maybeAI()}
+function click(i){
+  if(over||busy||browsing()||!humanTurn())return;
+  var s=cur(),ms=s.gm.filter(function(m){return !m.dr}),x=i===CIT?0:s.b[i],cand,full;note="";
+  if(sel.length){
+    var a=sel.concat(i);cand=ms.filter(function(m){return pre(m,a)});
+    if(cand.length){
+      full=cand.filter(function(m){return m.p.length===a.length});
+      if(sameKey(cand)){play(apply(s,full.length?full[0]:cand[0]));return}
+      if(full.length===cand.length){play(apply(s,full[0]));return}
+      sel=a;render();return;
+    }
+    // a click on the final circle of a capture: accept it when it leaves only one outcome
+    var end=ms.filter(function(m){return pre(m,sel)&&m.p[m.p.length-1]===i});
+    if(end.length&&sameKey(end)){play(apply(s,end[0]));return}
+    if(end.length){note="Several captures end there: click the landing circles one by one.";render();return}
+    if(sel.length>1){note="That is not a landing circle for this capture: the capture must go on.";render();return}
+    if(i===sel[0]){sel=[];render();return}
+  }
+  if(x===s.turn+1){
+    if(ms.some(function(m){return m.p[0]===i}))sel=[i];
+    else{sel=[];note=ms.length&&ms[0].c.length?"A capture is compulsory, and this piece cannot "+(VAR?"make a largest capture.":"capture."):"This piece has no empty neighbouring circle."}
+  }else if(!x&&i!==CIT&&!sel.length&&s.gm.some(function(m){return m.dr&&m.p[0]===i})){
+    play(apply(s,s.gm.filter(function(m){return m.dr&&m.p[0]===i})[0]));return;
+  }else{
+    note=sel.length?"That is not a legal move for the piece on "+sname(sel[0])+".":x?"That piece belongs to "+nameOf(x-1)+".":
+      (i!==CIT&&s.res[s.turn]&&HOME[s.turn][i]&&s.gm.length&&s.gm[0].c.length)?"A capture is compulsory, so you cannot put a piece back now.":"Click one of your pieces first.";
+  }
+  render();
+}
+function maybeAI(){
+  if(over||$("mode").value!=="ai"||cur().turn===+$("side").value)return;
+  busy=true;render();
+  setTimeout(function(){
+    var c=cur(),m=aiMove(c,+$("level").value);busy=false;
+    if(m){hist.push(m.ns);redo=[]}
+    render();maybeAI();
+  },60);
+}
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+function li(x){return"<li>"+(typeof x==="string"?x:x.t+"<ul>"+x.sub.map(li).join("")+"</ul>")+"</li>"}
+$("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+$("aiinfo").innerHTML=GAME.ai.map(li).join("");
+var sideWant=0;
+drawBoard();
+$("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
+$("new").onclick=start;$("sim").onclick=runSim;$("showHL").onchange=render;
+$("mode").onchange=$("np").onchange=$("vr").onchange=start;
+$("side").onchange=function(){sideWant=+$("side").value;start()};
+function aiSide(){return $("mode").value==="ai"&&cur().turn!==+$("side").value}
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  hist.push(redo.pop());
+  while(redo.length&&aiSide())hist.push(redo.pop());
+  note="";sel=[];render();
+};
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;note="";sel=[];render();maybeAI();
+};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+start();
+})();
+</script>
+</body>
+</html>
