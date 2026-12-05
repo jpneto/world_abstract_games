@@ -1,0 +1,872 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Board Canvas</title>
+<style>
+  :root { --ink:#222; --muted:#666; --line:#ddd; --accent:#2b6cb0; }
+  * { box-sizing: border-box; }
+  [hidden] { display:none !important; }
+  body { margin:0; font:14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--ink); background:#f6f6f4; }
+  header { padding:10px 16px; border-bottom:1px solid var(--line); background:#fff; }
+  h1 { font-size:17px; margin:0; }
+  main { display:flex; gap:16px; padding:16px; align-items:flex-start; flex-wrap:wrap; }
+  #controls { width:300px; flex:0 0 300px; display:flex; flex-direction:column; gap:12px; }
+  fieldset { border:1px solid var(--line); border-radius:8px; background:#fff; margin:0; padding:10px 12px; }
+  legend { font-weight:600; padding:0 4px; }
+  .row { display:flex; align-items:center; gap:8px; margin:6px 0; flex-wrap:wrap; }
+  .row label.lbl { width:80px; color:var(--muted); }
+  input[type=number], input[type=text], select { font:inherit; padding:4px 6px; border:1px solid #bbb; border-radius:5px; }
+  input[type=number] { width:70px; }
+  input[type=text] { width:120px; font-family:ui-monospace, Menlo, Consolas, monospace; }
+  input:disabled { background:#eee; color:#aaa; }
+  button { font:inherit; padding:4px 10px; border:1px solid #bbb; border-radius:5px; background:#fafafa; cursor:pointer; }
+  button:hover { background:#eef2f7; }
+  button.on { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .tools button { min-width:36px; font-family:"DejaVu Sans","Segoe UI Symbol","Noto Sans Symbols 2","Apple Symbols",sans-serif; }
+  .swatches { display:flex; gap:6px; flex-wrap:wrap; }
+  .sw { display:flex; align-items:center; gap:3px; font-family:ui-monospace, Menlo, Consolas, monospace; cursor:pointer; }
+  .sw i { width:14px; height:14px; border-radius:50%; border:1px solid #888; display:inline-block; }
+  .hint { color:var(--muted); font-size:12px; margin:4px 0 0; }
+  #status { min-height:1.4em; color:#a33; font-size:12px; }
+  #boardWrap { flex:1 1 500px; min-width:300px; background:#fff; border:1px solid var(--line); border-radius:8px; padding:8px; display:flex; justify-content:center; }
+  #board { width:100%; }
+  #board svg { display:block; margin:0 auto; width:100%; max-width:min(900px, calc(100vw - 360px)); max-height:85vh; height:auto; user-select:none; }
+  @media (max-width: 720px) { #board svg { max-width:calc(100vw - 50px); } }
+  #board .hit { cursor:pointer; }
+  #board .hit:hover { fill-opacity:.08; }
+</style>
+</head>
+<body>
+<header><h1>Board Canvas</h1></header>
+<main>
+  <div id="controls">
+    <fieldset>
+      <legend>Board</legend>
+      <div class="row"><label class="lbl" for="boardType">Type</label><select id="boardType"></select></div>
+      <div class="row"><label class="lbl" for="p1" id="p1Label">Param 1</label><input id="p1" type="number" min="1" max="60"></div>
+      <div class="row"><label class="lbl" for="p2" id="p2Label">Param 2</label><input id="p2" type="number" min="1" max="60"></div>
+      <div class="row"><label class="lbl" for="rotation">Rotation</label><input id="rotation" type="number" min="-180" max="180" step="1" value="0"> °</div>
+      <div class="row" id="checkRow"><label><input type="checkbox" id="checkered"> Checkered</label></div>
+      <div class="row" id="dualRow"><label title="Triangle grid joining the hex centres; pieces sit on the intersections"><input type="checkbox" id="dual"> Dual board (triangles)</label></div>
+      <div class="row"><label class="lbl" for="bgFile">Background</label><input id="bgFile" type="file" accept="image/*" style="width:170px"></div>
+      <p class="hint">Uses <code>background.png</code> next to this page if it exists, otherwise white. You can also pick an image here.</p>
+    </fieldset>
+
+    <fieldset>
+      <legend>Pieces</legend>
+      <div class="row"><label class="lbl" for="pieceStyle">Style</label>
+        <select id="pieceStyle">
+          <option value="go">Go-like</option>
+          <option value="checkers">Checkers-like</option>
+          <option value="flat">Hex-like (flat)</option>
+          <option value="hexagon">Hexagon</option>
+        </select>
+      </div>
+      <div class="row"><label class="lbl" for="cycle">Colour cycle</label><input id="cycle" type="text" value="ox"></div>
+      <div class="swatches" id="swatches" title="Click a colour to add it to the cycle"></div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Clicking</legend>
+      <div class="row">
+        <label><input type="radio" name="mode" value="stones" checked> Stones</label>
+        <label><input type="radio" name="mode" value="marks"> Marks</label>
+      </div>
+      <div class="row tools" id="tools"></div>
+      <div class="row">
+        <label class="lbl" for="numNext">Next number</label><input id="numNext" type="number" min="0" value="1">
+      </div>
+      <div class="row"><label title="Each new stone gets the next number as its mark"><input type="checkbox" id="markSeq"> Mark sequence</label></div>
+      <div class="row">
+        <label class="lbl" for="letNext">Next letter</label><input id="letNext" type="text" value="A" maxlength="2" style="width:50px">
+      </div>
+      <div class="row"><button id="clearBtn">Clear board</button> <button id="clearMarksBtn">Clear marks</button></div>
+      <p class="hint">Right-click or Shift+click places the selected mark in either mode. Clicking a mark again with the same tool removes it.</p>
+    </fieldset>
+
+    <fieldset>
+      <legend>Export / Import</legend>
+      <div class="row"><label class="lbl" for="fileName">File name</label><input id="fileName" type="text" value="board" style="width:140px"></div>
+      <div class="row"><label><input type="checkbox" id="transparent"> Transparent background</label></div>
+      <div class="row">
+        <button data-export="png">PNG</button>
+        <button data-export="webp">WebP</button>
+        <button data-export="svg">SVG</button>
+        <button data-export="txt">ASCII</button>
+      </div>
+      <div class="row">
+        <button id="importBtn">Import ASCII…</button>
+        <input type="file" id="importFile" accept=".txt,text/plain" hidden>
+      </div>
+      <div id="status"></div>
+    </fieldset>
+  </div>
+
+  <div id="boardWrap"><div id="board"></div></div>
+</main>
+
+<script>
+"use strict";
+/* ============================================================
+   Constants
+   ============================================================ */
+const SQRT3 = Math.sqrt(3);
+const PIECE_R = 0.47;          // piece radius; neighbouring cells/points are 1 unit apart
+const GRID = "#6b4a22";        // grid line colour
+const GRID_W = 0.035;
+const EXPORT_PX_PER_UNIT = 72; // raster export resolution
+
+const COLORS = {
+  o: { name: "white",        hex: "#f4f4f4" },
+  x: { name: "black",        hex: "#1b1b1b" },
+  r: { name: "red",          hex: "#c62828" },
+  y: { name: "gold yellow",  hex: "#e0a800" },
+  g: { name: "forest green", hex: "#228b22" },
+  b: { name: "blue",         hex: "#1f4fd6" },
+  c: { name: "cyan",         hex: "#14b8d4" },
+  p: { name: "purple",       hex: "#7b2fa8" },
+  s: { name: "silver",       hex: "#b4b9c2" },
+  a: { name: "orange",       hex: "#f07818" },
+  t: { name: "turquoise",    hex: "#2cc9b5" },
+  f: { name: "fuchsia",      hex: "#e0259b" },
+};
+
+const MARK_TOOLS = [
+  { id: "triangle", label: "▲", title: "Triangle" },
+  { id: "square",   label: "■", title: "Square" },
+  { id: "circle",   label: "●", title: "Circle" },
+  { id: "cross",    label: "✕", title: "Cross" },
+  { id: "number",   label: "1",  title: "Number (counts up)" },
+  { id: "letter",   label: "A",  title: "Letter (counts up)" },
+  { id: "pawn",     label: "♟\uFE0E", title: "Pawn" },
+  { id: "knight",   label: "♞\uFE0E", title: "Knight" },
+  { id: "bishop",   label: "♝\uFE0E", title: "Bishop" },
+  { id: "rook",     label: "♜\uFE0E", title: "Rook (tower)" },
+  { id: "queen",    label: "♛\uFE0E", title: "Queen" },
+  { id: "king",     label: "♚\uFE0E", title: "King" },
+  { id: "erase",    label: "⌫", title: "Erase mark" },
+];
+// Chess marks are drawn as text glyphs; \uFE0E asks for the plain (non-emoji) form.
+const CHESS = { pawn: "♟", knight: "♞", bishop: "♝", rook: "♜", queen: "♛", king: "♚" };
+const CHESS_FONT = "'DejaVu Sans', 'Segoe UI Symbol', 'Noto Sans Symbols 2', 'Apple Symbols', 'Arial Unicode MS', serif";
+
+/* ============================================================
+   Board types registry
+   ------------------------------------------------------------
+   To add a board type, add an entry here. Each entry has:
+     label   : name shown in the dropdown
+     params  : [ {label, default}, {label, default} | null ]
+               (null = second parameter not used)
+     build(p1, p2) returns { cells, lines?, stars? } where
+       cells : [{ row, col, x, y, ax, ay, poly? }]
+               x, y   : centre in board units (neighbours 1 apart)
+               ax, ay : character column / line in the ASCII export
+               poly   : [[x,y],...] outline for "play inside" boards;
+                        omit for intersection boards
+       lines : [[x1,y1,x2,y2], ...] grid lines (intersection boards)
+       stars : [[x,y], ...] small dots (e.g. Go star points)
+       checks: [[[x,y],...], ...] squares to shade when "Checkered" is on
+               (omit if the board can't be checkered)
+   Set `dual: true` on hex-cell types: the "Dual board" option then turns
+   the hex cells into a triangle grid joining neighbouring cell centres.
+   ============================================================ */
+const BOARD_TYPES = {
+  hexhex: {
+    label: "Hexhex",
+    dual: true,
+    params: [{ label: "Side A", default: 4 }, { label: "Side B", default: 4 }],
+    build(a, b) {
+      const rows = [];
+      for (let i = 0; i < a + b - 1; i++) {
+        if (i <= b - 1) rows.push({ len: a + i, start: -i });
+        else { const j = i - (b - 1); rows.push({ len: a + b - 1 - j, start: -(b - 1) + j }); }
+      }
+      return hexRows(rows);
+    },
+  },
+  hex: {
+    label: "Hex (rhombus)",
+    dual: true,
+    params: [{ label: "Rows", default: 4 }, { label: "Columns", default: 7 }],
+    build(rows, cols) {
+      return hexRows(Array.from({ length: rows }, (_, r) => ({ len: cols, start: r })));
+    },
+  },
+  triangle: {
+    label: "Triangle",
+    dual: true,
+    params: [{ label: "Size", default: 4 }, null],
+    build(n) {
+      return hexRows(Array.from({ length: n }, (_, r) => ({ len: r + 1, start: -r })));
+    },
+  },
+  hexsquare: {
+    label: "Hex-square",
+    dual: true,
+    params: [{ label: "Rows", default: 4 }, { label: "Columns", default: 6 }],
+    build(rows, cols) {
+      return hexRows(Array.from({ length: rows }, (_, r) => ({ len: cols, start: r % 2 === 0 ? 1 : 0 })));
+    },
+  },
+  squares: {
+    label: "Square (play inside cells)",
+    params: [{ label: "Rows", default: 8 }, { label: "Columns", default: 8 }],
+    build(rows, cols) {
+      const cells = [];
+      for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+        cells.push({ row: r, col: c, x: c, y: r, ax: 2 * c, ay: r,
+          poly: [[c - .5, r - .5], [c + .5, r - .5], [c + .5, r + .5], [c - .5, r + .5]] });
+      }
+      const checks = cells.filter(c => (c.row + c.col) % 2 === 1).map(c => c.poly);
+      return { cells, checks };
+    },
+  },
+  intersections: {
+    label: "Square (play on intersections)",
+    params: [{ label: "Rows", default: 9 }, { label: "Columns", default: 9 }],
+    build(rows, cols) {
+      const cells = [], lines = [], stars = [];
+      for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++)
+        cells.push({ row: r, col: c, x: c, y: r, ax: 2 * c, ay: r });
+      for (let r = 0; r < rows; r++) lines.push([0, r, cols - 1, r]);
+      for (let c = 0; c < cols; c++) lines.push([c, 0, c, rows - 1]);
+      // Go star points on square 9x9, 13x13, 19x19 boards
+      if (rows === cols && [9, 13, 19].includes(rows)) {
+        const o = rows < 13 ? 2 : 3, m = (rows - 1) / 2, f = rows - 1 - o;
+        const pts = rows === 9 ? [o, f] : [o, m, f];
+        for (const y of pts) for (const x of pts) stars.push([x, y]);
+        if (rows === 9) stars.push([m, m]);
+      }
+      const checks = [];
+      for (let r = 0; r < rows - 1; r++) for (let c = 0; c < cols - 1; c++)
+        if ((r + c) % 2 === 1) checks.push([[c, r], [c + 1, r], [c + 1, r + 1], [c, r + 1]]);
+      return { cells, lines, stars, checks };
+    },
+  },
+};
+
+/* Hex-cell helpers. Pointy-top hexagons, centres 1 unit apart in a row,
+   rows sqrt(3)/2 apart. `start` is the row's offset in half-cells. */
+function hexPoly(x, y) {
+  const R = 1 / SQRT3, pts = [];
+  for (let k = 0; k < 6; k++) {
+    const a = Math.PI / 180 * (60 * k - 90);
+    pts.push([x + R * Math.cos(a), y + R * Math.sin(a)]);
+  }
+  return pts;
+}
+function hexRows(rows) {
+  const cells = [];
+  rows.forEach((row, r) => {
+    for (let c = 0; c < row.len; c++) {
+      const half = row.start + 2 * c;
+      const x = half / 2, y = r * SQRT3 / 2;
+      cells.push({ row: r, col: c, x, y, ax: half, ay: r, poly: hexPoly(x, y) });
+    }
+  });
+  return { cells };
+}
+
+/* ============================================================
+   State
+   ============================================================ */
+const $ = id => document.getElementById(id);
+let board = null;           // { cells, lines, stars, vb:{x,y,w,h} }
+let pos = new Map();        // cellIndex -> { color: code|null, mark: {type, value}|null }
+let tool = "triangle";
+const bg = { display: null, embed: null }; // background URLs (embed = data: URL usable in exports)
+
+/* ============================================================
+   Colour helpers
+   ============================================================ */
+function rgb(h) { return [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)); }
+function mix(a, b, t) {
+  const pa = rgb(a), pb = rgb(b);
+  return "#" + pa.map((v, i) => Math.round(v + (pb[i] - v) * t).toString(16).padStart(2, "0")).join("");
+}
+function isLight(h) { const [r, g, b] = rgb(h); return 0.299 * r + 0.587 * g + 0.114 * b > 150; }
+
+/* ============================================================
+   Board building
+   ============================================================ */
+function readParam(input, def) {
+  const v = parseInt(input.value, 10);
+  return Number.isFinite(v) ? Math.max(1, Math.min(60, v)) : def;
+}
+
+// Turn a hex-cell board into its dual: points at the cell centres, joined to each neighbour.
+function makeDual(b) {
+  const at = new Map(b.cells.map(c => [c.ax + "," + c.ay, c]));
+  b.lines = b.lines || [];
+  for (const c of b.cells) {
+    for (const [dx, dy] of [[2, 0], [1, 1], [-1, 1]]) {
+      const n = at.get((c.ax + dx) + "," + (c.ay + dy));
+      if (n) b.lines.push([c.x, c.y, n.x, n.y]);
+    }
+    delete c.poly;
+  }
+}
+
+function readRotation() {
+  const v = parseFloat($("rotation").value);
+  return Number.isFinite(v) ? Math.max(-180, Math.min(180, v)) : 0;
+}
+
+// Rotate all board geometry (degrees, clockwise on screen). Marks and the
+// stones' light stay upright because only positions are rotated.
+function rotateBoard(b, deg) {
+  const t = deg * Math.PI / 180, cs = Math.cos(t), sn = Math.sin(t);
+  const R = ([x, y]) => [x * cs - y * sn, x * sn + y * cs];
+  for (const c of b.cells) {
+    [c.x, c.y] = R([c.x, c.y]);
+    if (c.poly) c.poly = c.poly.map(R);
+  }
+  b.lines = (b.lines || []).map(([x1, y1, x2, y2]) => [...R([x1, y1]), ...R([x2, y2])]);
+  b.stars = (b.stars || []).map(R);
+  if (b.checks) b.checks = b.checks.map(poly => poly.map(R));
+}
+
+// keepPosition: redraw a new geometry but keep stones and marks (cells keep their order)
+function rebuild(keepPosition) {
+  const type = BOARD_TYPES[$("boardType").value];
+  const [d1, d2] = type.params;
+  $("p1Label").textContent = d1.label;
+  $("p2Label").textContent = d2 ? d2.label : "(unused)";
+  $("p2").disabled = !d2;
+  const p1 = readParam($("p1"), d1.default);
+  const p2 = d2 ? readParam($("p2"), d2.default) : null;
+  const b = type.build(p1, p2);
+  Object.assign(b, { type: $("boardType").value, p1, p2 });
+  $("checkRow").hidden = !b.checks;
+  $("dualRow").hidden = !type.dual;
+  b.dual = !!type.dual && $("dual").checked;
+  if (b.dual) makeDual(b);
+  b.rot = readRotation();
+  if (b.rot) rotateBoard(b, b.rot);
+  b.lines = b.lines || [];
+  b.stars = b.stars || [];
+  // bounds
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const c of b.cells) {
+    const pts = c.poly || [[c.x - .5, c.y - .5], [c.x + .5, c.y + .5]];
+    for (const [x, y] of pts) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+  }
+  const M = 0.45;
+  b.vb = { x: x0 - M, y: y0 - M, w: x1 - x0 + 2 * M, h: y1 - y0 + 2 * M };
+  board = b;
+  if (!keepPosition) {
+    pos = new Map();
+    $("numNext").value = 1;
+    $("letNext").value = "A";
+  }
+  draw();
+}
+
+/* ============================================================
+   SVG rendering (used both for screen and for export)
+   ============================================================ */
+const f = n => +n.toFixed(4);
+
+function defsSVG() {
+  let s = `<defs>
+  <filter id="fSh" x="-30%" y="-30%" width="160%" height="160%">
+    <feDropShadow dx=".05" dy=".07" stdDeviation=".05" flood-color="#000" flood-opacity=".4"/>
+  </filter>
+  <filter id="fShHex" x="-30%" y="-30%" width="160%" height="160%">
+    <feDropShadow dx="0" dy=".02" stdDeviation=".035" flood-color="#000" flood-opacity=".35"/>
+  </filter>`;
+  for (const [code, { hex }] of Object.entries(COLORS)) {
+    let stops;
+    if (code === "x") stops = [["0", "#6a6a6a"], [".35", "#2a2a2a"], ["1", "#0a0a0a"]];
+    else if (code === "o") stops = [["0", "#ffffff"], [".55", "#eef0f4"], ["1", "#b9bec8"]];
+    else stops = [["0", mix(hex, "#ffffff", .45)], [".4", hex], ["1", mix(hex, "#000000", .5)]];
+    s += `<radialGradient id="go-${code}" cx=".35" cy=".3" r=".8">${stops.map(([o, c]) => `<stop offset="${o}" stop-color="${c}"/>`).join("")}</radialGradient>`;
+    s += `<linearGradient id="ck-${code}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${mix(hex, "#ffffff", .3)}"/><stop offset="1" stop-color="${mix(hex, "#000000", .12)}"/></linearGradient>`;
+  }
+  return s + "</defs>";
+}
+
+function pieceSVG(cell, code, style) {
+  const { x, y } = cell, r = PIECE_R, hex = COLORS[code].hex;
+  const cx = f(x), cy = f(y);
+  if (style === "go") {
+    const stroke = code === "x" ? "#000" : code === "o" ? "#9aa0aa" : mix(hex, "#000000", .55);
+    return `<circle cx="${cx}" cy="${cy}" r="${r}" fill="url(#go-${code})" stroke="${stroke}" stroke-width=".02" filter="url(#fSh)"/>`;
+  }
+  if (style === "checkers") {
+    const rim = mix(hex, "#000000", code === "o" ? .25 : .4);
+    return `<g filter="url(#fSh)"><circle cx="${cx}" cy="${cy}" r="${r}" fill="${rim}"/>` +
+      `<circle cx="${cx}" cy="${cy}" r="${f(r * .84)}" fill="url(#ck-${code})"/></g>` +
+      `<circle cx="${cx}" cy="${cy}" r="${f(r * .56)}" fill="none" stroke="${rim}" stroke-width=".045"/>` +
+      `<circle cx="${cx}" cy="${cy}" r="${f(r * .3)}" fill="none" stroke="${rim}" stroke-width=".03" stroke-opacity=".6"/>`;
+  }
+  if (style === "hexagon") {
+    // pointy-top hexagon, turned with the board
+    const hexPts = k => Array.from({ length: 6 }, (_, j) => {
+      const a = (60 * j - 90 + (board.rot || 0)) * Math.PI / 180;
+      return `${f(x + k * Math.cos(a))},${f(y + k * Math.sin(a))}`;
+    }).join(" ");
+    const rim = mix(hex, "#000000", code === "o" ? .25 : .4);
+    // size: 0.477 = 90% of the earlier 0.53; a tight, near-centred shadow so the tile reads as centred
+    const k = .477;
+    return `<g filter="url(#fShHex)"><polygon points="${hexPts(k)}" fill="${rim}"/>` +
+      `<polygon points="${hexPts(k * .8)}" fill="url(#ck-${code})"/></g>`;
+  }
+  // flat (Hex-like)
+  return `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${hex}" stroke="${mix(hex, "#000000", .4)}" stroke-width=".03"/>`;
+}
+
+function markSVG(cell, mark, code) {
+  const { x, y } = cell, s = PIECE_R * .55;
+  const col = code ? (isLight(COLORS[code].hex) ? "#111" : "#fff") : "#111";
+  const st = `fill="none" stroke="${col}" stroke-width=".06" stroke-linejoin="round" stroke-linecap="round"`;
+  switch (mark.type) {
+    case "triangle": {
+      const pts = [-90, 30, 150].map(a => { const t = a * Math.PI / 180; return `${f(x + s * 1.05 * Math.cos(t))},${f(y + s * 1.05 * Math.sin(t) + s * .12)}`; });
+      return `<polygon points="${pts.join(" ")}" ${st}/>`;
+    }
+    case "square": { const h = s * .72; return `<rect x="${f(x - h)}" y="${f(y - h)}" width="${f(2 * h)}" height="${f(2 * h)}" ${st}/>`; }
+    case "circle": return `<circle cx="${f(x)}" cy="${f(y)}" r="${f(s * .8)}" ${st}/>`;
+    case "cross": { const h = s * .65; return `<path d="M${f(x - h)} ${f(y - h)}L${f(x + h)} ${f(y + h)}M${f(x + h)} ${f(y - h)}L${f(x - h)} ${f(y + h)}" ${st}/>`; }
+    default: {
+      if (CHESS[mark.type]) {
+        const fs = .62;
+        return `<text x="${f(x)}" y="${f(y + fs * .35)}" font-size="${fs}" font-family="${CHESS_FONT}" text-anchor="middle" fill="${col}">${CHESS[mark.type]}\uFE0E</text>`;
+      }
+      const txt = String(mark.value);
+      const fs = txt.length <= 1 ? .5 : txt.length === 2 ? .42 : .32;
+      return `<text x="${f(x)}" y="${f(y + fs * .36)}" font-size="${fs}" font-family="Helvetica, Arial, sans-serif" font-weight="600" text-anchor="middle" fill="${col}">${escapeXml(txt)}</text>`;
+    }
+  }
+}
+function escapeXml(s) { return s.replace(/[<>&"]/g, c => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" }[c])); }
+
+/* opts.bg: "display" | "embed" | "none";  opts.interactive: add click targets;  opts.scale: px per unit (export) */
+function renderSVG(opts) {
+  const { vb, cells, lines, stars } = board;
+  const style = $("pieceStyle").value;
+  const vbs = `${f(vb.x)} ${f(vb.y)} ${f(vb.w)} ${f(vb.h)}`;
+  const size = opts.scale ? ` width="${Math.round(vb.w * opts.scale)}" height="${Math.round(vb.h * opts.scale)}"` : "";
+  let s = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vbs}"${size}>` + defsSVG();
+
+  // background
+  const bgUrl = opts.bg === "display" ? bg.display : opts.bg === "embed" ? bg.embed : null;
+  const rectAttrs = `x="${f(vb.x)}" y="${f(vb.y)}" width="${f(vb.w)}" height="${f(vb.h)}"`;
+  if (opts.bg !== "none") {
+    s += `<rect ${rectAttrs} fill="#fff"/>`;
+    if (bgUrl) s += `<image href="${escapeXml(bgUrl)}" ${rectAttrs} preserveAspectRatio="xMidYMid slice"/>`;
+  }
+
+  // checkered squares
+  if (board.checks && $("checkered").checked)
+    for (const poly of board.checks) s += `<polygon points="${poly.map(([x, y]) => f(x) + "," + f(y)).join(" ")}" fill="${GRID}" fill-opacity=".8"/>`;
+
+  // grid
+  s += `<g fill="none" stroke="${GRID}" stroke-width="${GRID_W}" stroke-linejoin="round">`;
+  for (const c of cells) if (c.poly) s += `<polygon points="${c.poly.map(([x, y]) => f(x) + "," + f(y)).join(" ")}"/>`;
+  for (const [a, b, c, d] of lines) s += `<line x1="${f(a)}" y1="${f(b)}" x2="${f(c)}" y2="${f(d)}" stroke-linecap="square"/>`;
+  s += `</g>`;
+  for (const [x, y] of stars) s += `<circle cx="${f(x)}" cy="${f(y)}" r=".08" fill="${GRID}"/>`;
+
+  // pieces and marks
+  cells.forEach((c, i) => {
+    const st = pos.get(i);
+    if (st && st.color) s += pieceSVG(c, st.color, style);
+  });
+  cells.forEach((c, i) => {
+    const st = pos.get(i);
+    if (st && st.mark) s += markSVG(c, st.mark, st.color);
+  });
+
+  // click targets
+  if (opts.interactive) {
+    cells.forEach((c, i) => {
+      s += c.poly
+        ? `<polygon class="hit" data-i="${i}" points="${c.poly.map(([x, y]) => f(x) + "," + f(y)).join(" ")}" fill="#000" fill-opacity="0"/>`
+        : `<circle class="hit" data-i="${i}" cx="${f(c.x)}" cy="${f(c.y)}" r=".5" fill="#000" fill-opacity="0"/>`;
+    });
+  }
+  return s + "</svg>";
+}
+
+function draw() { $("board").innerHTML = renderSVG({ bg: "display", interactive: true }); }
+
+/* ============================================================
+   Clicking
+   ============================================================ */
+function cycleCodes() { return [...$("cycle").value.toLowerCase()].filter(ch => COLORS[ch]); }
+
+function cellState(i) { if (!pos.has(i)) pos.set(i, { color: null, mark: null }); return pos.get(i); }
+function tidy(i) { const st = pos.get(i); if (st && !st.color && !st.mark) pos.delete(i); }
+
+function clickStone(i) {
+  const cyc = cycleCodes();
+  if (!cyc.length) { setStatus("The colour cycle has no valid colour codes (use " + Object.keys(COLORS).join(" ") + ")."); return; }
+  const st = cellState(i);
+  const k = st.color ? cyc.indexOf(st.color) : -1;
+  if (!st.color) {
+    st.color = cyc[0];
+    // Mark sequence: a new stone on a cell without a number gets the next number
+    if ($("markSeq").checked && !(st.mark && st.mark.type === "number")) {
+      const n = parseInt($("numNext").value, 10) || 1;
+      st.mark = { type: "number", value: n };
+      $("numNext").value = n + 1;
+    }
+  } else if (k === -1 || k === cyc.length - 1) {
+    st.color = null;   // after the last colour: empty
+    // Mark sequence: the stone is gone, so drop its number; if it was the latest
+    // number, give it back so cycling through colours never uses up numbers
+    if ($("markSeq").checked && st.mark && st.mark.type === "number") {
+      if (st.mark.value === (parseInt($("numNext").value, 10) || 1) - 1) $("numNext").value = st.mark.value;
+      st.mark = null;
+    }
+  } else st.color = cyc[k + 1];
+  tidy(i);
+}
+
+function nextLetter(s) {
+  // A..Z, then AA, AB... (case kept from the field)
+  const lower = s && s === s.toLowerCase();
+  let u = (s || "A").toUpperCase().replace(/[^A-Z]/g, "") || "A";
+  const arr = [...u]; let j = arr.length - 1;
+  while (j >= 0) { if (arr[j] === "Z") { arr[j] = "A"; j--; } else { arr[j] = String.fromCharCode(arr[j].charCodeAt(0) + 1); break; } }
+  if (j < 0) arr.unshift("A");
+  const out = arr.join("");
+  return lower ? out.toLowerCase() : out;
+}
+
+function clickMark(i) {
+  const st = cellState(i);
+  if (tool === "erase") st.mark = null;
+  else if (tool === "number" || tool === "letter") {
+    if (st.mark && st.mark.type === tool) st.mark = null;
+    else if (tool === "number") {
+      const n = parseInt($("numNext").value, 10) || 1;
+      st.mark = { type: "number", value: n };
+      $("numNext").value = n + 1;
+    } else {
+      const l = ($("letNext").value || "A").replace(/[^A-Za-z]/g, "") || "A";
+      st.mark = { type: "letter", value: l };
+      $("letNext").value = nextLetter(l);
+    }
+  } else st.mark = (st.mark && st.mark.type === tool) ? null : { type: tool };
+  tidy(i);
+}
+
+function onBoardClick(e, forceMark) {
+  const t = e.target.closest(".hit");
+  if (!t) return;
+  e.preventDefault();
+  const i = +t.dataset.i;
+  setStatus("");
+  const mode = document.querySelector("input[name=mode]:checked").value;
+  if (forceMark || e.shiftKey || mode === "marks") clickMark(i); else clickStone(i);
+  draw();
+}
+
+/* ============================================================
+   Background
+   ============================================================ */
+function loadBackground(src, fromUser) {
+  const img = new Image();
+  img.onload = () => {
+    bg.display = src;
+    if (src.startsWith("data:")) bg.embed = src;
+    else {
+      try {
+        const c = document.createElement("canvas");
+        c.width = img.naturalWidth; c.height = img.naturalHeight;
+        c.getContext("2d").drawImage(img, 0, 0);
+        bg.embed = c.toDataURL("image/png");
+      } catch (err) { bg.embed = null; } // canvas tainted (e.g. page opened via file://)
+    }
+    rebuild();
+  };
+  img.onerror = () => {
+    if (fromUser) setStatus("Could not read that image.");
+    bg.display = bg.embed = null;
+    rebuild();
+  };
+  img.src = src;
+}
+
+/* ============================================================
+   Export
+   ============================================================ */
+// Inside the claude.ai preview, downloads go through its save API; elsewhere a normal browser download.
+let hostDownloads = null;
+if (window.claude && typeof window.claude.use === "function")
+  window.claude.use("downloads").then(d => { hostDownloads = d; }).catch(() => {});
+
+async function download(blob, name) {
+  if (hostDownloads) {
+    try { await hostDownloads.save({ filename: name, data: blob }); }
+    catch (e) { if (!e || e.code !== "declined") setStatus("Could not save " + name + (e && e.message ? ": " + e.message : ".")); }
+    return;
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+// File name from the box, without folders, characters files can't hold, or an extension
+function baseName() {
+  const n = $("fileName").value.trim().replace(/[\\/:*?"<>|\x00-\x1f]/g, "").replace(/\.(png|webp|svg|txt)$/i, "");
+  return n || "board";
+}
+
+function exportBgMode() {
+  if ($("transparent").checked) return "none";
+  if (bg.display && !bg.embed)
+    setStatus("background.png can't be embedded when the page is opened as a local file. Exported on white. Pick the image with the Background button, or serve the folder (e.g. python -m http.server).");
+  return "embed";
+}
+
+async function exportRaster(type, ext) {
+  const svg = renderSVG({ bg: exportBgMode(), scale: EXPORT_PX_PER_UNIT });
+  const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const { w, h } = board.vb;
+    const c = document.createElement("canvas");
+    c.width = Math.round(w * EXPORT_PX_PER_UNIT); c.height = Math.round(h * EXPORT_PX_PER_UNIT);
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    const blob = await new Promise(res => c.toBlob(res, type, 0.95));
+    if (!blob || (type === "image/webp" && blob.type !== "image/webp")) {
+      setStatus("This browser can't encode " + ext.toUpperCase() + ".");
+      return;
+    }
+    download(blob, baseName() + "." + ext);
+  } finally { URL.revokeObjectURL(url); }
+}
+
+function exportSVG() {
+  const svg = '<?xml version="1.0" encoding="UTF-8"?>\n' + renderSVG({ bg: exportBgMode(), scale: EXPORT_PX_PER_UNIT });
+  download(new Blob([svg], { type: "image/svg+xml" }), baseName() + ".svg");
+}
+
+function colName(i) { let s = ""; i++; while (i > 0) { i--; s = String.fromCharCode(97 + i % 26) + s; i = Math.floor(i / 26); } return s; }
+
+// Lines of the ASCII grid; charAt(i) gives the character for cell i.
+function asciiLines(cells, charAt) {
+  const minX = Math.min(...cells.map(c => c.ax)), minY = Math.min(...cells.map(c => c.ay));
+  const grid = [];
+  cells.forEach((c, i) => {
+    const line = grid[c.ay - minY] || (grid[c.ay - minY] = []);
+    line[c.ax - minX] = charAt(i);
+  });
+  return Array.from(grid, l => Array.from(l || [], ch => ch || " ").join("").replace(/\s+$/, ""));
+}
+
+function markText(m) { return m.type === "number" || m.type === "letter" ? String(m.value) : m.type; }
+
+function toAscii() {
+  const { cells } = board;
+  // First line records the board so Import can rebuild it exactly (optional when importing)
+  let out = `# board: ${board.type} ${board.p1}${board.p2 != null ? " " + board.p2 : ""}${board.checks && $("checkered").checked ? " checkered" : ""}${board.dual ? " dual" : ""}${board.rot ? " rotate:" + board.rot : ""}\n`;
+  out += asciiLines(cells, i => { const st = pos.get(i); return st && st.color ? st.color : "."; }).join("\n") + "\n";
+  const marks = [];
+  cells.forEach((c, i) => { const st = pos.get(i); if (st && st.mark) marks.push({ c, m: st.mark }); });
+  if (marks.length) {
+    marks.sort((a, b) => a.c.row - b.c.row || a.c.col - b.c.col);
+    out += "\nMarks (column letter + row number; row 1 is the top row, columns counted from the left of each row):\n";
+    for (const { c, m } of marks) out += `${colName(c.col)}${c.row + 1} ${markText(m)}\n`;
+  }
+  return out;
+}
+
+/* ============================================================
+   Import (reads the ASCII export format)
+   ============================================================ */
+function colIndex(letters) { let n = 0; for (const ch of letters.toLowerCase()) n = n * 26 + (ch.charCodeAt(0) - 96); return n - 1; }
+
+function parseAscii(text) {
+  let header = null, inMarks = false, gridDone = false;
+  const grid = [], marks = [];
+  for (const raw of text.replace(/\r/g, "").split("\n")) {
+    const t = raw.trim();
+    if (inMarks) {
+      if (!t) continue;
+      const m = t.match(/^([a-z]+)(\d+)\s+(\S+)$/i);
+      if (!m) throw new Error(`Can't read the mark line "${t}".`);
+      marks.push({ col: colIndex(m[1]), row: +m[2] - 1, value: m[3] });
+      continue;
+    }
+    if (t.startsWith("#")) {
+      const m = t.match(/^#\s*board:\s*(\w+)\s+(\d+)(?:\s+(\d+))?((?:\s+[a-z]+(?::-?[\d.]+)?)*)\s*$/i);
+      if (m) {
+        const flags = m[4].toLowerCase().split(/\s+/);
+        const rotFlag = flags.find(fl => fl.startsWith("rotate:"));
+        header = { type: m[1], p1: +m[2], p2: m[3] ? +m[3] : null, checkered: flags.includes("checkered"), dual: flags.includes("dual"), rot: rotFlag ? parseFloat(rotFlag.slice(7)) || 0 : 0 };
+      }
+      continue;
+    }
+    if (/^marks\b/i.test(t)) { inMarks = true; continue; }
+    if (!t) { if (grid.length) gridDone = true; continue; }
+    if (gridDone) throw new Error("Found board rows after a blank line.");
+    grid.push(raw.replace(/\s+$/, ""));
+  }
+  if (!grid.length) throw new Error("No board found in the file.");
+  const indent = Math.min(...grid.map(l => l.match(/^ */)[0].length));
+  return { header, grid: grid.map(l => l.slice(indent)), marks };
+}
+
+function findBoard(parsed) {
+  const shape = parsed.grid.map(l => l.replace(/\S/g, "."));
+  const fits = (key, p1, p2) => {
+    const b = BOARD_TYPES[key].build(p1, p2);
+    const lines = asciiLines(b.cells, () => ".");
+    return lines.length === shape.length && lines.every((l, i) => l === shape[i]);
+  };
+  const h = parsed.header;
+  if (h && BOARD_TYPES[h.type]) {
+    if (fits(h.type, h.p1, BOARD_TYPES[h.type].params[1] ? h.p2 : null)) return { key: h.type, p1: h.p1, p2: h.p2 };
+    throw new Error(`The grid doesn't match the "# board:" line (${h.type} ${h.p1} ${h.p2 ?? ""}).`);
+  }
+  // No header: try sizes taken from the grid itself, the current board type first
+  const counts = parsed.grid.map(l => (l.match(/\S/g) || []).length);
+  const sizes = [...new Set([shape.length, ...counts, 1])].filter(n => n >= 1 && n <= 60);
+  // (one-parameter types before two-parameter ones, so a triangle isn't read as a hexhex with side 1)
+  const rank = k => (k === $("boardType").value ? 0 : BOARD_TYPES[k].params[1] ? 2 : 1);
+  const keys = Object.keys(BOARD_TYPES).sort((a, b) => rank(a) - rank(b));
+  for (const key of keys) {
+    const two = !!BOARD_TYPES[key].params[1];
+    for (const p1 of sizes) for (const p2 of (two ? sizes : [null]))
+      if (fits(key, p1, p2)) return { key, p1, p2 };
+  }
+  throw new Error("The grid doesn't match any board type.");
+}
+
+function parseMarkValue(v) {
+  if (MARK_TOOLS.some(t => t.id === v.toLowerCase() && !["number", "letter", "erase"].includes(t.id))) return { type: v.toLowerCase() };
+  if (/^\d+$/.test(v)) return { type: "number", value: +v };
+  if (/^[a-z]{1,2}$/i.test(v)) return { type: "letter", value: v };
+  throw new Error(`Unknown mark "${v}".`);
+}
+
+function importAscii(text) {
+  const parsed = parseAscii(text);
+  const found = findBoard(parsed);
+  // check colours and marks before touching the board
+  for (const ch of parsed.grid.join("").replace(/[\s.]/g, ""))
+    if (!COLORS[ch]) throw new Error(`Unknown colour code "${ch}".`);
+  const marks = parsed.marks.map(m => ({ ...m, mark: parseMarkValue(m.value) }));
+
+  $("boardType").value = found.key;
+  $("p1").value = found.p1;
+  $("p2").value = found.p2 ?? "";
+  if (parsed.header) { $("checkered").checked = parsed.header.checkered; $("dual").checked = parsed.header.dual; $("rotation").value = parsed.header.rot; }
+  rebuild();
+  const chars = parsed.grid;
+  const minX = Math.min(...board.cells.map(c => c.ax)), minY = Math.min(...board.cells.map(c => c.ay));
+  board.cells.forEach((c, i) => {
+    const ch = chars[c.ay - minY][c.ax - minX];
+    if (ch && ch !== ".") cellState(i).color = ch;
+  });
+  let maxNum = 0;
+  for (const m of marks) {
+    const i = board.cells.findIndex(c => c.row === m.row && c.col === m.col);
+    if (i < 0) throw new Error(`Mark at ${colName(m.col)}${m.row + 1} is outside the board.`);
+    cellState(i).mark = m.mark;
+    if (m.mark.type === "number") maxNum = Math.max(maxNum, m.mark.value);
+  }
+  if (maxNum) $("numNext").value = maxNum + 1;
+  draw();
+}
+
+/* ============================================================
+   UI wiring
+   ============================================================ */
+function setStatus(msg) { $("status").textContent = msg; }
+
+function initUI() {
+  const sel = $("boardType");
+  for (const [key, t] of Object.entries(BOARD_TYPES)) sel.add(new Option(t.label, key));
+  const setDefaults = () => {
+    const [d1, d2] = BOARD_TYPES[sel.value].params;
+    $("p1").value = d1.default;
+    $("p2").value = d2 ? d2.default : "";
+  };
+  sel.addEventListener("change", () => { setDefaults(); rebuild(); });
+  for (const id of ["p1", "p2"]) $(id).addEventListener("input", () => rebuild());
+  $("dual").addEventListener("change", () => rebuild(true));
+  $("rotation").addEventListener("input", () => rebuild(true));
+  $("checkered").addEventListener("change", draw);
+  $("importBtn").addEventListener("click", () => $("importFile").click());
+  $("importFile").addEventListener("change", e => {
+    const file = e.target.files[0];
+    e.target.value = "";
+    if (!file) return;
+    file.text().then(text => {
+      try { importAscii(text); setStatus(""); }
+      catch (err) { setStatus("Import failed: " + err.message); }
+    });
+  });
+  setDefaults();
+
+  $("pieceStyle").addEventListener("change", draw);
+  $("cycle").addEventListener("input", () => setStatus(""));
+
+  const sw = $("swatches");
+  for (const [code, { name, hex }] of Object.entries(COLORS)) {
+    const el = document.createElement("span");
+    el.className = "sw"; el.title = `${name}: click to add to the cycle`;
+    el.innerHTML = `<i style="background:${hex}"></i>${code}`;
+    el.addEventListener("click", () => { $("cycle").value += code; });
+    sw.appendChild(el);
+  }
+
+  const tools = $("tools");
+  for (const t of MARK_TOOLS) {
+    const b = document.createElement("button");
+    b.textContent = t.label; b.title = t.title; b.dataset.tool = t.id;
+    if (t.id === tool) b.classList.add("on");
+    b.addEventListener("click", () => {
+      tool = t.id;
+      tools.querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b));
+      document.querySelector("input[name=mode][value=marks]").checked = true;
+    });
+    tools.appendChild(b);
+  }
+
+  $("clearBtn").addEventListener("click", () => { pos = new Map(); $("numNext").value = 1; $("letNext").value = "A"; draw(); });
+  $("clearMarksBtn").addEventListener("click", () => {
+    for (const [i, st] of pos) { st.mark = null; tidy(i); }
+    $("numNext").value = 1; $("letNext").value = "A";
+    draw();
+  });
+
+  const boardEl = $("board");
+  boardEl.addEventListener("click", e => onBoardClick(e, false));
+  boardEl.addEventListener("contextmenu", e => onBoardClick(e, true));
+
+  $("bgFile").addEventListener("change", e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const r = new FileReader();
+    r.onload = () => loadBackground(r.result, true);
+    r.readAsDataURL(file);
+  });
+
+  document.querySelectorAll("[data-export]").forEach(b => b.addEventListener("click", () => {
+    setStatus("");
+    const kind = b.dataset.export;
+    if (kind === "png") exportRaster("image/png", "png");
+    else if (kind === "webp") exportRaster("image/webp", "webp");
+    else if (kind === "svg") exportSVG();
+    else download(new Blob([toAscii()], { type: "text/plain" }), baseName() + ".txt");
+  }));
+}
+
+initUI();
+rebuild();                       // draw immediately on white
+loadBackground("background.png"); // then swap in background.png if it exists
+</script>
+</body>
+</html>
