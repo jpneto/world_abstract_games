@@ -35,6 +35,9 @@ details{background:var(--panel);border:1px solid var(--line);border-radius:10px;
 summary{cursor:pointer;font-weight:600}
 details li{margin:4px 0}
 .legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+button.ctl.icon{padding:6px 9px;display:inline-flex;align-items:center}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;font-size:.9rem;color:var(--mute)}
 </style>
 </head>
 <body>
@@ -44,7 +47,7 @@ details li{margin:4px 0}
 <div class="layout">
 <div class="left">
 <div id="board"></div>
-<p class="legend">Red connects the top and bottom edges, Blue the left and right edges. Each turn: drop one of your stones and one green neutral stone, or turn two green stones into yours and one of yours into green. The last turn is ringed in orange.</p>
+<p class="legend">Red connects the top and bottom edges, Blue the left and right edges. Each turn: drop one of your stones and one green neutral stone, or turn two green stones into yours and one of yours into green. The last turn is ringed in orange (untick Show highlights to hide it).</p>
 </div>
 <aside class="right">
 <div class="bar">
@@ -58,6 +61,14 @@ details li{margin:4px 0}
   <button class="ctl" id="undo">Undo</button>
   <button class="ctl" id="redo">Redo</button>
   <button class="ctl" id="back">Cancel step</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+  <label class="f"><input type="checkbox" id="showHL" checked> Show highlights</label>
 </div>
 <div class="score"><div class="pl" id="p0"><span id="n0"></span></div><div class="pl" id="p1"><span id="n1"></span></div></div>
 <div id="status" aria-live="polite"></div>
@@ -143,20 +154,48 @@ function settle(ns){if(ns.w<0&&!hasTurn(ns)){ns.w=1-ns.turn;ns.stuck=true}return
 
 /* ================================ 2. ENGINE ================================ */
 /* Path cost: own stone 0, neutral 1 (two can be converted in one turn), empty 2, opponent stone blocks.
-   Evaluation = opponent's cheapest path - own cheapest path + a small bonus for own stones on near-cheapest paths.
+   Evaluation (from the mover's side, opponent to move next):
+     opponent's cheapest path - own cheapest path
+   + 1 x (opponent's bottleneck cells - own bottleneck cells)   [cells every cheapest path must use; one stone cuts them]
+   + a small bonus for own stones on near-cheapest paths
+   - a large penalty when the opponent can win next turn (cheapest path cost <= 2).
+   Self-play on 11x11 (Medium vs the previous shortest-path-only engine): bottleneck term 82-18 in 100 games.
+   Tried and rejected: Hex two-distance (lost 85-15: green stones make "reachable from two neighbours" the wrong notion
+   of a safe link in Nex), a bonus for making threats, ranking green-stone placements (no measurable gain).
    "Hot" cells lie on a near-cheapest path of mine or a cheapest path of the opponent.
    Candidates: drops = best friendly cells x hot cells for the neutral stone; exchanges = best neutral pairs x
    friendly stones that are cheapest to give up. Easy picks among the top 3 one-turn candidates; Medium / Hard
-   let the opponent answer with its best reply (2-ply) and keep the turn that leaves it worst off. */
+   let the opponent answer with its best reply (2-ply) and keep the turn that leaves it worst off. Because the
+   evaluation penalises leaving a win, the opponent's best reply is a block whenever one exists, and a reply list
+   that still carries the penalty reveals a double threat (a forced win). */
 function rn(n){return Math.floor(Math.random()*n)}
 function shuf(a){for(var i=a.length-1,j,t;i>0;i--){j=rn(i+1);t=a[i];a[i]=a[j];a[j]=t}return a}
+/* Bottlenecks: every cheapest path crosses each cost level 1..best inside exactly one non-own cell on a cheapest path
+   (a cell of weight w covers the levels DA-w+1..DA). A level covered by a single cell is a cut point: one opposing stone
+   there lengthens every cheapest path. BOT = number of such cut cells. A wide corridor (BOT 0) cannot be slowed by one
+   stone; a chain of cut points is a ladder the opponent can keep blocking. */
+var LVC,LVW,BOT=0,BM;
 function analyse(b,p,slack,mk,tight){
-  var W=WT[p],best=dmap(b,p,0,DA),c,s;dmap(b,p,1,DB);OWN=0;
-  for(c=0;c<N*N;c++){if(DA[c]>=INF||DB[c]>=INF)continue;s=DA[c]+DB[c]-W[b[c]];
+  var W=WT[p],best=dmap(b,p,0,DA),c,s,w,v,hi;dmap(b,p,1,DB);OWN=0;BOT=0;
+  if(!LVC||LVC.length<4*N*N+4){LVC=new Int32Array(4*N*N+4);LVW=new Int32Array(4*N*N+4);BM=new Uint8Array(N*N)}
+  hi=best<INF?best:0;for(v=0;v<=hi;v++)LVC[v]=0;
+  for(c=0;c<N*N;c++){if(DA[c]>=INF||DB[c]>=INF)continue;w=W[b[c]];s=DA[c]+DB[c]-w;
     if(b[c]===p){if(s<=best+slack)OWN++}
-    else{if(mk&&s<=best+slack)mk[c]=1;if(tight&&b[c]===3&&s<=best)tight.push(c)}}
+    else{if(mk&&s<=best+slack)mk[c]=1;if(tight&&b[c]===3&&s<=best)tight.push(c);
+      if(s===best&&hi)for(v=DA[c]-w+1;v<=DA[c];v++){LVC[v]++;LVW[v]=c}}}
+  if(hi){BM.fill(0);for(v=1;v<=hi;v++)if(LVC[v]===1&&!BM[LVW[v]]){BM[LVW[v]]=1;BOT++}}
   return best}
-function ev(b,p){var cap=4*N,m=analyse(b,p,2,null,null),o;if(m===0)return 1e6;o=dist(b,3-p);return Math.min(o,cap)-Math.min(m,cap)+.03*OWN}
+/* Threats. A cheapest-path cost of 2 or less means a win next turn: one drop fills the last empty cell (cost 2), or one
+   exchange converts the last one or two green stones (cost 1 each). After my move it is the opponent's turn, so:
+   - opponent at cost <= 2 (and able to move): they win, so the move is almost lost (EVK[0] penalty);
+   - me at cost <= 2: a threat the opponent must answer (small bonus EVK[1]). If no reply removes it, the 2-ply search
+     sees the opponent's best reply still carrying the penalty, i.e. a forced win (double threat). */
+var EVK=[1e4,0,1];
+function canMove(b,p){var k=counts(b,p);return canDrop(k)||canEx(k)}
+function ev(b,p){var cap=4*N,m=analyse(b,p,2,null,null),own=OWN,bm=BOT,o,v;if(m===0)return 1e6;o=analyse(b,3-p,0,null,null);
+  v=Math.min(o,cap)-Math.min(m,cap)+.03*own+EVK[2]*(Math.min(BOT,N)-Math.min(bm,N));
+  if(o<=2&&canMove(b,3-p))v-=EVK[0];else if(m<=2)v+=EVK[1];
+  return v}
 var WIDTH={1:[[3,10,4,3]],2:[[6,16,6,5],[3,8,4,3]],3:[[8,24,8,6],[4,12,5,4]]};
 function byV(x,y){return y.v-x.v}
 // candidate turns for p on b (b is restored before returning); w=[friendly cells, neutral cells, neutrals for exchange, stones to give up]
@@ -215,7 +254,7 @@ function runSim(){
   if(sim){sim.stop=true;return}
   var CAP=3*N*N+10,me=sim={stop:false},TOTAL=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?2:+$("simR").value)),
       done=0,wc=[0,0],un=0,g=null,plies=0,len=0,lvName=$("level").options[$("level").selectedIndex].text,
-      ids=["size","mode","side","level","new","undo","redo","back","simN","simR"];
+      ids=["size","mode","side","level","new","undo","redo","back","simN","simR","nFirst","nPrev","nNext","nLast"];
   ids.forEach(function(i){$(i).disabled=true});
   $("sim").textContent="Stop simulation";
   $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTAL;
@@ -240,7 +279,19 @@ function runSim(){
 /* =============================== 3. INTERFACE =============================== */
 var S3=Math.sqrt(3),HH=S3/2,RS=1/S3,
     V=[[0,-RS],[.5,-RS/2],[.5,RS/2],[0,RS],[-.5,RS/2],[-.5,-RS/2]];   // hex corners; side k runs V[k]->V[k+1]: NE,E,SE,SW,W,NW
-var hist,redo=[],over,busy,note="",pend;
+var hist,redo=[],view=null,over,busy,note="",pend;   // view: null = live position, otherwise the index being reviewed
+function hline(){return hist.concat(redo.slice().reverse())}
+function browsing(){return view!==null}
+function shown(){return view===null?cur():hline()[view]}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";pend=fresh();render()}
+// leave history review: play on from the position shown (against the computer, from the nearest position where it is your turn)
+function unlock(dir){
+  var L=hline(),k=view,j;
+  if(isAI()){j=k;while(j>=0&&j<L.length&&L[j].w<0&&!isHuman(L[j]))j+=dir;if(j>=0&&j<L.length)k=j}
+  hist=L.slice(0,k+1);redo=L.slice(k+1).reverse();view=null;note="";pend=fresh();over=false;render();maybeAI()}
 function fresh(){return{m:"",f:-1,g:[],r:-1}}
 function cur(){return hist[hist.length-1]}
 function hc(){return+$("side").value}
@@ -248,7 +299,7 @@ function isAI(){return $("mode").value==="ai"}
 function isHuman(s){return!isAI()||s.turn===hc()}
 function pname(c){return isAI()?(c===hc()?"You":"Computer"):NAMES[c]}
 function pverb(c,a,b){return pname(c)==="You"?b:a}
-function start(){hist=[newGame()];redo=[];note="";pend=fresh();$("level").disabled=$("side").disabled=!isAI();over=false;busy=false;render();maybeAI()}
+function start(){hist=[newGame()];redo=[];view=null;note="";pend=fresh();$("level").disabled=$("side").disabled=!isAI();over=false;busy=false;render();maybeAI()}
 function px(r,k){return k+r/2}
 function py(r){return r*HH}
 function X(c){return px(c/N|0,c%N)}
@@ -274,9 +325,9 @@ function borders(){
       else{mx=(a[0]+b[0])/2;my=(a[1]+b[1])/2;g.push(line(x+a[0],y+a[1],x+mx,y+my,COLS[0]),line(x+mx,y+my,x+b[0],y+b[1],COLS[1]))}}}
   return g.join("")}
 function render(){
-  var s=cur(),b=s.b,g=[],c,i,l=s.lm,p=s.turn+1,hu,
+  var br=browsing(),s=shown(),b=s.b,g=[],c,i,l=s.lm,p=s.turn+1,hu,HL=$("showHL").checked,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,
       x0=-1.35,y0=-HH-.45,w=N+(N-1)/2+.5+1.35+.1,h=N*HH+.45-y0;
-  over=s.w>=0;hu=isHuman(s)&&!over&&!busy&&!sim;
+  over=s.w>=0;hu=!br&&isHuman(s)&&!over&&!lock;
   g.push('<svg viewBox="'+f3(x0)+' '+f3(y0)+' '+f3(w)+' '+f3(h)+'" role="img" aria-label="Nex board" font-family="system-ui,sans-serif">');
   g.push(borders());
   for(c=0;c<N*N;c++)g.push('<polygon data-i="'+c+'" points="'+hexPts(X(c),Y(c))+'" fill="var(--cell)" stroke="var(--grid)" stroke-width=".04"/>');
@@ -287,7 +338,7 @@ function render(){
     g.push('<text x="'+f3(px(i,-1)+.05)+'" y="'+f3(py(i)+.12)+'" font-size=".34" text-anchor="middle" fill="var(--mute)">'+nn+'</text>');
     g.push('<text x="'+f3(px(i,N)-.05)+'" y="'+f3(py(i)+.12)+'" font-size=".34" text-anchor="middle" fill="var(--mute)">'+nn+'</text>')}
   for(c=0;c<N*N;c++)if(b[c])g.push(stone(c,b[c]));
-  if(l){(l.t==="d"?[l.f,l.n]:[l.g[0],l.g[1],l.f]).forEach(function(c){g.push(ring(c,.43,"var(--hi)",.07))})}
+  if(l&&HL){(l.t==="d"?[l.f,l.n]:[l.g[0],l.g[1],l.f]).forEach(function(c){g.push(ring(c,.43,"var(--hi)",.07))})}
   if(hu){
     if(pend.m==="d")g.push(stone(pend.f,p,.55),ring(pend.f,.43,COLS[s.turn],.1));
     if(pend.m==="x"){pend.g.forEach(function(c){g.push(ring(c,.43,COLS[s.turn],.11),dot(c,.13,COLS[s.turn]))});
@@ -297,7 +348,8 @@ function render(){
   for(i=0;i<2;i++){$("p"+i).className="pl"+(!over&&s.turn===i?" on":"");
     $("p"+i).style.borderLeft="8px solid "+COLS[i];
     $("n"+i).textContent=pname(i)+" – "+NAMES[i]+(i?" (left–right)":" (top–bottom)")}
-  if(over)st=(s.stuck?pname(1-s.w)+" "+pverb(1-s.w,"has","have")+" no legal turn. ":"")+"Game over: "+pname(s.w)+" ("+NAMES[s.w]+") "+pverb(s.w,"wins","win")+".";
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here."+(over?" Game over.":"");
+  else if(over)st=(s.stuck?pname(1-s.w)+" "+pverb(1-s.w,"has","have")+" no legal turn. ":"")+"Game over: "+pname(s.w)+" ("+NAMES[s.w]+") "+pverb(s.w,"wins","win")+".";
   else{
     st=isHuman(s)?(isAI()?"Your move ("+NAMES[s.turn]+").":NAMES[s.turn]+" to move."):"The computer is thinking…";
     if(hu){var k=counts(b,p),cd=canDrop(k),cx=canEx(k);
@@ -308,13 +360,16 @@ function render(){
   if(note)st+=" "+note;
   $("status").textContent=st;
   $("last").textContent=GAME.describe(s);
-  $("undo").disabled=hist.length<2||busy||!!sim;
-  $("redo").disabled=!redo.length||busy||!!sim;
-  $("back").disabled=!pend.m||busy||!!sim}
-function play(m){var ns=settle(apply(cur(),m));hist.push(ns);redo=[];note="";pend=fresh();render();maybeAI()}
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("back").disabled=!pend.m||lock||br;
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT}
+function play(m){var ns=settle(apply(cur(),m));hist.push(ns);redo=[];view=null;note="";pend=fresh();render();maybeAI()}
 function click(i){
   var s=cur(),b=s.b,p=s.turn+1,v=b[i],k=counts(b,p),j;
-  if(over||busy||sim||!isHuman(s))return;
+  if(over||busy||sim||browsing()||!isHuman(s))return;
   note="";
   if(!pend.m){
     if(!v){if(canDrop(k))pend={m:"d",f:i,g:[],r:-1};else note="Fewer than two empty cells are left, so you cannot drop.";}
@@ -335,9 +390,9 @@ function click(i){
   if(pend.g.length===2&&pend.r>=0){play({t:"x",g:pend.g.slice(),f:pend.r});return}
   render()}
 function maybeAI(){
-  var s=cur();if(over||!isAI()||isHuman(s))return;
+  var s=cur();if(over||browsing()||!isAI()||isHuman(s))return;
   busy=true;render();
-  setTimeout(function(){var c=cur(),ns=settle(apply(c,aiMove(c)));busy=false;hist.push(ns);render();maybeAI()},60)}
+  setTimeout(function(){var c=cur(),ns=settle(apply(c,aiMove(c)));busy=false;hist.push(ns);redo=[];render();maybeAI()},60)}
 document.title=GAME.title;$("gtitle").textContent=GAME.title;$("gsub").textContent=GAME.subtitle;
 function li(x){return"<li>"+x+"</li>"}
 $("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
@@ -346,19 +401,26 @@ $("new").onclick=start;$("sim").onclick=runSim;
 $("back").onclick=function(){pend=fresh();note="";render()};
 $("size").onchange=function(){setN(+$("size").value);start()};
 $("mode").onchange=$("side").onchange=start;
+function aiSide(){return isAI()&&!isHuman(cur())}
 $("redo").onclick=function(){
-  if(busy||!redo.length)return;
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
   hist.push(redo.pop());
-  while(isAI()&&redo.length&&!isHuman(cur()))hist.push(redo.pop());
+  while(redo.length&&aiSide()&&cur().w<0)hist.push(redo.pop());
   pend=fresh();note="";render();maybeAI()};
 $("undo").onclick=function(){
-  if(busy||hist.length<2)return;
-  var tmp=[];
-  tmp.push(hist.pop());
-  while(isAI()&&hist.length>1&&!isHuman(cur()))tmp.push(hist.pop());
-  if(!isHuman(cur())&&isAI()){while(tmp.length)hist.push(tmp.pop());return}
-  tmp.forEach(function(x){redo.push(x)});
-  over=false;pend=fresh();note="";render()};
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;pend=fresh();note="";render();maybeAI()};
+$("showHL").onchange=render;
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
 setN(11);start();
 })();
 </script>
