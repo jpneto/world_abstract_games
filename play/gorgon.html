@@ -1,0 +1,518 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Gorgon</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--cell:#dfe3cf;--edge:#b9bfa3;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1080px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:860px){.layout{grid-template-columns:minmax(0,600px) minmax(300px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:100%;max-width:600px;margin:0 auto;touch-action:manipulation}
+#board .sl{cursor:pointer}
+#board .sl .pv{opacity:0;transition:opacity .08s}
+#board .sl:hover .pv{opacity:.55}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend">Click one of your Gorgons, then a green dot. A dot inside a ring is a jump: the enemy Gorgon jumped over turns to grey stone. After a jump, more dots mean the piece may jump again; click the piece itself to stop there. Green moves up the board, Red moves down, and the top and bottom edges are joined like a tube, so a piece leaving row 8 comes back on row 1 (and the other way round). Your Gorgons that can move get a thin dashed outline. The big number next to each player is their Gorgons still free to move; the small text counts their legal moves. The gold outlines and line mark the last move (dashed gold squares are the pieces it petrified). Untick “Show highlights” to show only the board and pieces.</p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <select id="side" aria-label="Your side"></select>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+  <label class="f"><input type="checkbox" id="showLast" checked> Show highlights</label>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="status" aria-live="polite"></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening moves <input id="simR" type="number" min="0" max="20" value="4"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+<details>
+<summary>How the computer plays</summary>
+<ul id="aiinfo"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - Gorgon rules, tube geometry, move generation (steps and multi-jumps)
+   2. ENGINE           - alpha-beta computer opponent (iterative deepening, transposition table,
+                         jump quiescence, mobility evaluation), simulations
+   3. INTERFACE        - SVG board, click handling, controls
+   Board: 8 columns a..h (c = 0..7) by 8 rows 1..8 (r = 0..7, row 1 at the bottom, Green's side).
+   Square index i = r*8 + c. Rows wrap (row 8 is next to row 1: the board is a tube); columns do not.
+   Cells: 0 empty, 1 Green, 2 Red, 3 petrified Green, 4 petrified Red (3 and 4 are grey stones that never move).
+   Green (side 0) moves up (row +1), Red (side 1) moves down.
+   A move is {p:[from, square, ...], x:[petrified squares]}: p has two squares for a step, one more per jump.
+   A legal move entry is {m, ns}.
+   A state is {b, turn (0 Green, 1 Red), w:winner (-1 none, 0, 1, 2 draw), q:turns since the last petrification, mv, ev}.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var N=8,NSQ=64,DRAWQ=100;
+var GAME={
+  title:"Gorgon",
+  subtitle:function(){return "Chris Huntoon’s immobilization game (2001). 8×8 tube board, 16 Gorgons each. Petrify the enemy until it cannot move."},
+  sides:[{name:"Green",light:"#B6FF8E",fill:"#2FC92F",dark:"#0A5E12",dir:1},{name:"Red",light:"#FF9C84",fill:"#E8261C",dark:"#7A0805",dir:-1}],
+  stone:{light:"#F0F0EE",fill:"#A9A9A7",dark:"#55565A"},
+  rules:[
+  {h:"Board",items:[
+    "An 8×8 board. Green starts on rows 1 and 2, Red on rows 7 and 8: 16 Gorgons each.",
+    "The top and bottom edges are joined, as if the board were rolled into a tube: a piece leaving row 8 comes back on row 1, and a piece leaving row 1 comes back on row 8. The left and right edges are walls."]},
+  {h:"Moving",items:[
+    "Green moves first, then the players alternate, moving one Gorgon per turn. Green’s Gorgons move up the board, Red’s down (and on round the tube).",
+    "Step: a Gorgon slides one square diagonally forward to an empty square.",
+    "Jump: a Gorgon may jump over an adjacent enemy Gorgon to the empty square right beyond it, in any of the five non-retreating directions: straight forward, diagonally forward, or sideways. The jumped Gorgon is petrified: it turns to grey stone, stays where it is, can never move again and blocks its square for the rest of the game.",
+    "Multiple jumps: after a jump the same Gorgon may jump again, from its new square, over another enemy Gorgon, and so on. Each jump petrifies one more Gorgon.",
+    "Jumping is never compulsory, and a Gorgon may stop after any jump of a chain.",
+    "Stones (petrified Gorgons of either colour) cannot be jumped, and nobody jumps their own Gorgons."]},
+  {h:"End of the game",items:[
+    "The first player who cannot make a move on their turn loses: completely immobilize the enemy’s forces to win.",
+    "Draw: if "+(DRAWQ/2)+" turns in a row by each player ("+DRAWQ+" moves) pass without any Gorgon being petrified, the game is a draw (this rule is added here, since Gorgons can circle the tube for ever)."]}],
+  ai:[
+    "Hard searches for up to about 4.3 seconds a move, deepening step by step and remembering positions it has already seen; Medium looks six moves ahead (at most about 2.5 seconds); Easy looks two moves ahead and plays loosely.",
+    "Every level finishes its look-ahead with all the jumps that are still on, so it does not leave a Gorgon hanging or miss a petrification.",
+    "Material: each Gorgon still free is worth much more than anything else, since petrified Gorgons are gone for good.",
+    "Mobility: the game is lost by running out of moves, so the computer counts the legal moves of both sides and the number of Gorgons that can still move, and squeezes the opponent’s while keeping its own."],
+  stats:function(s,i){var n=0,k;for(k=0;k<NSQ;k++)if(s.b[k]===i+1)n++;
+    var mc=gen(s.b,i).length;return{big:n,text:"· "+mc+" move"+(mc===1?"":"s")}},
+  describe:function(s){return s.ev||""}
+};
+function rc(i){return[(i/N)|0,i%N]}
+function sq(r,c){return((r+N)%N)*N+c}
+function sname(i){return String.fromCharCode(97+i%N)+(((i/N)|0)+1)}
+function nameOf(P){return GAME.sides[P].name}
+// STEP[P][i]: diagonal-forward squares; JMP[P][i]: flat list of [over, landing] pairs (five non-retreating directions)
+var STEP=[[],[]],JMP=[[],[]];
+(function(){for(var P=0;P<2;P++){var f=P?-1:1;
+  for(var i=0;i<NSQ;i++){var r=(i/N)|0,c=i%N,st=[],jm=[];
+    [-1,1].forEach(function(dc){if(c+dc>=0&&c+dc<N)st.push(sq(r+f,c+dc))});
+    [[f,0],[f,-1],[f,1],[0,-1],[0,1]].forEach(function(d){var c2=c+2*d[1];if(c2<0||c2>=N)return;jm.push(sq(r+d[0],c+d[1]),sq(r+2*d[0],c2))});
+    STEP[P].push(st);JMP[P].push(jm)}}})();
+function chains(b,P,at,p,x,out){   // every jump sequence from square at (b has the piece on at); each prefix is a move
+  var J=JMP[P][at],e=2-P,v=P+1,k,o,l;
+  for(k=0;k<J.length;k+=2){o=J[k];l=J[k+1];
+    if(b[o]!==e||b[l])continue;
+    b[o]=e+2;b[at]=0;b[l]=v;
+    var np=p.concat(l),nx=x.concat(o);out.push({p:np,x:nx});
+    chains(b,P,l,np,nx,out);
+    b[l]=0;b[at]=v;b[o]=e}
+  return out;
+}
+function genFrom(b,i,out){var P=b[i]-1,S=STEP[P][i],k;
+  chains(b,P,i,[i],[],out);
+  for(k=0;k<S.length;k++)if(!b[S[k]])out.push({p:[i,S[k]],x:[]});
+  return out}
+function gen(b,P){var out=[],i;for(i=0;i<NSQ;i++)if(b[i]===P+1)genFrom(b,i,out);return out}
+function mk(b,turn,q,mv,ev){return{b:b,turn:turn,w:-1,q:q,mv:mv,ev:ev||""}}
+function newState(){var b=new Int8Array(NSQ),k;for(k=0;k<2*N;k++){b[k]=1;b[NSQ-1-k]=2}return mk(b,0,0,null,"")}
+function newBoard(b,m,P){var nb=b.slice(),k;nb[m.p[0]]=0;for(k=0;k<m.x.length;k++)nb[m.x[k]]=(2-P)+2;nb[m.p[m.p.length-1]]=P+1;return nb}
+function apply(s,m,quick){
+  var P=s.turn,b=newBoard(s.b,m,P),q=m.x.length?0:s.q+1,txt="",ns;
+  if(!quick){
+    txt=nameOf(P)+(m.x.length?" jumped "+m.p.map(sname).join("×")+", petrifying "+m.x.map(sname).join(", ")+".":" moved "+sname(m.p[0])+"–"+sname(m.p[1])+".");
+  }
+  ns=mk(b,1-P,q,{p:m.p,x:m.x,by:P},txt);
+  if(!gen(b,1-P).length){ns.w=P;if(!quick)ns.ev+=" "+nameOf(1-P)+" cannot move: "+nameOf(P)+" wins!"}
+  else if(q>=DRAWQ){ns.w=2;if(!quick)ns.ev+=" "+DRAWQ+" moves without a petrification: the game is a draw."}
+  return ns;
+}
+function legal(s){if(s.w>=0)return[];return gen(s.b,s.turn).map(function(m){return{m:m,ns:apply(s,m)}})}
+
+/* ================================ 2. ENGINE ================================ */
+// The search works on one shared board (EB) with make/unmake and a Zobrist hash. Scores are from the point of
+// view of the side to move; WIN-ply is a forced win (the opponent is immobilized).
+var WIN=10000,INF=30000;
+var AIW={MAT:100,MOB:3,FREE:9,STUCK:300,TEMPO:5};
+var EB=new Int8Array(64),HH=0,HL=0;
+var ZH=new Int32Array(320),ZL=new Int32Array(320),ZTH,ZTL;
+(function(){function r32(){return (Math.random()*4294967296)|0}for(var i=0;i<320;i++){ZH[i]=r32();ZL[i]=r32()}ZTH=r32();ZTL=r32()})();
+var TTS=1<<19,TTM=TTS-1,TK=new Int32Array(TTS),TD=new Int8Array(TTS),TF=new Int8Array(TTS),TV=new Int16Array(TTS),TMV=new Int32Array(TTS);
+function ttClear(){TK.fill(0);TD.fill(-1);TMV.fill(-1)}
+var MAXPLY=64,KIL=new Int32Array(MAXPLY*2),HIS=new Int32Array(2*4096);
+var nodes=0,deadline=1e18,abort=false;
+function load(s){var i,v;EB.set(s.b);HH=0;HL=0;
+  for(i=0;i<NSQ;i++){v=EB[i];if(v){HH^=ZH[v*64+i];HL^=ZL[v*64+i]}}
+  if(s.turn){HH^=ZTH;HL^=ZTL}}
+function zx(v,i){HH^=ZH[v*64+i];HL^=ZL[v*64+i]}
+function make(m,P){var v=P+1,e=2-P,f=m.p[0],t=m.p[m.p.length-1],k,o;
+  zx(v,f);EB[f]=0;
+  for(k=0;k<m.x.length;k++){o=m.x[k];zx(e,o);zx(e+2,o);EB[o]=e+2}
+  EB[t]=v;zx(v,t);HH^=ZTH;HL^=ZTL}
+function unmake(m,P){var v=P+1,e=2-P,f=m.p[0],t=m.p[m.p.length-1],k,o;
+  HH^=ZTH;HL^=ZTL;zx(v,t);EB[t]=0;
+  for(k=0;k<m.x.length;k++){o=m.x[k];zx(e+2,o);zx(e,o);EB[o]=e}
+  EB[f]=v;zx(v,f)}
+function mkey(m){return m.p[0]*64+m.p[m.p.length-1]+4096*m.x.length}
+// quick counts for side P: [free Gorgons, Gorgons that can move, moves (steps + first jumps)]
+var CT=[0,0,0];
+function count(P){var v=P+1,e=2-P,i,k,S,J,a=0,mv=0,mob=0,n;
+  for(i=0;i<NSQ;i++){if(EB[i]!==v)continue;a++;n=0;S=STEP[P][i];J=JMP[P][i];
+    for(k=0;k<S.length;k++)if(!EB[S[k]])n++;
+    for(k=0;k<J.length;k+=2)if(EB[J[k]]===e&&!EB[J[k+1]])n+=2;
+    if(n){mv++;mob+=n}}
+  CT[0]=a;CT[1]=mv;CT[2]=mob}
+function evalPos(P){   // static evaluation from the point of view of side P (to move)
+  count(P);var a0=CT[0],m0=CT[1],b0=CT[2];count(1-P);var a1=CT[0],m1=CT[1],b1=CT[2];
+  var sc=AIW.MAT*(a0-a1)+AIW.MOB*(b0-b1)+AIW.FREE*(m0-m1)+AIW.TEMPO;
+  if(m1<=1)sc+=AIW.STUCK*(2-m1)/2;if(m0<=1)sc-=AIW.STUCK*(2-m0)/2;
+  return sc}
+function ttStore(d,f,v,m,ply){var k=HL&TTM;
+  if(v>WIN-200)v+=ply;else if(v<-(WIN-200))v-=ply;TK[k]=HH;TD[k]=d;TF[k]=f;TV[k]=v;TMV[k]=m}
+function qs(al,be,ply,P,qd){
+  if((++nodes&1023)===0&&Date.now()>deadline){abort=true;return 0}
+  var ms=gen(EB,P),i,j,z,v,best,o=1-P,js=[];
+  if(!ms.length)return -(WIN-ply);
+  best=evalPos(P);if(best>=be||qd>=6||ply>=MAXPLY-2)return best;if(best>al)al=best;
+  for(i=0;i<ms.length;i++)if(ms[i].x.length)js.push(ms[i]);
+  js.sort(function(a,b){return b.x.length-a.x.length});
+  for(i=0;i<js.length;i++){make(js[i],P);v=-qs(-be,-al,ply+1,o,qd+1);unmake(js[i],P);if(abort)return 0;
+    if(v>best){best=v;if(v>al){al=v;if(al>=be)break}}}
+  return best;
+}
+function nega(d,al,be,ply,P,q){
+  if((++nodes&1023)===0&&Date.now()>deadline){abort=true;return 0}
+  if(q>=DRAWQ)return 0;
+  if(d<=0||ply>=MAXPLY-2)return qs(al,be,ply,P,0);
+  var k=HL&TTM,ttm=-1,tv,al0=al;
+  if(TK[k]===HH&&TD[k]>=0){ttm=TMV[k];
+    if(TD[k]>=d){tv=TV[k];if(tv>WIN-200)tv-=ply;else if(tv<-(WIN-200))tv+=ply;
+      if(TF[k]===0)return tv;if(TF[k]===1&&tv>=be)return tv;if(TF[k]===2&&tv<=al)return tv}}
+  var ms=gen(EB,P),n=ms.length,i,j,m,v,best=-INF,bm=-1,o=1-P,sc=[],key;
+  if(!n)return -(WIN-ply);
+  for(i=0;i<n;i++){key=mkey(ms[i]);ms[i].k=key;
+    sc.push(key===ttm?1e8:ms[i].x.length?1e6*ms[i].x.length:key===KIL[ply*2]?9e5:key===KIL[ply*2+1]?8e5:HIS[P*4096+(key&4095)])}
+  for(i=0;i<n;i++){
+    j=i;for(var z=i+1;z<n;z++)if(sc[z]>sc[j])j=z;m=ms[j];ms[j]=ms[i];ms[i]=m;v=sc[j];sc[j]=sc[i];sc[i]=v;
+    make(m,P);var nq=m.x.length?0:q+1;
+    if(i===0)v=-nega(d-1,-be,-al,ply+1,o,nq);
+    else{v=-nega(d-1,-al-1,-al,ply+1,o,nq);if(v>al&&v<be&&!abort)v=-nega(d-1,-be,-al,ply+1,o,nq)}
+    unmake(m,P);
+    if(abort)return 0;
+    if(v>best){best=v;bm=m.k;if(v>al){al=v;if(al>=be){
+      if(!m.x.length){if(KIL[ply*2]!==m.k){KIL[ply*2+1]=KIL[ply*2];KIL[ply*2]=m.k}HIS[P*4096+(m.k&4095)]+=d*d}
+      break}}}
+  }
+  ttStore(d,best<=al0?2:best>=be?1:0,best,bm,ply);
+  return best;
+}
+var DEPTH=[0,2,6,40],NOISE=[0,60,8,0],TIME=[0,1e9,2500,4300];
+function aiMove(s){
+  var lv=+$("level").value,P=s.turn,o=1-P,gm=gen(s.b,P),i,d,v,al,best,pick=null,list;
+  if(!gm.length)return null;
+  for(i=0;i<gm.length;i++){var w=apply(s,gm[i],true);if(w.w===P)return{m:gm[i],ns:apply(s,gm[i])}}   // a move that wins right now
+  load(s);nodes=0;abort=false;deadline=Date.now()+TIME[lv];KIL.fill(0);HIS.fill(0);
+  list=gm.map(function(m){return{m:m,v:0,r:(Math.random()-.5)*2*NOISE[lv]}});
+  list.forEach(function(x){make(x.m,P);x.v=-qs(-INF,INF,1,o,0);unmake(x.m,P)});
+  abort=false;
+  list.sort(function(a,z){return (z.v+z.r)-(a.v+a.r)});
+  for(d=2;d<=DEPTH[lv];d++){
+    var res=[];al=-INF;
+    for(i=0;i<list.length;i++){var x=list[i],nq=x.m.x.length?0:s.q+1;make(x.m,P);
+      if(lv<3||i===0)v=-nega(d-1,-INF,lv<3?INF:-al,1,o,nq);
+      else{v=-nega(d-1,-al-1,-al,1,o,nq);if(v>al&&!abort)v=-nega(d-1,-INF,-al,1,o,nq)}
+      unmake(x.m,P);if(abort)break;res.push(v);if(v>al)al=v}
+    if(abort){   // keep the last full iteration, but take a better move found in this partial one
+      if(res.length&&res[0]>=list[0].v)for(i=0;i<res.length;i++)list[i].v=res[i];
+      break}
+    for(i=0;i<list.length;i++)list[i].v=res[i];
+    list.sort(function(a,z){return (z.v+z.r)-(a.v+a.r)});
+    if(al>WIN-200||al<-(WIN-200))break;
+    if(lv===3&&Date.now()>deadline-(TIME[3]*.55))break;   // the next iteration would not finish in time
+  }
+  best=-INF;list.forEach(function(x){if(x.v+x.r>best){best=x.v+x.r;pick=x}});
+  return{m:pick.m,ns:apply(s,pick.m)};
+}
+var sim=null,LOCK=["mode","side","level","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast"];
+function runSim(){   // computer vs computer, to look for first/second-player advantage
+  if(sim){sim.stop=true;return}
+  var CAP=400,me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
+      done=0,w=[0,0,0],un=0,g=newState(),plies=0,lvName=$("level").options[$("level").selectedIndex].text,nm=GAME.sides.map(function(x){return x.name});
+  LOCK.forEach(function(i){$(i).disabled=true});
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function finish(stopped){
+    sim=null;$("sim").textContent="Simulation";
+    ["mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("side").disabled=$("mode").value==="2p";
+    var mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games at "+lvName+" level (computer vs computer), first "+RND+" moves random.\n"+
+      "First player ("+nm[0]+") won "+pc(w[0])+" ("+w[0]+" games, margin ±"+mg+" points at 95% confidence). Second player ("+nm[1]+") won "+pc(w[1])+" ("+w[1]+" games)."+(w[2]?" Draws: "+w[2]+".":"")+(un?" Unfinished after "+CAP+" moves: "+un+".":"");
+    render();
+  }
+  function stepSim(){
+    if(me.stop){finish(true);return}
+    var t0=Date.now(),m,ms;
+    while(Date.now()-t0<40){
+      if(g.w>=0||plies>=CAP){
+        if(g.w>=0)w[g.w]++;else un++;
+        done++;g=newState();plies=0;
+        if(done>=TOTALG){finish(false);return}
+        continue;
+      }
+      if(plies<RND){ms=gen(g.b,g.turn);m={ns:apply(g,ms[Math.floor(Math.random()*ms.length)],true)}}
+      else m=aiMove(g);
+      if(!m){g.w=1-g.turn;continue}
+      g=m.ns;plies++;
+    }
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG;
+    setTimeout(stepSim,0);
+  }
+  stepSim();
+}
+
+/* =============================== 3. INTERFACE =============================== */
+var hist,redo=[],view=null,over,busy,note="",path=[];   // path: squares of the move being entered (piece, then landings)
+var GREEN="#2e9e4f",GOLD="#e0a800",HI="#e0803a",LIGHT="#DCC6B3",DARK="#7E6E73",FRAME="#3A2F33";
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}   // every position, including those that can still be redone
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";path=[];render();
+}
+// Undo/Redo while reviewing: leave review and play on from the reviewed position (in computer mode, from the nearest position where it is the human's turn)
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if($("mode").value==="ai"){
+    j=k;while(j>=0&&j<Ln.length&&Ln[j].w<0&&Ln[j].turn!==+$("side").value)j+=dir;
+    if(j>=0&&j<Ln.length)k=j;
+  }
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";path=[];over=false;render();maybeAI();
+}
+function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").value}
+function start(){
+  ttClear();
+  $("gsub").textContent=GAME.subtitle();
+  hist=[newState()];redo=[];view=null;note="";path=[];$("level").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI();
+}
+function px(i){return i%N+.5}
+function py(i){return N-1-((i/N)|0)+.5}
+function same(a,b,n){for(var k=0;k<n;k++)if(a[k]!==b[k])return false;return true}
+function cands(s){return gen(s.b,s.turn).filter(function(m){return m.p.length>path.length&&same(m.p,path,path.length)})}
+function exact(s){var ms=gen(s.b,s.turn);for(var k=0;k<ms.length;k++)if(ms[k].p.length===path.length&&same(ms[k].p,path,path.length))return ms[k];return null}
+function gorgon(h,cx,cy,v){   // a Gorgon head facing its direction of travel; petrified ones are grey with closed eyes
+  var q=(v-1)%2,stone=v>2,g=stone?"gS":q?"gR":"gG",dk=stone?GAME.stone.dark:GAME.sides[q].dark,rot=q?180:0;
+  var s='<g transform="translate('+cx+' '+cy+') rotate('+rot+')" pointer-events="none">'+
+    '<ellipse cx="'+(q?-.03:.03)+'" cy="'+(q?-.06:.06)+'" rx=".39" ry=".38" fill="#000" fill-opacity=".32"/>'+
+    '<path d="M-.3 .2 L-.38 .36 L-.2 .3 L-.1 .4 L0 .3 L.1 .4 L.2 .3 L.38 .36 L.3 .2 Z" fill="'+dk+'"/>'+
+    '<path d="M0 -.42 C.26 -.42 .37 -.22 .37 .02 C.37 .24 .2 .34 0 .34 C-.2 .34 -.37 .24 -.37 .02 C-.37 -.22 -.26 -.42 0 -.42 Z" fill="url(#'+g+')" stroke="'+dk+'" stroke-width=".035"/>'+
+    '<path d="M-.2 -.25 Q0 -.36 .2 -.25" fill="none" stroke="'+dk+'" stroke-width=".04" stroke-linecap="round"/>'+
+    '<path d="M-.13 -.27 L-.1 -.19 L-.07 -.29 M.13 -.27 L.1 -.19 L.07 -.29" fill="#fff" stroke="#fff" stroke-width=".015" stroke-linejoin="round" opacity="'+(stone?.5:.95)+'"/>'+
+    '<path d="M-.29 -.06 L-.08 -.02 M.29 -.06 L.08 -.02" stroke="'+dk+'" stroke-width=".04" stroke-linecap="round"/>';
+  if(stone)s+='<path d="M-.25 .05 Q-.16 .11 -.08 .05 M.08 .05 Q.16 .11 .25 .05" fill="none" stroke="'+dk+'" stroke-width=".035" stroke-linecap="round"/>'+
+    '<path d="M-.05 -.4 L.03 -.25 L-.04 -.12 L.05 .02" fill="none" stroke="'+dk+'" stroke-width=".018" stroke-opacity=".7"/>';
+  else s+='<ellipse cx="-.16" cy=".07" rx=".085" ry=".07" fill="#FFE14A" stroke="'+dk+'" stroke-width=".02"/><ellipse cx=".16" cy=".07" rx=".085" ry=".07" fill="#FFE14A" stroke="'+dk+'" stroke-width=".02"/>'+
+    '<ellipse cx="-.16" cy=".07" rx=".022" ry=".06" fill="#111"/><ellipse cx=".16" cy=".07" rx=".022" ry=".06" fill="#111"/>';
+  s+='<ellipse cx="-.13" cy=".2" rx=".12" ry=".05" transform="rotate(20 -.13 .2)" fill="#fff" fill-opacity=".22"/></g>';
+  h.push(s);
+}
+function seg(h,a,b,attr){   // a line from square a to square b, crossing the tube seam where needed (the board is clipped)
+  var ra=(a/N)|0,rb=(b/N)|0,dr=rb-ra,dc=b%N-a%N;if(dr>4)dr-=N;if(dr<-4)dr+=N;
+  h.push('<line x1="'+px(a)+'" y1="'+py(a)+'" x2="'+(px(a)+dc)+'" y2="'+(py(a)-dr)+'" '+attr+'/>');
+  if(ra+dr<0||ra+dr>=N)h.push('<line x1="'+(px(b)-dc)+'" y1="'+(py(b)+dr)+'" x2="'+px(b)+'" y2="'+py(b)+'" '+attr+'/>');
+}
+function grad(id,c){return'<radialGradient id="'+id+'" cx="35%" cy="70%" r="75%"><stop offset="0" stop-color="'+c.light+'"/><stop offset=".55" stop-color="'+c.fill+'"/><stop offset="1" stop-color="'+c.dark+'"/></radialGradient>'}
+function render(){
+  var br=browsing(),s=shown(),sd=GAME.sides,h=[],P=s.turn,i,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,mv=s.mv,M=1,HLT=$("showLast").checked;
+  over=s.w>=0;
+  var canAct=!br&&!over&&humanTurn()&&!busy,b=s.b,cs=[],ex=null,movable={};
+  if(!canAct)path=[];
+  if(canAct&&path.length){cs=cands(s);ex=path.length>1?exact(s):null;
+    if(ex)b=newBoard(s.b,ex,P)}   // preview of a jump chain in progress
+  if(canAct&&!path.length)gen(s.b,P).forEach(function(m){movable[m.p[0]]=1});
+  h.push('<svg viewBox="'+(-M)+' '+(-M)+' '+(N+2*M)+' '+(N+2*M)+'" role="img" aria-label="Gorgon board">');
+  h.push('<defs>'+grad("gG",sd[0])+grad("gR",sd[1])+grad("gS",GAME.stone)+
+    '<clipPath id="bclip"><rect x="0" y="0" width="'+N+'" height="'+N+'"/></clipPath>'+
+    '<filter id="mrb" filterUnits="userSpaceOnUse" x="0" y="0" width="'+N+'" height="'+N+'"><feTurbulence type="fractalNoise" baseFrequency="1.3 .55" numOctaves="4" seed="11"/>'+
+    '<feColorMatrix type="matrix" values="0 0 0 0 .2  0 0 0 0 .15  0 0 0 0 .17  0 0 -2.6 0 1.45"/></filter>'+
+    '<filter id="mrw" filterUnits="userSpaceOnUse" x="0" y="0" width="'+N+'" height="'+N+'"><feTurbulence type="turbulence" baseFrequency=".9 1.6" numOctaves="3" seed="4"/>'+
+    '<feColorMatrix type="matrix" values="0 0 0 0 1  0 0 0 0 .97  0 0 0 0 .95  -3 0 0 0 .55"/></filter></defs>');
+  h.push('<rect x="-.4" y="-.4" width="'+(N+.8)+'" height="'+(N+.8)+'" rx=".16" fill="'+FRAME+'"/>');
+  (function(){   // coordinates: letters = columns (top and bottom), numbers = rows (left and right), row 1 at the bottom
+    function lab(x,y,t){h.push('<text x="'+x+'" y="'+y+'" font-size=".34" text-anchor="middle" dominant-baseline="central" fill="var(--mute)" pointer-events="none">'+t+'</text>')}
+    for(var c=0;c<N;c++){var Lt=String.fromCharCode(97+c);lab(c+.5,-.72,Lt);lab(c+.5,N+.72,Lt)}
+    for(var r=0;r<N;r++){lab(-.72,N-r-.5,r+1);lab(N+.72,N-r-.5,r+1)}
+  })();
+  for(i=0;i<NSQ;i++){var c=i%N,r=(i-c)/N;h.push('<rect x="'+c+'" y="'+(N-1-r)+'" width="1" height="1" fill="'+((c+r)%2===0?DARK:LIGHT)+'"/>')}
+  h.push('<rect x="0" y="0" width="'+N+'" height="'+N+'" filter="url(#mrb)" opacity=".55" pointer-events="none"/>');
+  h.push('<rect x="0" y="0" width="'+N+'" height="'+N+'" filter="url(#mrw)" opacity=".35" pointer-events="none"/>');
+  for(i=1;i<N;i++)h.push('<line x1="'+i+'" y1="0" x2="'+i+'" y2="'+N+'" stroke="#2a2226" stroke-width=".025"/><line x1="0" y1="'+i+'" x2="'+N+'" y2="'+i+'" stroke="#2a2226" stroke-width=".025"/>');
+  h.push('<rect x="0" y="0" width="'+N+'" height="'+N+'" fill="none" stroke="#1d171a" stroke-width=".05"/>');
+  h.push('<g clip-path="url(#bclip)">');
+  if(mv&&HLT&&!path.length){   // last move: gold outlines on start and end squares, dashed gold on petrified ones, and its path
+    [mv.p[0],mv.p[mv.p.length-1]].forEach(function(q){h.push('<rect x="'+(q%N+.05)+'" y="'+(py(q)-.45)+'" width=".9" height=".9" rx=".06" fill="none" stroke="'+GOLD+'" stroke-width=".07"/>')});
+    mv.x.forEach(function(q){h.push('<rect x="'+(q%N+.08)+'" y="'+(py(q)-.42)+'" width=".84" height=".84" rx=".08" fill="none" stroke="'+GOLD+'" stroke-width=".05" stroke-dasharray=".12 .08"/>')});
+  }
+  if(canAct&&path.length&&HLT){var at=path[path.length-1];
+    h.push('<rect x="'+(at%N+.05)+'" y="'+(py(at)-.45)+'" width=".9" height=".9" rx=".06" fill="'+HI+'" fill-opacity=".22" stroke="'+HI+'" stroke-width=".06"/>')}
+  for(i=0;i<NSQ;i++)if(b[i])gorgon(h,px(i),py(i),b[i]);
+  if(mv&&HLT&&!path.length)for(i=1;i<mv.p.length;i++)seg(h,mv.p[i-1],mv.p[i],'stroke="'+GOLD+'" stroke-width=".07" stroke-linecap="round" stroke-opacity=".85" pointer-events="none"');
+  if(canAct&&HLT&&path.length>1)for(i=1;i<path.length;i++)seg(h,path[i-1],path[i],'stroke="'+HI+'" stroke-width=".06" stroke-linecap="round" stroke-opacity=".8" pointer-events="none"');
+  if(canAct&&HLT&&!path.length)   // thin dashed outlines on the Gorgons that can move
+    for(i=0;i<NSQ;i++)if(movable[i])h.push('<circle cx="'+px(i)+'" cy="'+py(i)+'" r=".46" fill="none" stroke="#FFFFF0" stroke-width=".03" stroke-opacity=".8" stroke-dasharray=".09 .06" pointer-events="none"/>');
+  if(HLT){var seen={};cs.forEach(function(m){var q=m.p[path.length];if(seen[q])return;seen[q]=1;
+    if(m.x.length)h.push('<rect x="'+(q%N+.1)+'" y="'+(py(q)-.4)+'" width=".8" height=".8" rx=".14" fill="none" stroke="'+GREEN+'" stroke-width=".07" pointer-events="none"/>');
+    h.push('<circle cx="'+px(q)+'" cy="'+py(q)+'" r=".13" fill="'+GREEN+'" fill-opacity=".9" stroke="#fff" stroke-opacity=".7" stroke-width=".025" pointer-events="none"/>')})}
+  h.push('</g>');
+  for(i=0;i<NSQ;i++)h.push('<rect data-i="'+i+'" x="'+(i%N)+'" y="'+(py(i)-.5)+'" width="1" height="1" fill="#000" fill-opacity="0" style="cursor:pointer"/>');
+  h.push('</svg>');
+  $("board").innerHTML=h.join("");
+  var names=sd.map(function(x){return x.name}),st;
+  for(i=0;i<2;i++){var t=GAME.stats(s,i);$("s"+i).textContent=t.big;$("d"+i).textContent=t.text;
+    $("p"+i).className="pl"+(!over&&s.turn===i?" on":"")}
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)st=s.w===2?"Game over: draw.":"Game over: "+names[s.w]+" wins.";
+  else if(!humanTurn())st=names[P]+" to move (computer thinking…)";
+  else if(path.length>1)st=names[P]+": jump again, or click your Gorgon on "+sname(path[path.length-1])+" to stop there.";
+  else if(path.length)st=names[P]+": choose where the Gorgon on "+sname(path[0])+" goes.";
+  else st=names[P]+" to move: pick one of your Gorgons."+(s.q>=DRAWQ-20?" ("+(DRAWQ-s.q)+" moves left before a draw unless a Gorgon is petrified.)":"");
+  $("status").textContent=st;
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("undo").disabled=lock||!(br||hist.length>=2||path.length);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT;
+}
+function play(ns){hist.push(ns);redo=[];note="";path=[];render();maybeAI()}
+function click(i){
+  if(over||busy||browsing()||!humanTurn())return;
+  var s=cur(),P=s.turn,cs,k,np,more;note="";
+  if(path.length){
+    var at=path[path.length-1];
+    if(i===at){
+      if(path.length===1){path=[];render();return}
+      var m=exact(s);if(m){play(apply(s,m));return}
+    }
+    cs=cands(s);np=path.concat(i);more=false;
+    var hit=cs.filter(function(m){return m.p[path.length]===i});
+    if(hit.length){
+      path=np;
+      hit.forEach(function(m){if(m.p.length>np.length)more=true});
+      if(!more){play(apply(s,hit[0]));return}
+      render();return;
+    }
+    if(path.length>1){note="Click a green dot to jump again, or click your Gorgon on "+sname(at)+" to end the move there.";render();return}
+  }
+  if(s.b[i]===P+1){
+    path=[i];
+    if(!genFrom(s.b,i,[]).length){path=[];note="That Gorgon is blocked: both squares diagonally in front are taken, and it has no enemy to jump."}
+  }else{
+    note=path.length?"That is not a legal move for the Gorgon on "+sname(path[0])+": it steps diagonally forward, or jumps an enemy Gorgon forward, diagonally forward or sideways.":
+      s.b[i]>2?"That is a petrified Gorgon: it can never move again.":s.b[i]?"That Gorgon belongs to "+nameOf(s.b[i]-1)+".":"Click one of your Gorgons first.";
+    path=[];
+  }
+  render();
+}
+function maybeAI(){
+  if(over||$("mode").value!=="ai"||cur().turn===+$("side").value)return;
+  busy=true;render();
+  setTimeout(function(){
+    var c=cur(),m=aiMove(c);busy=false;
+    if(m){hist.push(m.ns);redo=[]}
+    render();maybeAI();
+  },60);
+}
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+function li(x){return"<li>"+(typeof x==="string"?x:x.t+"<ul>"+x.sub.map(li).join("")+"</ul>")+"</li>"}
+$("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+$("aiinfo").innerHTML=GAME.ai.map(li).join("");
+$("side").innerHTML=GAME.sides.map(function(x,i){return'<option value="'+i+'">You are '+x.name+(i?"":" (first)")+'</option>'}).join("");
+for(var i=0;i<2;i++)$("n"+i).textContent=GAME.sides[i].name;
+$("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
+$("new").onclick=start;$("sim").onclick=runSim;$("showLast").onchange=render;
+$("mode").onchange=$("side").onchange=start;
+function aiSide(){return $("mode").value==="ai"&&cur().turn!==+$("side").value}
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  hist.push(redo.pop());
+  while(redo.length&&aiSide())hist.push(redo.pop());
+  note="";path=[];render();
+};
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(path.length){path=[];note="";render();return}   // first cancel a move being entered
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;note="";path=[];render();maybeAI();
+};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+start();
+})();
+</script>
+</body>
+</html>
