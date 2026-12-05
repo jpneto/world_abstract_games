@@ -157,12 +157,14 @@ function build(n){
     if(r===0)EDGE[1][0][c]=1;if(r===n-1)EDGE[1][1][c]=1;if(k===0)EDGE[2][0][c]=1;if(k===n-1)EDGE[2][1][c]=1}
   GID=new Int32Array(NN);MARK=new Int32Array(NN);GM=new Int32Array(NN);CNT=new Uint8Array(NN);VA=new Int32Array(NN);VB=new Int32Array(NN);T=0;
 }
+// visit stamps: MARK/GM hold stamp values; restart them before the counter leaves the Int32 range
+function tick(){if(++T>2e9){MARK.fill(0);GM.fill(0);T=1}return T}
 function cn(c){return String.fromCharCode(97+c%N)+((c/N|0)+1)}
 function mirror(c){return(c%N)*N+(c/N|0)}
 function hd(c){var dr=(c/N|0)-(N-1)/2,dk=c%N-(N-1)/2;return Math.max(Math.abs(dr),Math.abs(dk),Math.abs(dr+dk))}   // hex distance from the centre
 // does player p (1 Red, 2 Blue) link its two edges?
 function connected(b,p){
-  var E0=EDGE[p][0],E1=EDGE[p][1],q=[],h,c,i,nb,n;T++;
+  var E0=EDGE[p][0],E1=EDGE[p][1],q=[],h,c,i,nb,n;tick();
   for(c=0;c<NN;c++)if(E0[c]&&b[c]===p){MARK[c]=T;q.push(c)}
   for(h=0;h<q.length;h++){c=q[h];if(E1[c])return true;nb=NB[c];
     for(i=0;i<nb.length;i++){n=nb[i];if(b[n]===p&&MARK[n]!==T){MARK[n]=T;q.push(n)}}}
@@ -208,7 +210,7 @@ function groups(b,p){
   var gid=GID,libs=[],e0=[],e1=[],E0=EDGE[p][0],E1=EDGE[p][1],n=0,c,q,h,i,x,y,nb,L,a0,a1;
   gid.fill(-1);
   for(c=0;c<NN;c++)if(b[c]===p&&gid[c]<0){
-    T++;q=[c];gid[c]=n;L=[];a0=0;a1=0;
+    tick();q=[c];gid[c]=n;L=[];a0=0;a1=0;
     for(h=0;h<q.length;h++){x=q[h];if(E0[x])a0=1;if(E1[x])a1=1;nb=NB[x];
       for(i=0;i<nb.length;i++){y=nb[i];if(b[y]===p){if(gid[y]<0){gid[y]=n;q.push(y)}}else if(!b[y]&&MARK[y]!==T){MARK[y]=T;L.push(y)}}}
     libs.push(L);e0.push(a0);e1.push(a1);n++}
@@ -221,7 +223,7 @@ function tdist(b,p,side,G,val){
     if(!t){nb=NB[c];for(i=0;i<nb.length;i++){n=nb[i];if(b[n]===p&&ge[gid[n]]){t=1;break}}}
     if(t){val[c]=1;cur.push(c)}}
   for(;cur.length;v++){nxt=[];
-    for(j=0;j<cur.length;j++){c=cur[j];T++;MARK[c]=T;nb=NB[c];
+    for(j=0;j<cur.length;j++){c=cur[j];tick();MARK[c]=T;nb=NB[c];
       for(i=0;i<nb.length;i++){n=nb[i];
         if(!b[n])vis(n);
         else if(b[n]===p){g=gid[n];if(GM[g]!==T){GM[g]=T;L=libs[g];for(q=0;q<L.length;q++)vis(L[q])}}}}
@@ -251,11 +253,15 @@ function cands(s,k,nz){
   if(VAR===1)for(i=0;i<Math.min(2,pre.length);i++){ns=place(s,pre[i].c,op);out.push({ns:ns,v:val1(ns,P)+(nz?Math.random()*nz:0)})}
   out.sort(function(a,b){return b.v-a.v});
   return out.slice(0,k)}
-var ROOT=[0,10,10,10],BEAM=[0,10,8],NOISE=[0,1.2,.25,.08];
+/* Levels: Easy looks one move ahead. Medium and Hard use iterative deepening: depth 2, 3, 4… with each completed
+   depth reordering the root moves for the next; Medium stops at depth 4 or 1.5 s, Hard at depth 8 or 2.5 s (an
+   unfinished depth is discarded). Widths per remaining depth: BEAM. */
+var ROOT=[0,10,10,10],BEAM=[0,10,8,6,6,6],NOISE=[0,1.2,.25,.08],DMAX=[0,1,4,8],TBUD=[0,0,1500,2500],DL=0,ABORT={};
 function term(ns,d,P){return(ns.w===P?1:-1)*(1000+d)}
 function nega(s,d,al,be){   // value for the player to move (a 12* second stone keeps the same player on move)
   if(d===0)return ev(s);
-  var ms=cands(s,BEAM[d],0),best=-1e9,P=s.turn,i,v;
+  if(d>=2&&Date.now()>DL)throw ABORT;
+  var ms=cands(s,BEAM[Math.min(d,BEAM.length-1)],0),best=-1e9,P=s.turn,i,v;
   if(!ms.length)return 0;
   if(d===1)return ms[0].v;
   for(i=0;i<ms.length;i++){v=child(ms[i].ns,d-1,al,be,P);if(v>best)best=v;if(best>al)al=best;if(al>=be)break}
@@ -272,9 +278,15 @@ function aiMove(s){
   ms=cands(s,ROOT[lv],NOISE[lv]);
   if(!ms.length)return null;
   if(ms[0].ns.w===P||lv===1)return ms[0].ns;
-  for(i=0;i<ms.length;i++){
-    v=child(ms[i].ns,lv-1,-1e9,1e9,P)+Math.random()*NOISE[lv];
-    if(v>best){best=v;pick=ms[i]}}
+  var t0=Date.now(),d,bv;pick=ms[0];DL=t0+TBUD[lv];
+  for(d=2;d<=DMAX[lv];d++){
+    try{best=-1e9;bv=null;
+      for(i=0;i<ms.length;i++){
+        v=child(ms[i].ns,d-1,best-NOISE[lv],1e9,P)+Math.random()*NOISE[lv];ms[i].sc=v;
+        if(v>best){best=v;bv=ms[i]}}
+      pick=bv;ms.sort(function(a,b){return b.sc-a.sc});
+      if(best>=1000||Date.now()-t0>TBUD[lv]*.35)break}   // won, or the next depth would not finish in time
+    catch(e){if(e!==ABORT)throw e;break}}
   return pick.ns}
 var sim=null,LOCK=["size","vr","mode","side","level","new","undo","redo","swap","cR","cB","simN","simR","nFirst","nPrev","nNext","nLast"];
 function runSim(){   // computer vs computer, to look for first/second-player advantage

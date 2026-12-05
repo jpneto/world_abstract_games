@@ -36,6 +36,9 @@ details{background:var(--panel);border:1px solid var(--line);border-radius:10px;
 summary{cursor:pointer;font-weight:600}
 details li{margin:4px 0}
 .legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+button.ctl.icon{padding:6px 9px;display:inline-flex;align-items:center}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;font-size:.9rem;color:var(--mute)}
 </style>
 </head>
 <body>
@@ -60,6 +63,14 @@ details li{margin:4px 0}
   <button class="ctl" id="redo">Redo</button>
   <button class="ctl" id="back">Cancel step</button>
 </div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+  <label class="f"><input type="checkbox" id="showHL" checked> Show highlights</label>
+</div>
 <div class="score"><div class="pl" id="p0"><span id="n0"></span></div><div class="pl" id="p1"><span id="n1"></span></div></div>
 <div id="status" aria-live="polite"></div>
 <div class="bar" id="choose" hidden><button class="ctl primary" id="c0"></button><button class="ctl primary" id="c1"></button></div>
@@ -83,12 +94,12 @@ details li{margin:4px 0}
 var $=function(i){return document.getElementById(i)};
 
 /* ============================ 1. GAME DEFINITION ============================ */
-var N=15,NB4,NB8,BUF,DD,DA,DB,OWN=0,INF=99,DR=[-1,-1,-1,0,0,1,1,1],DC=[-1,0,1,-1,1,-1,0,1];
+var N=15,NB4,NB8,BUF,DD,DA,DB,LW,IMP,PM,OWN=0,INF=99,DR=[-1,-1,-1,0,0,1,1,1],DC=[-1,0,1,-1,1,-1,0,1];
 function setN(n){N=n;NB4=[];NB8=[];
   for(var c=0;c<n*n;c++){var r=c/n|0,k=c%n,a=[],b=[],d,rr,kk;
     for(d=0;d<8;d++){rr=r+DR[d];kk=k+DC[d];if(rr>=0&&rr<n&&kk>=0&&kk<n){b.push(rr*n+kk);if(!DR[d]||!DC[d])a.push(rr*n+kk)}}
     NB4[c]=a;NB8[c]=b}
-  BUF=new Int32Array(16*n*n+16);DD=new Int16Array(n*n);DA=new Int16Array(n*n);DB=new Int16Array(n*n)}
+  BUF=new Int32Array(16*n*n+16);DD=new Int16Array(n*n);DA=new Int16Array(n*n);DB=new Int16Array(n*n);LW=new Float32Array(n*n+8);IMP=new Float32Array(n*n);PM=new Uint8Array(n*n)}
 function cn(c){return String.fromCharCode(97+c%N)+(N-(c/N|0))}
 var GAME={
   title:"Sesqui",
@@ -154,20 +165,44 @@ function hasTurn(s){var b=s.b.slice(),p=col(s,s.turn),ds=dropsFor(b,p),i,ok;
 function settle(ns){if(ns.phase===2&&ns.w<0&&!hasTurn(ns)){ns.w=1-ns.turn;ns.stuck=true}return ns}
 
 /* ================================ 2. ENGINE ================================ */
-/* Evaluation = (opponent's shortest path) - (own shortest path) + a small bonus for own stones lying on near-shortest paths.
-   A "hot" intersection lies on a near-shortest path of mine or a shortest path of the opponent (a good place to build or to block).
-   Candidate turns: the best drops, each combined with slides whose destination is hot (plus a few random ones).
-   Easy: picks among the top 3 one-turn candidates. Medium / Hard: take the best candidate turns, then let the opponent
-   answer with its best reply (2-ply) and keep the turn that leaves the opponent worst off. Hard looks at more of both. */
+/* Hex-style connection heuristics. For a player, anal() finds the shortest path (fewest empty intersections still to fill, 8-connected,
+   stones of the opponent block) and builds a "resistance" estimate in the spirit of Hex programs such as Six: the cells of all shortest
+   paths are cut into layers by their distance from the goal edge; layers are in series and the cells of one layer are in parallel
+   (a cell on a path one step longer counts 0.4), so R = sum over layers of 1/width. A single-cell bottleneck costs 1, a wide front
+   almost nothing, which rewards redundant, bridge-like links that one opposing stone cannot cut, and makes the opponent's
+   narrow points the best places to block. ev = (opponent cost) - (own cost) with cost = distance + R, plus urgency terms when
+   somebody is within two stones of winning, plus a small bonus per own stone on a shortest path.
+   A turn is built as: the best drops (by ev), each combined with slides to "hot" cells (on own or opposing shortest or
+   near-shortest paths, so slides both link up and block), scored by ev. Wins are found exactly (a turn can only win from distance <= 1
+   after the drop). Medium (about 1 s) and Hard (about 3 s) then look at the opponent's best reply to each of the best turns, within a
+   time budget; Hard also looks one turn further for its five best turns. Easy plays one of the three best one-turn candidates. */
 function rn(n){return Math.floor(Math.random()*n)}
 function shuf(a){for(var i=a.length-1,j,t;i>0;i--){j=rn(i+1);t=a[i];a[i]=a[j];a[j]=t}return a}
-function analyse(b,p,slack,mk){
-  var best=dmap(b,p,0,DA),c;dmap(b,p,1,DB);OWN=0;
-  for(c=0;c<N*N;c++){if(DA[c]>=INF||DB[c]>=INF)continue;
-    if(b[c]===p){if(DA[c]+DB[c]<=best+slack)OWN++}
-    else if(!b[c]&&mk&&DA[c]+DB[c]-1<=best+slack)mk[c]=1}
-  return best}
-function ev(b,p){var m=analyse(b,p,1,null),o=dist(b,3-p);return Math.min(o,40)-Math.min(m,40)+.05*OWN}
+var RES=0,OWNC=0;
+function anal(b,p,mk,wt){
+  var D=dmap(b,p,0,DA),c,t,k,R=0;
+  RES=0;OWNC=0;
+  if(D>=INF)return D;
+  dmap(b,p,1,DB);
+  LW.fill(0,0,D+3);
+  for(c=0;c<N*N;c++){
+    if(DA[c]>=INF||DB[c]>=INF)continue;
+    if(b[c]===p){if(DA[c]+DB[c]<=D)OWNC++;continue}
+    if(b[c])continue;
+    t=DA[c]+DB[c]-1;
+    if(t===D){LW[DA[c]]++;if(mk)mk[c]+=3*wt}
+    else if(t===D+1){LW[DA[c]]+=.4;if(mk)mk[c]+=wt}}
+  for(k=1;k<=D;k++)R+=gl(LW[k]);
+  if(mk&&EVW[6])for(c=0;c<N*N;c++)if(!b[c]&&DA[c]<INF&&DB[c]<INF&&DA[c]+DB[c]-1===D)mk[c]+=wt*EVW[6]/Math.max(LW[DA[c]],1);
+  RES=R;return D}
+var EVW=[1,1,0,.04,1,1,0,0,0,0,1];   // weights: distance, resistance, -, own stones on paths, time scale, cut-aware links, bottleneck ordering, tempo, defence pool
+function gl(w){return EVW[5]?(w<=1?1:w<=2?1-.4*(w-1):w<=3?.6-.45*(w-2):.45/w):1/Math.max(w,.5)}
+// value of the board for p, who has just moved (the opponent is to move)
+function ev(b,p){
+  var W=EVW,dp=anal(b,p,null,0),rp=RES,own=OWNC,dq=anal(b,3-p,null,0),rq=RES,cp=Math.min(dp,40)+W[1]*rp,cq=Math.min(dq,40)+W[1]*rq;
+  cp*=W[0];cq*=W[0];
+  if(W[7]){cp+=W[7]*Math.ceil(Math.min(dp,40)/2);cq+=W[7]*Math.ceil(Math.min(dq,40)/2)}
+  return(cq-(dq<=1?6:dq<=2?3:0))-(cp-(dp<=1?2:dp<=2?1:0))+W[3]*own}
 function openCells(){var lo=Math.floor(N*.2),cs=[],c;while(cs.length<3){c=(lo+rn(N-2*lo))*N+lo+rn(N-2*lo);if(cs.indexOf(c)<0)cs.push(c)}return cs}
 function aiOpen(lv){
   var best=null,bv=1e9,i,cs,b,v;
@@ -181,40 +216,118 @@ function randTurn(s){
     while(pairs.length){j=rn(pairs.length);f=pairs.splice(j,1)[0];t=targetsOf(b,f,p);if(t.length)return{t:"t",d:d,f:f,to:t[rn(t.length)]}}
     b[d]=0}
   return null}
-// best candidate turns for player p on board b (b is restored before returning)
-function cands(b,p,nd,cap,topN){
-  var ds=dropsFor(b,p),hot=new Uint8Array(N*N),sd=[],out=[],i,k,d,f,x,t,v,pairs,rest,tried=0,c;
+function late(dl){return dl&&Date.now()>dl}
+function byV(x,y){return y.v-x.v}
+// best candidate turns for player p on board b (b is restored before returning).
+// K drops are tried, each with at most cap slides; the topN turns are returned, best first (a single {win:true} turn if one exists)
+function cands(b,p,K,cap,topN,dl){
+  var o=3-p,ds=dropsFor(b,p),sd=[],out=[],i,k,d,f,x,t,pr,pairs,Dd,w,c;
   if(!ds.length)return out;
-  analyse(b,p,1,hot);analyse(b,3-p,0,hot);
-  for(i=0;i<ds.length;i++)if(hot[ds[i]]){d=ds[i];b[d]=p;if(dist(b,p)===0){b[d]=0;return[{d:d,f:-1,to:-1,v:1e6,win:true}]}sd.push({d:d,v:ev(b,p)+Math.random()*.1});b[d]=0}
-  if(sd.length<nd*2)shuf(ds).slice(0,nd*2).forEach(function(d){if(hot[d])return;b[d]=p;if(dist(b,p)===0){b[d]=0;sd.push({d:d,v:1e6,win:true});return}sd.push({d:d,v:ev(b,p)-1});b[d]=0});
-  sd.sort(function(x,y){return y.v-x.v});
-  if(sd[0]&&sd[0].win)return[{d:sd[0].d,f:-1,to:-1,v:1e6,win:true}];
-  for(i=0;i<sd.length&&tried<nd;i++){
-    d=sd[i].d;b[d]=p;pairs=[];rest=[];
-    for(f=0;f<N*N;f++)if(b[f]===p&&f!==d){t=targetsOf(b,f,p);for(k=0;k<t.length;k++)(hot[t[k]]?pairs:rest).push([f,t[k]])}
-    if(pairs.length+rest.length===0){b[d]=0;continue}
-    tried++;
-    if(pairs.length>cap)pairs=shuf(pairs).slice(0,cap);
-    pairs=pairs.concat(shuf(rest).slice(0,pairs.length<10?12:4));
-    for(k=0;k<pairs.length;k++){f=pairs[k][0];x=pairs[k][1];b[f]=0;b[x]=p;
-      if(dist(b,p)===0){b[x]=0;b[f]=p;b[d]=0;return[{d:d,f:f,to:x,v:1e6,win:true}]}
-      out.push({d:d,f:f,to:x,v:ev(b,p)+Math.random()*.1});b[x]=0;b[f]=p}
+  IMP.fill(0);anal(b,p,IMP,1);anal(b,o,IMP,1.3);
+  for(i=0;i<ds.length;i++){d=ds[i];b[d]=p;Dd=dist(b,p);
+    if(Dd===0){b[d]=0;return[{d:d,f:-1,to:-1,v:1e6,win:true}]}
+    sd.push({d:d,Dd:Dd,v:ev(b,p)+.1*IMP[d]+Math.random()*.3});b[d]=0}
+  for(i=0;i<sd.length;i++)if(sd[i].Dd===1){   // exact win test: the slide must fill the last gap
+    d=sd[i].d;b[d]=p;dmap(b,p,0,DA);dmap(b,p,1,DB);
+    for(c=0;c<N*N;c++)PM[c]=!b[c]&&DA[c]+DB[c]-1===1?1:0;
+    for(f=0;f<N*N;f++)if(b[f]===p&&f!==d){t=targetsOf(b,f,p);
+      for(k=0;k<t.length;k++){x=t[k];if(!PM[x])continue;b[f]=0;b[x]=p;w=dist(b,p)===0;b[x]=0;b[f]=p;
+        if(w){b[d]=0;return[{d:d,f:f,to:x,v:1e6,win:true}]}}}
     b[d]=0}
-  out.sort(function(x,y){return y.v-x.v});
-  return out.slice(0,topN)}
+  sd.sort(byV);if(sd.length>K)sd.length=K;
+  for(i=0;i<sd.length;i++){
+    if(i>0&&late(dl))break;
+    d=sd[i].d;b[d]=p;pairs=[];
+    for(f=0;f<N*N;f++)if(b[f]===p&&f!==d){t=targetsOf(b,f,p);
+      for(k=0;k<t.length;k++){x=t[k];pr=IMP[x];if(pr>0||Math.random()<.02)pairs.push({f:f,x:x,v:pr+Math.random()*1.5})}}
+    if(pairs.length>cap){pairs.sort(byV);pairs.length=cap}
+    for(k=0;k<pairs.length;k++){f=pairs[k].f;x=pairs[k].x;b[f]=0;b[x]=p;
+      out.push({d:d,f:f,to:x,v:ev(b,p)+Math.random()*.15});b[x]=0;b[f]=p}
+    b[d]=0}
+  out.sort(byV);if(out.length>topN)out.length=topN;
+  return out}
+// cheap candidate turns for deep search nodes: drops and slide targets are picked by importance (narrow points of both players' shortest paths), only the few picked are scored
+function lite(b,p,K,Kd,Kp){
+  var o=3-p,ds=dropsFor(b,p),sd=[],out=[],i,k,d,f,x,t,pairs,w,c,Dp;
+  if(!ds.length)return out;
+  IMP.fill(0);Dp=anal(b,p,IMP,1);anal(b,o,IMP,1.3);
+  if(Dp<=2){   // a win needs distance <= 1 after the drop
+    for(i=0;i<ds.length;i++){d=ds[i];if(!IMP[d])continue;b[d]=p;w=dist(b,p);
+      if(w===0){b[d]=0;return[{d:d,f:-1,to:-1,v:1e6,win:true}]}
+      if(w===1){dmap(b,p,0,DA);dmap(b,p,1,DB);
+        for(c=0;c<N*N;c++)PM[c]=!b[c]&&DA[c]+DB[c]-1===1?1:0;
+        for(f=0;f<N*N;f++)if(b[f]===p&&f!==d){t=targetsOf(b,f,p);
+          for(k=0;k<t.length;k++){x=t[k];if(!PM[x])continue;b[f]=0;b[x]=p;w=dist(b,p)===0;b[x]=0;b[f]=p;
+            if(w){b[d]=0;return[{d:d,f:f,to:x,v:1e6,win:true}]}}}}
+      b[d]=0}}
+  for(i=0;i<ds.length;i++)sd.push({d:ds[i],v:IMP[ds[i]]+Math.random()*.6});
+  sd.sort(byV);if(sd.length>Kd)sd.length=Kd;
+  for(i=0;i<sd.length;i++){
+    d=sd[i].d;b[d]=p;pairs=[];
+    for(f=0;f<N*N;f++)if(b[f]===p&&f!==d){t=targetsOf(b,f,p);
+      for(k=0;k<t.length;k++){x=t[k];if(IMP[x]>0)pairs.push({f:f,x:x,v:IMP[x]+Math.random()*.6})}}
+    pairs.sort(byV);if(pairs.length>Kp)pairs.length=Kp;
+    for(k=0;k<pairs.length;k++){f=pairs[k].f;x=pairs[k].x;b[f]=0;b[x]=p;
+      out.push({d:d,f:f,to:x,v:ev(b,p)});b[x]=0;b[f]=p}
+    b[d]=0}
+  out.sort(byV);if(out.length>K)out.length=K;
+  return out}
+var ABORT={};
+// negamax over whole turns: value for p to move (a node's moves are the best few turns by cheap generation, ordered by ev)
+function nmx(b,p,d,al,be,dl,br){
+  var o=3-p,ms,i,v,best=-1e9,b2;
+  if(Date.now()>dl)throw ABORT;
+  if(d===0)return -ev(b,o);
+  ms=lite(b,p,br[d]||2,br[d]+1,3);
+  if(!ms.length)return -1e5;
+  if(ms[0].win)return 1e5+d;
+  for(i=0;i<ms.length;i++){b2=after(b,p,ms[i]);
+    v=-nmx(b2,o,d-1,-be,-al,dl,br);
+    if(v>best){best=v;if(v>al){al=v;if(al>=be)break}}}
+  return best}
+function after(b,p,m){var b2=b.slice();b2[m.d]=p;if(m.f>=0){b2[m.f]=0;b2[m.to]=p}return b2}
 function aiTurn(s,lv){
-  var p=col(s,s.turn),b=s.b.slice(),pool,i,best=-1e9,pick=null,b2,r,v,m;
+  var p=col(s,s.turn),o=3-p,b=s.b.slice(),t0=Date.now(),TL,pool,i,j,m,r,r3,v,w,sc=[],b2,b3,dl;
   if(lv<1)return randTurn(s);
-  pool=cands(b,p,lv===1?3:lv===2?5:8,lv===1?60:lv===2?250:400,lv===1?3:lv===2?6:12);
+  if(lv===1){pool=cands(b,p,3,25,3,0);if(!pool.length)return randTurn(s);return pool[0].win?pool[0]:pool[rn(pool.length)]}
+  TL=(lv===2?(sim?60:800):(sim?150:2400))*EVW[4];dl=t0+TL;
+  var thr=EVW[8]&&dist(b,o)<=2?1.6:1;
+  pool=cands(b,p,(lv===2?40:60)*thr,(lv===2?150:250)*thr,(lv===2?60:120)*thr,t0+TL*(thr>1?.3:.22));
   if(!pool.length)return randTurn(s);
-  if(pool[0].win||lv===1)return lv===1&&!pool[0].win?pool[rn(pool.length)]:pool[0];
-  for(i=0;i<pool.length;i++){
-    m=pool[i];b2=b.slice();b2[m.d]=p;if(m.f>=0){b2[m.f]=0;b2[m.to]=p}
-    r=cands(b2,3-p,lv===2?3:4,lv===2?80:120,1);
-    v=!r.length?1e5:r[0].win?-1e5:-r[0].v+.2*m.v+Math.random()*.05;
-    if(v>best){best=v;pick=m}}
-  return pick}
+  if(pool[0].win)return pool[0];
+  for(i=0;i<pool.length;i++){   // the opponent's best reply to each candidate
+    if(i>=2&&Date.now()>t0+TL*.5)break;
+    m=pool[i];r=cands(after(b,p,m),o,lv===2?5:6,lv===2?50:70,1,dl);
+    v=!r.length?1e5:r[0].win?-1e5:-r[0].v;
+    sc.push({m:m,v:v+.1*m.v+Math.random()*.05})}
+  sc.sort(byV);
+  if(EVW[9]&&sc[0].v>-9e4){   // iterative deepening over whole turns, on the best root candidates
+    var RB={1:3,2:4,3:3,4:3,5:2},best=null,dd,ok,k,al,R=Math.min(sc.length,lv>2?14:8),vals;
+    for(dd=2;dd<=(lv>2?6:4);dd++){
+      vals=[];al=-1e9;ok=true;
+      try{
+        for(k=0;k<R;k++){
+          v=-nmx(after(b,p,sc[k].m),o,dd-1,-1e9,-al+1e-9,dl,RB);
+          vals.push({m:sc[k].m,v:v+Math.random()*.01});if(v>al)al=v}
+      }catch(e){if(e!==ABORT)throw e;ok=false}
+      if(!ok)break;
+      vals.sort(byV);best=vals[0].m;
+      if(vals[0].v>9e4||Date.now()>dl)break;
+      sc=vals.concat(sc.slice(R).map(function(x){return{m:x.m,v:-1e9}}))}
+    if(best)return best}
+  if(!EVW[9]&&sc[0].v>-9e4){   // one more turn for the best few (the opponent's best replies, then our best answer)
+    var ref=[];
+    for(i=0;i<sc.length&&i<(EVW[10]?(lv>2?30:12):(lv>2?16:6));i++){
+      if(Date.now()>dl)break;
+      b2=after(b,p,sc[i].m);r=cands(b2,o,lv>2?8:6,lv>2?50:40,EVW[10]?(lv>2?5:4):(lv>2?4:3),dl);
+      if(!r.length){ref.push({m:sc[i].m,v:1e5});continue}
+      if(r[0].win){ref.push({m:sc[i].m,v:-1e5});continue}
+      w=1e9;
+      for(j=0;j<r.length;j++){b3=after(b2,o,r[j]);r3=cands(b3,p,3,25,1,dl);
+        v=!r3.length?-1e5:r3[0].win?1e5:r3[0].v;if(v<w)w=v}
+      ref.push({m:sc[i].m,v:w+Math.random()*.05})}
+    if(ref.length>=2){ref.sort(byV);return ref[0].m}}
+  return sc[0].m}
 function aiMove(s,lv){
   if(lv===undefined)lv=+$("level").value;
   if(s.phase===0)return aiOpen(lv);
@@ -225,7 +338,7 @@ function runSim(){
   if(sim){sim.stop=true;return}
   var CAP=300,me=sim={stop:false},TOTAL=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?2:+$("simR").value)),
       done=0,wp=[0,0],wc=[0,0],un=0,g=null,plies=0,len=0,lvName=$("level").options[$("level").selectedIndex].text,
-      ids=["size","mode","side","level","new","undo","redo","back","simN","simR"];
+      ids=["size","mode","side","level","new","undo","redo","back","simN","simR","nFirst","nPrev","nNext","nLast"];
   ids.forEach(function(i){$(i).disabled=true});
   $("sim").textContent="Stop simulation";
   $("simout").textContent="Simulating at "+lvName+" level\u2026 0/"+TOTAL;
@@ -248,7 +361,19 @@ function runSim(){
   step()}
 
 /* =============================== 3. INTERFACE =============================== */
-var hist,redo=[],over,busy,note="",pend;
+var hist,redo=[],view=null,over,busy,note="",pend;   // view: null = live position, otherwise the index being reviewed
+function hline(){return hist.concat(redo.slice().reverse())}
+function browsing(){return view!==null}
+function shown(){return view===null?cur():hline()[view]}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";pend=fresh();render()}
+// leave history review: play on from the position shown (against the computer, from the nearest position where it is your turn)
+function unlock(dir){
+  var L=hline(),k=view,j;
+  if(isAI()){j=k;while(j>=0&&j<L.length&&L[j].w<0&&!isHuman(L[j]))j+=dir;if(j>=0&&j<L.length)k=j}
+  hist=L.slice(0,k+1);redo=L.slice(k+1).reverse();view=null;note="";pend=fresh();over=false;render();maybeAI()}
 function fresh(){return{o:[],d:-1,f:-1,b:null}}
 function cur(){return hist[hist.length-1]}
 function hc(){return+$("side").value}
@@ -256,8 +381,9 @@ function isAI(){return $("mode").value==="ai"}
 function isHuman(s){return!isAI()||s.turn===hc()}
 function pname(c){return isAI()?(c===hc()?"You":"Computer"):"Player "+(c+1)}
 function pverb(c,a,b){return pname(c)==="You"?b:a}
-function start(){hist=[newGame()];redo=[];note="";pend=fresh();$("level").disabled=$("side").disabled=!isAI();over=false;busy=false;render();maybeAI()}
-var DEFS='<defs><radialGradient id="gB" cx=".35" cy=".3" r=".75"><stop offset="0" stop-color="#6a6a6a"/><stop offset=".35" stop-color="#2a2a2a"/><stop offset="1" stop-color="#0a0a0a"/></radialGradient><radialGradient id="gW" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#ffffff"/><stop offset=".55" stop-color="#eef0f4"/><stop offset="1" stop-color="#b9bec8"/></radialGradient><linearGradient id="gWood" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#EDBE78"/><stop offset=".5" stop-color="#E6B26A"/><stop offset="1" stop-color="#DDA65C"/></linearGradient><filter id="fGrain" x="0" y="0" width="1" height="1"><feTurbulence type="fractalNoise" baseFrequency=".9 .035" numOctaves="2" seed="7"/><feColorMatrix values="0 0 0 0 .45  0 0 0 0 .28  0 0 0 0 .1  0 0 0 .55 -.18"/><feComposite in2="SourceGraphic" operator="in"/></filter><filter id="fSh" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx=".05" dy=".07" stdDeviation=".05" flood-color="#000" flood-opacity=".4"/></filter></defs>';
+function start(){hist=[newGame()];redo=[];view=null;note="";pend=fresh();$("level").disabled=$("side").disabled=!isAI();over=false;busy=false;render();maybeAI()}
+var DEFS='<defs><radialGradient id="gB" cx=".35" cy=".3" r=".75"><stop offset="0" stop-color="#6a6a6a"/><stop offset=".35" stop-color="#2a2a2a"/><stop offset="1" stop-color="#0a0a0a"/></radialGradient><radialGradient id="gW" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#ffffff"/><stop offset=".55" stop-color="#eef0f4"/><stop offset="1" stop-color="#b9bec8"/></radialGradient><linearGradient id="gWood" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#EDBE78"/><stop offset=".5" stop-color="#E6B26A"/><stop offset="1" stop-color="#DDA65C"/></linearGradient><filter id="fGrain" x="0" y="0" width="1" height="1"><feTurbulence type="fractalNoise" baseFrequency=".9 .035" numOctaves="2" seed="7"/><feColorMatrix values="0 0 0 0 .45  0 0 0 0 .28  0 0 0 0 .1  0 0 0 .55 -.18"/><feComposite in2="SourceGraphic" operator="in"/></filter><marker id="mArB" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="3.4" markerHeight="3.4" orient="auto"><path d="M0 0L10 5L0 10z" fill="#1e63d6"/></marker><filter id="fSh" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx=".05" dy=".07" stdDeviation=".05" flood-color="#000" flood-opacity=".4"/></filter></defs>';
+function f3(v){return Math.round(v*1000)/1000}
 function cx(c){return c%N+1}
 function cy(c){return(c/N|0)+1}
 function ring(c,r,clr,w,op){return'<circle cx="'+cx(c)+'" cy="'+cy(c)+'" r="'+r+'" fill="none" stroke="'+clr+'" stroke-width="'+w+'"'+(op?' opacity="'+op+'"':'')+' pointer-events="none"/>'}
@@ -266,19 +392,20 @@ function stone(c,p,pre){
   if(pre)return'<circle cx="'+cx(c)+'" cy="'+cy(c)+'" r=".44" fill="url(#'+(p===1?"gB":"gW")+')" fill-opacity=".7" stroke="var(--hi)" stroke-width=".06" stroke-dasharray=".12 .08" pointer-events="none"/>';
   return'<circle cx="'+cx(c)+'" cy="'+cy(c)+'" r=".47" fill="url(#'+(p===1?"gB":"gW")+')" stroke="'+(p===1?"#000":"#9aa0aa")+'" stroke-width=".02" filter="url(#fSh)" pointer-events="none"/>'}
 function render(){
-  var s=cur(),b=pend.b||s.b,g=[],c,i,l=s.lm,p=col(s,s.turn),hu,E=N+.5,W=N+1.5,off=N<13?2:3,pts=[off+1,(N+1)/2,N-off],lt="#6b4a22";
-  over=s.w>=0;hu=isHuman(s)&&!over&&!busy&&!sim;
+  var br=browsing(),s=shown(),b=(br?null:pend.b)||s.b,g=[],c,i,l=s.lm,p=col(s,s.turn),hu,E=N+.5,W=N+1.5,HL=$("showHL").checked,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,off=N<13?2:3,pts=[off+1,(N+1)/2,N-off],lt="#6b4a22";
+  over=s.w>=0;hu=!br&&isHuman(s)&&!over&&!lock;
   g.push('<svg viewBox="-.25 -.25 '+W+' '+W+'" role="img" aria-label="Sesqui board">'+DEFS+'<rect x="-.25" y="-.25" width="'+W+'" height="'+W+'" rx=".2" fill="url(#gWood)" pointer-events="none"/><rect x="-.25" y="-.25" width="'+W+'" height="'+W+'" rx=".2" fill="#fff" filter="url(#fGrain)" pointer-events="none"/>');
   for(i=1;i<=N;i++)g.push('<path d="M'+i+' 1V'+N+'M1 '+i+'H'+N+'" stroke="'+lt+'" stroke-width=".035" fill="none" pointer-events="none"/>');
   (N<13?[pts[0],pts[1],pts[2]]:pts).forEach(function(x,xi){pts.forEach(function(y,yi){if(N<13&&((xi===1)!==(yi===1)))return;g.push('<circle cx="'+x+'" cy="'+y+'" r=".08" fill="'+lt+'" pointer-events="none"/>')})});
   for(i=0;i<N;i++)g.push('<text x="'+(i+1)+'" y="'+(N+1.05)+'" font-size=".34" text-anchor="middle" fill="'+lt+'" pointer-events="none">'+String.fromCharCode(97+i)+'</text><text x="-.0" y="'+(i+1.12)+'" font-size=".34" text-anchor="middle" fill="'+lt+'" pointer-events="none">'+(N-i)+'</text>');
   // goal edges: Black north/south, White west/east
   g.push('<path d="M1 .55H'+N+'M1 '+(N+.45)+'H'+N+'" stroke="#111" stroke-width=".16" stroke-linecap="round" fill="none" pointer-events="none"/><path d="M.55 1V'+N+'M'+(N+.45)+' 1V'+N+'" stroke="#9aa0aa" stroke-width=".19" stroke-linecap="round" fill="none" pointer-events="none"/><path d="M.55 1V'+N+'M'+(N+.45)+' 1V'+N+'" stroke="#fff" stroke-width=".13" stroke-linecap="round" fill="none" pointer-events="none"/>');
-  if(l&&l.t==="t"&&l.f>=0)g.push('<path d="M'+cx(l.f)+' '+cy(l.f)+'L'+cx(l.to)+' '+cy(l.to)+'" stroke="var(--hi)" stroke-width=".07" stroke-dasharray=".16 .14" opacity=".55" fill="none" pointer-events="none"/>');
+  if(l&&HL&&l.t==="t"&&l.f>=0){var ax=cx(l.f),ay=cy(l.f),bx=cx(l.to),by=cy(l.to),dl_=Math.hypot(bx-ax,by-ay),ux=(bx-ax)/dl_,uy=(by-ay)/dl_;   // blue arrow: the slide, ending at the edge of the stone
+    g.push('<line x1="'+ax+'" y1="'+ay+'" x2="'+f3(bx-ux*.56)+'" y2="'+f3(by-uy*.56)+'" stroke="#1e63d6" stroke-opacity=".9" stroke-width=".11" stroke-linecap="round" marker-end="url(#mArB)" pointer-events="none"/>')}
   for(c=0;c<N*N;c++)if(b[c])g.push(stone(c,b[c]));
   pend.o.forEach(function(c,k){g.push(stone(c,k<2?1:2,true))});
-  if(l&&l.t==="t"){g.push(dot(l.d,.12));if(l.f>=0)g.push(dot(l.to,.12))}
-  if(hu&&s.phase===2&&pend.d>=0){
+  if(l&&HL&&l.t==="t"){g.push(dot(l.d,.12));if(l.f>=0)g.push(dot(l.to,.12))}
+  if(hu&&HL&&s.phase===2&&pend.d>=0){
     g.push(ring(pend.d,.52,"var(--hi)",.06));
     for(c=0;c<N*N;c++)if(b[c]===p&&c!==pend.d&&hasTarget(b,c,p))g.push(ring(c,.5,"var(--hi)",.04,.55));
     if(pend.f>=0){g.push(ring(pend.f,.55,"var(--hi)",.1));targetsOf(b,pend.f,p).forEach(function(c){g.push(dot(c,.13,.85))})}}
@@ -289,25 +416,29 @@ function render(){
     $("p"+i).style.borderLeft="8px solid "+(s.bl<0?"#999":s.bl===i?"#141414":"#f3f2ea");
     $("n"+i).textContent=(isAI()?pname(i):"Player "+(i+1))+" \u2013 "+(s.bl<0?(i?"chooses the colour":"drops the stones"):s.bl===i?"Black (north\u2013south)":"White (east\u2013west)")}
   var cl=s.bl<0?"":" ("+(s.bl===s.turn?"Black":"White")+")";
-  if(over)st=(s.stuck?pname(1-s.w)+" "+pverb(1-s.w,"has","have")+" no legal turn. ":"")+"Game over: "+pname(s.w)+" ("+(s.bl===s.w?"Black":"White")+") "+pverb(s.w,"wins","win")+".";
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here."+(over?" Game over.":"");
+  else if(over)st=(s.stuck?pname(1-s.w)+" "+pverb(1-s.w,"has","have")+" no legal turn. ":"")+"Game over: "+pname(s.w)+" ("+(s.bl===s.w?"Black":"White")+") "+pverb(s.w,"wins","win")+".";
   else{
     st=isHuman(s)?(isAI()?"Your move":pname(s.turn)+" to move")+cl+".":"The computer is thinking\u2026";
     if(hu){
       if(s.phase===0)st+=" Click 3 intersections: Black stone ("+Math.min(pend.o.length+1,2)+"/2)"+(pend.o.length>=2?" \u2192 now the White stone.":" .");
       else if(s.phase===1)st+=" Swap and become Black, or continue as White?";
-      else st+=pend.d<0?" Step 1: drop a stone on an empty intersection next to one of yours.":" Step 2: click a ringed stone, then a dotted destination."}}
+      else st+=pend.d<0?" Step 1: drop a stone on an empty intersection next to one of yours.":(HL?" Step 2: click a ringed stone, then a dotted destination.":" Step 2: click one of your other stones, then its destination.")}}
   if(note)st+=" "+note;
   $("status").textContent=st;
   $("choose").hidden=!(hu&&s.phase===1);
   $("c0").textContent="Continue as White";$("c1").textContent="Swap: become Black";
   $("last").textContent=GAME.describe(s);
-  $("undo").disabled=hist.length<2||busy||!!sim;
-  $("redo").disabled=!redo.length||busy||!!sim;
-  $("back").disabled=!(pend.o.length||pend.d>=0)||busy||!!sim}
-function play(m){var ns=settle(apply(cur(),m));hist.push(ns);redo=[];note="";pend=fresh();render();maybeAI()}
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("back").disabled=!(pend.o.length||pend.d>=0)||lock||br;
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT}
+function play(m){var ns=settle(apply(cur(),m));hist.push(ns);redo=[];view=null;note="";pend=fresh();render();maybeAI()}
 function click(i){
   var s=cur(),b,p;
-  if(over||busy||sim||!isHuman(s))return;
+  if(over||busy||sim||browsing()||!isHuman(s))return;
   if(s.phase===0){if(s.b[i]||pend.o.indexOf(i)>=0)return;pend.o.push(i);
     if(pend.o.length===3)play({t:"o",bs:[pend.o[0],pend.o[1]],w:pend.o[2]});else render();return}
   if(s.phase===1){note="Use the buttons to choose.";render();return}
@@ -326,32 +457,39 @@ function click(i){
   note=pend.f<0?"Pick one of your other stones to slide.":b[i]?"The destination must be empty.":"Illegal: slide in a straight line over empty intersections, avoiding a 2\u00d72 deadlock.";
   render()}
 function maybeAI(){
-  var s=cur();if(over||!isAI()||isHuman(s))return;
+  var s=cur();if(over||browsing()||!isAI()||isHuman(s))return;
   busy=true;render();
-  setTimeout(function(){var c=cur(),ns=settle(apply(c,aiMove(c)));busy=false;hist.push(ns);render();maybeAI()},60)}
+  setTimeout(function(){var c=cur(),ns=settle(apply(c,aiMove(c)));busy=false;hist.push(ns);redo=[];render();maybeAI()},60)}
 document.title=GAME.title;$("gtitle").textContent=GAME.title;$("gsub").textContent=GAME.subtitle;
 function li(x){return"<li>"+x+"</li>"}
 $("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
 $("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
-$("c0").onclick=function(){var s=cur();if(s.phase===1&&isHuman(s)&&!busy)play({t:"c",swap:false})};
-$("c1").onclick=function(){var s=cur();if(s.phase===1&&isHuman(s)&&!busy)play({t:"c",swap:true})};
+$("c0").onclick=function(){var s=cur();if(s.phase===1&&isHuman(s)&&!busy&&!browsing())play({t:"c",swap:false})};
+$("c1").onclick=function(){var s=cur();if(s.phase===1&&isHuman(s)&&!busy&&!browsing())play({t:"c",swap:true})};
 $("new").onclick=start;$("sim").onclick=runSim;
 $("back").onclick=function(){pend=fresh();note="";render()};
 $("size").onchange=function(){setN(+$("size").value);start()};
 $("mode").onchange=$("side").onchange=start;
+function aiSide(){return isAI()&&!isHuman(cur())}
 $("redo").onclick=function(){
-  if(busy||!redo.length)return;
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
   hist.push(redo.pop());
-  while(isAI()&&redo.length&&!isHuman(cur()))hist.push(redo.pop());
+  while(redo.length&&aiSide()&&cur().w<0)hist.push(redo.pop());
   pend=fresh();note="";render();maybeAI()};
 $("undo").onclick=function(){
-  if(busy||hist.length<2)return;
-  var tmp=[];
-  tmp.push(hist.pop());
-  while(isAI()&&hist.length>1&&!isHuman(cur()))tmp.push(hist.pop());
-  if(!isHuman(cur())&&isAI()){while(tmp.length)hist.push(tmp.pop());return}
-  tmp.forEach(function(x){redo.push(x)});
-  over=false;pend=fresh();note="";render()};
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;pend=fresh();note="";render();maybeAI()};
+$("showHL").onchange=render;
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
 setN(15);start();
 })();
 </script>

@@ -25,6 +25,9 @@ button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
 label.f{color:var(--mute);font-size:.9rem}
 input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
 button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
 .score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
 .pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px}
 .pl.on{border-color:var(--hi)}
@@ -45,7 +48,7 @@ details li{margin:4px 0}
 <div class="layout">
 <div class="left">
 <div id="board"></div>
-<p class="legend">Tap one of your pieces to select it, then tap a highlighted square. A single stone shows its forward steps (dashed circles outside the board are moves off the board). A stack shows the squares it would sow along each direction; tap any of them to sow that way, the larger dot marks where the last stone lands. Tap the selected piece again to deselect it (Esc also clears). Numbers on stones are stack heights. With "Show lines of sight" on, lines join the center to every piece that sees it. Red dots mark the last move.</p>
+<p class="legend">Tap one of your pieces to select it, then tap a highlighted square. A single stone shows its forward steps (dashed circles outside the board are moves off the board). A stack shows the squares it would sow along each direction; tap any of them to sow that way, the larger dot marks where the last stone lands. Tap the selected piece again to deselect it (Esc also clears). Numbers on stones are stack heights. With "Show lines of sight" on, lines join the center to every piece that sees it. The last move is marked by a small ring where it started and a red dot where a stone stepped, or an arrow across the squares a stack was sowed on. "Show highlights" hides these marks and the move dots (the squares still work). The history bar steps through the game; while you look back the board is locked, and Undo or Redo resumes play from the move shown.</p>
 </div>
 <aside class="right">
 <div class="bar">
@@ -57,8 +60,15 @@ details li{margin:4px 0}
   <button class="ctl primary" id="new">New game</button>
   <button class="ctl" id="undo">Undo</button>
   <button class="ctl" id="redo">Redo</button>
-  <label class="f"><input type="checkbox" id="ctl" checked> Show moves</label>
   <label class="f"><input type="checkbox" id="frc" checked> Show lines of sight</label>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+  <label class="f"><input type="checkbox" id="showHL" checked> Show highlights</label>
 </div>
 <div class="score"><div class="pl" id="p0"><span id="n0"></span><small id="s0"></small></div><div class="pl" id="p1"><span id="n1"></span><small id="s1"></small></div></div>
 <div id="status" aria-live="polite"></div>
@@ -236,7 +246,7 @@ function runSim(){
   if(sim){sim.stop=true;return}
   var CAP=2000,me=sim={stop:false},TOTAL=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?2:+$("simR").value)),
       done=0,wc=[0,0],un=0,g=null,plies=0,len=0,lvName=$("level").options[$("level").selectedIndex].text,
-      ids=["mode","side","level","new","undo","redo","simN","simR"];
+      ids=["mode","side","level","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast"];
   ids.forEach(function(i){$(i).disabled=true});
   SEL=-1;
   $("sim").textContent="Stop simulation";
@@ -262,12 +272,25 @@ function runSim(){
 /* =============================== 3. INTERFACE =============================== */
 /* SEL: the selected friendly piece (-1 none). Its moves are shown as targets: a cell -> move map (steps, and every
    square of each sowing path) plus off-board steps drawn outside the board (OFF, clicked by index). */
-var hist,redo=[],over,busy,note="",SEL=-1,OFF=[];
+var hist,redo=[],view=null,over,busy,note="",SEL=-1,OFF=[];   // view: null = live position, otherwise the index being reviewed
+function hline(){return hist.concat(redo.slice().reverse())}
+function browsing(){return view!==null}
+function shown(){return view===null?cur():hline()[view]}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";SEL=-1;render()}
+// leave history review: play on from the position shown (in a game against the computer, from the nearest position where it is your turn)
+function unlock(dir){
+  var L=hline(),k=view,j;
+  if(isAI()){j=k;while(j>=0&&j<L.length&&!L[j].end&&!isHuman(L[j]))j+=dir;if(j>=0&&j<L.length)k=j}
+  hist=L.slice(0,k+1);redo=L.slice(k+1).reverse();view=null;note="";SEL=-1;over=false;render();maybeAI()}
 var GRID="#6b4a22",OB=1.15;
 var DEFS='<defs><radialGradient id="gB" cx=".35" cy=".3" r=".75"><stop offset="0" stop-color="#8fbaff"/><stop offset=".4" stop-color="#2f6be0"/><stop offset="1" stop-color="#0d2f7a"/></radialGradient>'+
   '<radialGradient id="gW" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#ffffff"/><stop offset=".55" stop-color="#eef0f4"/><stop offset="1" stop-color="#b9bec8"/></radialGradient>'+
   '<linearGradient id="gWood" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#EDBE78"/><stop offset=".5" stop-color="#E6B26A"/><stop offset="1" stop-color="#DDA65C"/></linearGradient>'+
   '<filter id="fGrain" x="0" y="0" width="1" height="1"><feTurbulence type="fractalNoise" baseFrequency=".9 .035" numOctaves="2" seed="7"/><feColorMatrix values="0 0 0 0 .45  0 0 0 0 .28  0 0 0 0 .1  0 0 0 .55 -.18"/><feComposite in2="SourceGraphic" operator="in"/></filter>'+
+  '<marker id="mAr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="3.2" markerHeight="3.2" orient="auto"><path d="M0 0L10 5L0 10z" fill="#e0491b"/></marker>'+
   '<filter id="fSh" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx=".05" dy=".07" stdDeviation=".05" flood-color="#000" flood-opacity=".4"/></filter></defs>';
 var SFILL=["url(#gB)","url(#gW)"],SEDGE=["#0a2260","#9aa0aa"],SNUM=["#fff","#222"];
 function cur(){return hist[hist.length-1]}
@@ -276,7 +299,7 @@ function isAI(){return $("mode").value==="ai"}
 function isHuman(s){return!isAI()||s.turn===hc()}
 function pname(c){return isAI()?(c===hc()?"You":"Computer"):NAMES[c]}
 function pverb(c,a,b){return pname(c)==="You"?b:a}
-function start(){setup();hist=[newGame()];redo=[];note="";SEL=-1;$("level").disabled=$("side").disabled=!isAI();over=false;busy=false;
+function start(){setup();hist=[newGame()];redo=[];view=null;note="";SEL=-1;$("level").disabled=$("side").disabled=!isAI();over=false;busy=false;
   $("rules").innerHTML=GAME.rules().map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
   render();maybeAI()}
 // the moves of the piece on c: {o: cell -> move, off: off-board steps}
@@ -295,8 +318,9 @@ function stone(x,y,o,h){var g=[],k,lay=Math.min(h,4)-1;
   if(h>1)g.push(txt(x,y,h,.42,SNUM[o],700));
   return g.join("")}
 function render(){
-  var s=cur(),b=s.b,g=[],c,i,l=s.lm,hu,stt,HI="var(--hi)",E=N-.5,V=-.5-OB-.35,W=f3(N+2*(OB+.35)),tm,m,ox,oy,why,x,y;
-  over=s.end;hu=isHuman(s)&&!over&&!busy&&!sim;
+  var br=browsing(),s=shown(),b=s.b,g=[],c,i,l=s.lm,hu,stt,HI="var(--hi)",E=N-.5,V=-.5-OB-.35,W=f3(N+2*(OB+.35)),tm,m,ox,oy,why,x,y,r,
+      HL=$("showHL").checked,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim;
+  over=s.end;hu=!br&&isHuman(s)&&!over&&!lock;
   if(!hu)SEL=-1;
   g.push('<svg viewBox="'+V+' '+V+' '+W+' '+W+'" role="img" aria-label="Sentinel board" font-family="system-ui,sans-serif">');
   g.push(DEFS,'<rect x="'+V+'" y="'+V+'" width="'+W+'" height="'+W+'" rx=".25" fill="url(#gWood)" pointer-events="none"/>','<rect x="'+V+'" y="'+V+'" width="'+W+'" height="'+W+'" rx=".25" fill="#fff" filter="url(#fGrain)" pointer-events="none"/>');
@@ -307,18 +331,21 @@ function render(){
   if($("frc").checked)s.lc.forEach(function(x){var o=b[x]>0?0:1;g.push(line(4,4,Xc(x),Yc(x),o?"#8a8f98":FILL[0],.07,.55))});
   for(c=0;c<NC;c++)if(b[c])g.push(stone(Xc(c),Yc(c),b[c]>0?0:1,Math.abs(b[c])));
   if($("frc").checked)s.lc.forEach(function(x){g.push(circ(Xc(x),Yc(x),.45,"none",0,"#f2c230",.06))});
-  if(l){m=l.m;g.push(circ(Xc(m.f),Yc(m.f),.12,"none",0,HI,.05));
-    (m.d===undefined?(m.t>=0?[m.t]:[]):RAY[m.f][m.d].slice(0,m.n)).forEach(function(x){g.push(circ(Xc(x),Yc(x),.1,HI))})}
+  if(l&&HL){m=l.m;g.push(circ(Xc(m.f),Yc(m.f),.14,"none",0,HI,.05));
+    if(m.d===undefined){if(m.t>=0)g.push(circ(Xc(m.t),Yc(m.t),.1,HI))}
+    else{r=RAY[m.f][m.d][m.n-1];   // arrow from the emptied square across every sown stone
+      g.push('<line x1="'+Xc(m.f)+'" y1="'+Yc(m.f)+'" x2="'+Xc(r)+'" y2="'+Yc(r)+'" stroke="#e0491b" stroke-opacity=".85" stroke-width=".09" stroke-linecap="round" marker-end="url(#mAr)" pointer-events="none"/>')}}
   OFF=[];
-  if(hu&&SEL>=0){tm=tmap(s,SEL);g.push(circ(Xc(SEL),Yc(SEL),.47,"none",0,HI,.07));
-    if($("ctl").checked){
+  if(hu&&SEL>=0){tm=tmap(s,SEL);if(HL)g.push(circ(Xc(SEL),Yc(SEL),.47,"none",0,HI,.07));
+    if(HL){
       for(c in tm.o){c=+c;m=tm.o[c];
         g.push(circ(Xc(c),Yc(c),m.d!==undefined&&RAY[m.f][m.d][m.n-1]===c?.2:.13,HI,.85,b[c]?"#fff":0,.03))}
       tm.off.forEach(function(m){x=Xc(m.f)+m.dx;y=Yc(m.f)+FWD[s.turn];
         ox=x<0?-.5-OB+.5:x>=N?E+OB-.5:x;oy=y<0?-.5-OB+.5:y>=N?E+OB-.5:y;
         OFF.push(m);g.push('<circle data-m="'+(OFF.length-1)+'" cx="'+f3(ox)+'" cy="'+f3(oy)+'" r=".3" fill="'+HI+'" fill-opacity=".18" stroke="'+HI+'" stroke-width=".05" stroke-dasharray=".1 .07"><title>Move off the board</title></circle>')})}}
   for(c=0;c<NC;c++)g.push('<rect data-i="'+c+'" x="'+(Xc(c)-.5)+'" y="'+(Yc(c)-.5)+'" width="1" height="1" fill="#000" fill-opacity="0"><title>'+cn(c)+'</title></rect>');
-  if(OFF.length&&!$("ctl").checked)OFF.forEach(function(m,k){x=Xc(m.f)+m.dx;y=Yc(m.f)+FWD[s.turn];
+  if(hu&&SEL>=0&&!HL)tm.off.forEach(function(m){OFF.push(m)});
+  if(OFF.length&&!HL)OFF.forEach(function(m,k){x=Xc(m.f)+m.dx;y=Yc(m.f)+FWD[s.turn];
     ox=x<0?-.5-OB+.5:x>=N?E+OB-.5:x;oy=y<0?-.5-OB+.5:y>=N?E+OB-.5:y;
     g.push('<circle data-m="'+k+'" cx="'+f3(ox)+'" cy="'+f3(oy)+'" r=".3" fill="#000" fill-opacity="0"><title>Move off the board</title></circle>')});
   $("board").innerHTML=g.join("")+'</svg>';
@@ -327,26 +354,30 @@ function render(){
     $("p"+i).style.borderLeft="8px solid "+FILL[i];
     $("n"+i).textContent=(isAI()?pname(i)+" – ":"")+NAMES[i]+": "+s.los[i]+" in sight";
     $("s"+i).textContent=s.pc[i]+" piece"+(s.pc[i]===1?"":"s")+" · "+s.st[i]+" stone"+(s.st[i]===1?"":"s")}
-  if(over){
-    why=s.why==="five"?NAMES[s.w]+" begins the turn with "+s.los[s.w]+" pieces in sight of the center.":
+  if(over){why=s.why==="five"?NAMES[s.w]+" begins the turn with "+s.los[s.w]+" pieces in sight of the center.":
         s.why==="sight"?NAMES[1-s.w]+" ended the turn with no piece in sight of the center.":
         s.why==="stones"?NAMES[1-s.w]+" has no stones left.":NAMES[1-s.w]+" has no legal move.";
-    stt=why+" Game over: "+pname(s.w)+(isAI()?" ("+NAMES[s.w]+")":"")+" "+pverb(s.w,"wins","win")+"."}
+    why=why+" Game over: "+pname(s.w)+(isAI()?" ("+NAMES[s.w]+")":"")+" "+pverb(s.w,"wins","win")+"."}
+  if(br)stt="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here."+(over?" "+why:"");
+  else if(over)stt=why;
   else{
     stt=isHuman(s)?(isAI()?"Your turn ("+NAMES[s.turn]+").":NAMES[s.turn]+" to move."):"The computer is thinking…";
     if(s.los[1-s.turn]>=5)stt+=" "+NAMES[1-s.turn]+" has "+s.los[1-s.turn]+" pieces in sight of the center and wins next turn unless this move breaks it.";
     if(!s.los[s.turn])stt+=" "+NAMES[s.turn]+" has no piece in sight of the center and must restore one this turn.";
     if(s.ply===2)stt+=" Balancing rule: no stacking on this move.";
-    if(hu)stt+=SEL<0?" Tap one of your pieces.":" Tap a highlighted square to move "+cn(SEL)+"."}
+    if(hu)stt+=SEL<0?" Tap one of your pieces.":" Tap "+(HL?"a highlighted":"the destination")+" square to move "+cn(SEL)+"."}
   if(note)stt+=" "+note;
   $("status").textContent=stt;
   $("last").textContent=GAME.describe(s);
-  $("undo").disabled=hist.length<2||busy||!!sim;
-  $("redo").disabled=!redo.length||busy||!!sim}
-function play(m){var ns=apply(cur(),m);hist.push(ns);redo=[];note="";SEL=-1;render();maybeAI()}
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT}
+function play(m){var ns=apply(cur(),m);hist.push(ns);redo=[];view=null;note="";SEL=-1;render();maybeAI()}
 function click(i){
   var s=cur(),sg=s.turn?-1:1,tm;
-  if(over||busy||sim||!isHuman(s))return;
+  if(over||busy||sim||browsing()||!isHuman(s))return;
   note="";
   if(SEL>=0){
     if(i===SEL){SEL=-1;render();return}
@@ -359,31 +390,37 @@ function click(i){
   else note=s.b[i]?"That is a "+NAMES[1-s.turn]+" piece; tap one of yours.":"Tap one of your pieces first.";
   render()}
 function maybeAI(){
-  var s=cur();if(over||!isAI()||isHuman(s))return;
+  var s=cur();if(s.end||browsing()||!isAI()||isHuman(s))return;
   busy=true;render();
-  setTimeout(function(){var c=cur(),ns=apply(c,aiMove(c));busy=false;hist.push(ns);render();maybeAI()},60)}
+  setTimeout(function(){var c=cur(),ns=apply(c,aiMove(c));busy=false;hist.push(ns);redo=[];render();maybeAI()},60)}
 function li(x){return"<li>"+x+"</li>"}
 document.title=GAME.title;$("gtitle").textContent=GAME.title;$("gsub").textContent=GAME.subtitle;
 $("board").onclick=function(e){var t=e.target.closest("[data-m]"),s;
-  if(t){s=cur();if(over||busy||sim||!isHuman(s))return;play(OFF[+t.getAttribute("data-m")]);return}
+  if(t){s=cur();if(over||busy||sim||browsing()||!isHuman(s))return;play(OFF[+t.getAttribute("data-m")]);return}
   t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
 $("new").onclick=start;$("sim").onclick=runSim;
-$("ctl").onchange=$("frc").onchange=render;
+$("showHL").onchange=$("frc").onchange=render;
 $("mode").onchange=$("side").onchange=start;
 document.addEventListener("keydown",function(e){if(e.key==="Escape"&&SEL>=0){SEL=-1;note="";render()}});
+function aiSide(){return isAI()&&!isHuman(cur())}
 $("redo").onclick=function(){
-  if(busy||!redo.length)return;
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
   hist.push(redo.pop());
-  while(isAI()&&redo.length&&!isHuman(cur()))hist.push(redo.pop());
+  while(redo.length&&aiSide()&&!cur().end)hist.push(redo.pop());
   note="";SEL=-1;render();maybeAI()};
 $("undo").onclick=function(){
-  if(busy||hist.length<2)return;
-  var tmp=[];
-  tmp.push(hist.pop());
-  while(isAI()&&hist.length>1&&!isHuman(cur()))tmp.push(hist.pop());
-  if(!isHuman(cur())&&isAI()){while(tmp.length)hist.push(tmp.pop());return}
-  tmp.forEach(function(x){redo.push(x)});
-  over=false;note="";SEL=-1;render()};
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;note="";SEL=-1;render();maybeAI()};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
 start();
 })();
 </script>
