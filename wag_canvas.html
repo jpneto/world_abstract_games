@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Board Canvas</title>
+<title>Board Viewer</title>
 <style>
   :root { --ink:#222; --muted:#666; --line:#ddd; --accent:#2b6cb0; }
   * { box-sizing: border-box; }
@@ -39,7 +39,7 @@
 </style>
 </head>
 <body>
-<header><h1>Board Canvas</h1></header>
+<header><h1>Board Viewer</h1></header>
 <main>
   <div id="controls">
     <fieldset>
@@ -94,6 +94,7 @@
         <button data-export="png">PNG</button>
         <button data-export="webp">WebP</button>
         <button data-export="svg">SVG</button>
+        <button data-export="ps">PS</button>
         <button data-export="txt">ASCII</button>
       </div>
       <div class="row">
@@ -369,6 +370,39 @@ function rebuild(keepPosition) {
    ============================================================ */
 const f = n => +n.toFixed(4);
 
+// Gradient stops shared by the SVG and PostScript renderers: [[offset, colour], ...]
+function goStops(code) {
+  const hex = COLORS[code].hex;
+  if (code === "x") return [[0, "#6a6a6a"], [.35, "#2a2a2a"], [1, "#0a0a0a"]];
+  if (code === "o") return [[0, "#ffffff"], [.55, "#eef0f4"], [1, "#b9bec8"]];
+  return [[0, mix(hex, "#ffffff", .45)], [.4, hex], [1, mix(hex, "#000000", .5)]];
+}
+function goRadius(code) { return code === "x" ? .75 : .8; }
+function ckStops(code) { const hex = COLORS[code].hex; return [[0, mix(hex, "#ffffff", .3)], [1, mix(hex, "#000000", .12)]]; }
+function goStroke(code) { return code === "x" ? "#000000" : code === "o" ? "#9aa0aa" : mix(COLORS[code].hex, "#000000", .55); }
+function pieceRim(code) { return mix(COLORS[code].hex, "#000000", code === "o" ? .25 : .4); }
+// Corners of a hexagon piece, turned with the board
+function hexPiecePts(x, y, k) {
+  return Array.from({ length: 6 }, (_, j) => {
+    const a = (60 * j - 90 + (board.rot || 0)) * Math.PI / 180;
+    return [x + k * Math.cos(a), y + k * Math.sin(a)];
+  });
+}
+const HEX_PIECE_R = .477;
+// Geometry of the shape marks, shared by SVG and PostScript
+function markShape(type, x, y) {
+  const s = PIECE_R * .55;
+  switch (type) {
+    case "triangle": return { poly: [-90, 30, 150].map(a => { const t = a * Math.PI / 180; return [x + s * 1.05 * Math.cos(t), y + s * 1.05 * Math.sin(t) + s * .12]; }) };
+    case "square": { const h = s * .72; return { poly: [[x - h, y - h], [x + h, y - h], [x + h, y + h], [x - h, y + h]] }; }
+    case "circle": return { circle: s * .8 };
+    case "cross": { const h = s * .65; return { segs: [[x - h, y - h, x + h, y + h], [x + h, y - h, x - h, y + h]] }; }
+  }
+  return null;
+}
+function markColor(code) { return code ? (isLight(COLORS[code].hex) ? "#111111" : "#ffffff") : "#111111"; }
+function textSize(txt) { return txt.length <= 1 ? .5 : txt.length === 2 ? .42 : .32; }
+
 function defsSVG() {
   let s = `<defs>
   <filter id="fSh" x="-30%" y="-30%" width="160%" height="160%">
@@ -377,13 +411,10 @@ function defsSVG() {
   <filter id="fShHex" x="-30%" y="-30%" width="160%" height="160%">
     <feDropShadow dx="0" dy=".02" stdDeviation=".035" flood-color="#000" flood-opacity=".35"/>
   </filter>`;
-  for (const [code, { hex }] of Object.entries(COLORS)) {
-    let stops;
-    if (code === "x") stops = [["0", "#6a6a6a"], [".35", "#2a2a2a"], ["1", "#0a0a0a"]];
-    else if (code === "o") stops = [["0", "#ffffff"], [".55", "#eef0f4"], ["1", "#b9bec8"]];
-    else stops = [["0", mix(hex, "#ffffff", .45)], [".4", hex], ["1", mix(hex, "#000000", .5)]];
-    s += `<radialGradient id="go-${code}" cx=".35" cy=".3" r=".8">${stops.map(([o, c]) => `<stop offset="${o}" stop-color="${c}"/>`).join("")}</radialGradient>`;
-    s += `<linearGradient id="ck-${code}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${mix(hex, "#ffffff", .3)}"/><stop offset="1" stop-color="${mix(hex, "#000000", .12)}"/></linearGradient>`;
+  const stopTags = stops => stops.map(([o, c]) => `<stop offset="${o}" stop-color="${c}"/>`).join("");
+  for (const code of Object.keys(COLORS)) {
+    s += `<radialGradient id="go-${code}" cx=".35" cy=".3" r="${goRadius(code)}">${stopTags(goStops(code))}</radialGradient>`;
+    s += `<linearGradient id="ck-${code}" x1="0" y1="0" x2="1" y2="1">${stopTags(ckStops(code))}</linearGradient>`;
   }
   return s + "</defs>";
 }
@@ -651,6 +682,144 @@ function exportSVG() {
   download(new Blob([svg], { type: "image/svg+xml" }), baseName() + ".svg");
 }
 
+/* ---------- PostScript export (vector; Level 3 for the gradients) ---------- */
+const PS_PT_PER_UNIT = 30; // size of one cell in points (1/72 inch)
+
+function psRGB(h) { return rgb(h).map(v => +(v / 255).toFixed(4)).join(" "); }
+function psPath(pts) { return pts.map(([x, y], i) => `${f(x)} ${f(y)} ${i ? "lineto" : "moveto"}`).join(" ") + " closepath"; }
+function psCircle(x, y, r) { return `newpath ${f(x)} ${f(y)} ${f(r)} 0 360 arc closepath`; }
+function psString(t) { return "(" + t.replace(/[\\()]/g, c => "\\" + c).replace(/[^\x20-\x7e]/g, "") + ")"; }
+
+// Stitched colour function for a list of gradient stops
+function psFunction(stops) {
+  const seg = [];
+  for (let k = 0; k < stops.length - 1; k++)
+    seg.push(`<< /FunctionType 2 /Domain [0 1] /C0 [${psRGB(stops[k][1])}] /C1 [${psRGB(stops[k + 1][1])}] /N 1 >>`);
+  if (seg.length === 1) return seg[0];
+  const bounds = stops.slice(1, -1).map(st => st[0]).join(" ");
+  return `<< /FunctionType 3 /Domain [0 1] /Functions [${seg.join(" ")}] /Bounds [${bounds}] /Encode [${seg.map(() => "0 1").join(" ")}] >>`;
+}
+// Fill the current clip with a gradient. Radial: [cx, cy, R]; linear: [x0, y0, x1, y1]
+function psRadial(stops, cx, cy, R) {
+  return `<< /ShadingType 3 /ColorSpace /DeviceRGB /Coords [${f(cx)} ${f(cy)} 0 ${f(cx)} ${f(cy)} ${f(R)}] /Extend [true true] /Function ${psFunction(stops)} >> shfill`;
+}
+function psLinear(stops, x0, y0, x1, y1) {
+  return `<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [${f(x0)} ${f(y0)} ${f(x1)} ${f(y1)}] /Extend [true true] /Function ${psFunction(stops)} >> shfill`;
+}
+function bbox(pts) {
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+}
+
+function psPiece(c, code, style) {
+  const { x, y } = c, r = PIECE_R, hex = COLORS[code].hex;
+  if (style === "go") {
+    const R = goRadius(code) * 2 * r;
+    return `gsave ${psCircle(x, y, r)} clip ${psRadial(goStops(code), x - r + 2 * r * .35, y - r + 2 * r * .3, R)} grestore\n` +
+      `${psCircle(x, y, r)} ${psRGB(goStroke(code))} setrgbcolor .02 setlinewidth stroke\n`;
+  }
+  if (style === "checkers") {
+    const rim = pieceRim(code), ri = r * .84;
+    return `${psCircle(x, y, r)} ${psRGB(rim)} setrgbcolor fill\n` +
+      `gsave ${psCircle(x, y, ri)} clip ${psLinear(ckStops(code), x - ri, y - ri, x + ri, y + ri)} grestore\n` +
+      `${psCircle(x, y, r * .56)} ${psRGB(rim)} setrgbcolor .045 setlinewidth stroke\n` +
+      `${psCircle(x, y, r * .3)} ${psRGB(mix(rim, ckStops(code)[0][1], .4))} setrgbcolor .03 setlinewidth stroke\n`;
+  }
+  if (style === "hexagon") {
+    const outer = hexPiecePts(x, y, HEX_PIECE_R), inner = hexPiecePts(x, y, HEX_PIECE_R * .8), [x0, y0, x1, y1] = bbox(inner);
+    return `newpath ${psPath(outer)} ${psRGB(pieceRim(code))} setrgbcolor fill\n` +
+      `gsave newpath ${psPath(inner)} clip ${psLinear(ckStops(code), x0, y0, x1, y1)} grestore\n`;
+  }
+  return `${psCircle(x, y, r)} gsave ${psRGB(hex)} setrgbcolor fill grestore ${psRGB(mix(hex, "#000000", .4))} setrgbcolor .03 setlinewidth stroke\n`;
+}
+
+// Chess glyphs have no PostScript font, so they go in as a 1-bit mask drawn from the browser's font
+const chessMaskCache = {};
+function chessMask(type) {
+  if (chessMaskCache[type]) return chessMaskCache[type];
+  const N = 160, cv = document.createElement("canvas");
+  cv.width = cv.height = N;
+  const g = cv.getContext("2d");
+  g.font = `${.62 * N}px ${CHESS_FONT}`;
+  g.textAlign = "center"; g.fillStyle = "#000";
+  g.fillText(CHESS[type] + "︎", N / 2, N / 2 + .62 * .35 * N);
+  const px = g.getImageData(0, 0, N, N).data, rowBytes = Math.ceil(N / 8);
+  let hexStr = "";
+  for (let yy = 0; yy < N; yy++) for (let b = 0; b < rowBytes; b++) {
+    let byte = 0;
+    for (let bit = 0; bit < 8; bit++) { const xx = b * 8 + bit; if (xx < N && px[(yy * N + xx) * 4 + 3] > 110) byte |= 0x80 >> bit; }
+    hexStr += byte.toString(16).padStart(2, "0");
+  }
+  return (chessMaskCache[type] = { N, hex: hexStr.replace(/(.{120})/g, "$1\n") });
+}
+
+function psMark(c, mark, code) {
+  const { x, y } = c, col = psRGB(markColor(code));
+  const shape = markShape(mark.type, x, y);
+  const stroke = `${col} setrgbcolor .06 setlinewidth 1 setlinecap 1 setlinejoin stroke\n`;
+  if (shape) {
+    if (shape.poly) return `newpath ${psPath(shape.poly)} ${stroke}`;
+    if (shape.circle) return `${psCircle(x, y, shape.circle)} ${stroke}`;
+    return `newpath ${shape.segs.map(([a, b, cc, d]) => `${f(a)} ${f(b)} moveto ${f(cc)} ${f(d)} lineto`).join(" ")} ${stroke}`;
+  }
+  if (CHESS[mark.type]) {
+    const m = chessMask(mark.type);
+    return `gsave ${col} setrgbcolor ${f(x - .5)} ${f(y - .5)} translate 1 1 scale ${m.N} ${m.N} true [${m.N} 0 0 ${m.N} 0 0] {<\n${m.hex}>} imagemask grestore\n`;
+  }
+  const txt = String(mark.value), fs = textSize(txt);
+  return `gsave ${col} setrgbcolor /Helvetica-Bold findfont ${fs} scalefont setfont ${f(x)} ${f(y + fs * .36)} translate 1 -1 scale ${psString(txt)} dup stringwidth pop -2 div 0 moveto show grestore\n`;
+}
+
+// Background image as RGB samples, scaled down so the file stays a sensible size
+async function psBackground(vb) {
+  const img = new Image(); img.src = bg.embed; await img.decode();
+  const k = Math.min(1, 800 / Math.max(img.naturalWidth, img.naturalHeight));
+  const iw = Math.max(1, Math.round(img.naturalWidth * k)), ih = Math.max(1, Math.round(img.naturalHeight * k));
+  const cv = document.createElement("canvas"); cv.width = iw; cv.height = ih;
+  const g = cv.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, iw, ih); g.drawImage(img, 0, 0, iw, ih);
+  const px = g.getImageData(0, 0, iw, ih).data, parts = [];
+  for (let i = 0; i < px.length; i += 4) parts.push(((px[i] << 16) | (px[i + 1] << 8) | px[i + 2]).toString(16).padStart(6, "0"));
+  const sc = Math.max(vb.w / iw, vb.h / ih), w = iw * sc, h = ih * sc;   // "cover", like the SVG
+  return `gsave newpath ${psPath([[vb.x, vb.y], [vb.x + vb.w, vb.y], [vb.x + vb.w, vb.y + vb.h], [vb.x, vb.y + vb.h]])} clip\n` +
+    `${f(vb.x + (vb.w - w) / 2)} ${f(vb.y + (vb.h - h) / 2)} translate ${f(w)} ${f(h)} scale\n` +
+    `${iw} ${ih} 8 [${iw} 0 0 ${ih} 0 0] currentfile /ASCIIHexDecode filter false 3 colorimage\n` +
+    parts.join("").replace(/(.{120})/g, "$1\n") + ">\ngrestore\n";
+}
+
+async function toPostScript() {
+  const { vb, cells, lines, stars, checks } = board;
+  const U = PS_PT_PER_UNIT, W = Math.ceil(vb.w * U), H = Math.ceil(vb.h * U);
+  const style = $("pieceStyle").value;
+  let ps = `%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: 0 0 ${W} ${H}\n%%Title: ${baseName()}\n%%Creator: Board Viewer\n%%LanguageLevel: 3\n%%Pages: 1\n%%EndComments\n`;
+  ps += `%%Page: 1 1\ngsave\n0 ${H} translate ${U} ${-U} scale ${f(-vb.x)} ${f(-vb.y)} translate\n`;
+  const mode = exportBgMode();
+  if (mode !== "none") {
+    ps += `newpath ${psPath([[vb.x, vb.y], [vb.x + vb.w, vb.y], [vb.x + vb.w, vb.y + vb.h], [vb.x, vb.y + vb.h]])} 1 1 1 setrgbcolor fill\n`;
+    if (bg.embed) ps += await psBackground(vb);
+  }
+  // PostScript has no transparency: checkered squares use the blended colour they'd have on white
+  if (checks && $("checkered").checked) {
+    ps += `${psRGB(mix(GRID, "#ffffff", .2))} setrgbcolor\n`;
+    for (const poly of checks) ps += `newpath ${psPath(poly)} fill\n`;
+  }
+  ps += `${psRGB(GRID)} setrgbcolor ${GRID_W} setlinewidth 1 setlinejoin\n`;
+  for (const c of cells) if (c.poly) ps += `newpath ${psPath(c.poly)} stroke\n`;
+  if (lines.length) {
+    ps += `2 setlinecap\n`;
+    for (const [a, b, c, d] of lines) ps += `newpath ${f(a)} ${f(b)} moveto ${f(c)} ${f(d)} lineto stroke\n`;
+    ps += `0 setlinecap\n`;
+  }
+  for (const [x, y] of stars) ps += `${psCircle(x, y, .08)} fill\n`;
+  cells.forEach((c, i) => { const st = pos.get(i); if (st && st.color) ps += psPiece(c, st.color, style); });
+  cells.forEach((c, i) => { const st = pos.get(i); if (st && st.mark) ps += psMark(c, st.mark, st.color); });
+  return ps + "grestore\nshowpage\n%%EOF\n";
+}
+
+async function exportPS() {
+  const ps = await toPostScript();
+  download(new Blob([ps], { type: "application/postscript" }), baseName() + ".ps");
+}
+
 function colName(i) { let s = ""; i++; while (i > 0) { i--; s = String.fromCharCode(97 + i % 26) + s; i = Math.floor(i / 26); } return s; }
 
 // Lines of the ASCII grid; charAt(i) gives the character for cell i.
@@ -860,6 +1029,7 @@ function initUI() {
     if (kind === "png") exportRaster("image/png", "png");
     else if (kind === "webp") exportRaster("image/webp", "webp");
     else if (kind === "svg") exportSVG();
+    else if (kind === "ps") exportPS().catch(err => setStatus("PostScript export failed: " + err.message));
     else download(new Blob([toAscii()], { type: "text/plain" }), baseName() + ".txt");
   }));
 }
