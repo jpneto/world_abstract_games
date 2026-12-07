@@ -1,0 +1,485 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pilare</title>
+<meta name="claude:search" content="Pilare, a two-player stacking game by Jorge Gómez Arrausi (2005) on a 6x6 board, played against the computer or a friend. Pick up a stack topped by your colour and sow it checker by checker along a winding path; leave your opponent with no stack to move to win. Tilted isometric view with undo, history and three computer levels.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--cell:#dfe3cf;--edge:#b9bfa3;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1080px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:860px){.layout{grid-template-columns:minmax(0,600px) minmax(300px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:100%;max-width:600px;margin:0 auto;touch-action:manipulation}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend">Click a stack with your colour on top (dashed green rings), then click cells one at a time to drop its checkers, bottom checker first; green dots mark where the next checker may go. The checkers still to drop float above the current cell. Click that cell to take back the last drop (or, before the first drop, to put the stack back); Esc cancels. The number beside a stack is its height. Gold rings and the gold line mark the last move. Untick “Show highlights” to show only the board and pieces (moves are entered the same way).</p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <select id="side" aria-label="Your side"></select>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+  <label class="f"><input type="checkbox" id="showLast" checked> Show highlights</label>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="status" aria-live="polite"></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening moves <input id="simR" type="number" min="0" max="20" value="4"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - rules, 6x6 geometry, sowing moves along a path, win and draw conditions
+   2. ENGINE           - path generation (full or sampled), beam alpha-beta with iterative deepening, simulations
+   3. INTERFACE        - tilted (isometric-style) SVG board, stacked checkers, step-by-step move entry, controls
+   Board: 36 cells, index i = r*6 + c, r = 0..5 is the row (row 1 nearest the viewer), c = 0..5 the column a..f.
+   Directions: 0 up (r+1), 1 right (c+1), 2 down (r-1), 3 left (c-1); the opposite of d is d^2.
+   Checker colours: 0 Red, 1 White, 2 neutral (charcoal). A stack is a string of colour digits, bottom first; its top digit owns it.
+   A move is {f: source cell, p: [cells]}: p[k] receives the k-th checker from the bottom; p.length = stack height.
+   A state is {st:36 stack strings, turn (0 Red, 1 White), ply (moves made), w: winner (-1 none, 0 Red, 1 White, 2 draw),
+               mv: last move {f,p,by}, ev: text, key: position key for repetition}.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var N=6,NP=36,MH=64,MAXPLY=200,NB=new Int8Array(NP*4),MD=new Int8Array(NP*NP),CNT=new Float64Array(NP*5*MH);
+var GAME={
+  title:"Pilare",
+  subtitle:function(){return "A stacking game for two on a 6×6 board. Pick up a stack you control and sow it, one checker at a time, along a winding path. Leave your opponent with no stack to move and you win."},
+  sides:[{name:"Red",top:"#d0392b",side:"#a3261c",edge:"#5e130c",ring:"#e66a5d"},{name:"White",top:"#f3ecd8",side:"#d9cca6",edge:"#85744d",ring:"#cdbd93"}],
+  neutral:{name:"Charcoal",top:"#4a4a4a",side:"#2e2e2e",edge:"#111",ring:"#666"},
+  rules:[
+  {h:"About",items:["Pilare was designed by Jorge Gómez Arrausi in 2005. It plays like a mancala game on a square board: stacks are sown, checker by checker, into neighbouring cells."]},
+  {h:"Board and pieces",items:[
+    "The board has 6×6 cells. There are 36 charcoal (neutral) checkers, 10 red and 10 white.",
+    "At the start every cell holds one charcoal checker. The 20 edge cells also have a coloured checker on top: Red on all of row 1 and on a2, a3, f2, f3; White on all of row 6 and on a4, a5, f4, f5."]},
+  {h:"Moving",items:[
+    "Red moves first, then the players alternate.",
+    "On your turn pick up any stack whose top checker is your colour (a single checker is a stack too). Its checkers are then dropped one at a time, starting with the bottom checker.",
+    "The first checker goes on a cell next to the start cell (up, down, left or right). Each further checker goes on a cell next to the cell that received the previous one. A checker dropped on an occupied cell goes on top of the stack there.",
+    "You may turn after any drop, but never go straight back to the cell you just came from. The path may cross cells it already visited and may return to the start cell (which is empty once the stack is picked up).",
+    "The stack must be dropped completely. Because your own colour was on top, the last checker is yours, so you always control the cell where your move ends."]},
+  {h:"End of the game",items:[
+    "If at your turn no stack has your colour on top, you cannot move and you lose. (This is checked right after each move: a player who covers or moves away every enemy-topped stack wins at once.)",
+    "Draws: the game is drawn when the same position with the same player to move occurs for the third time, or when 200 moves in total have been played without a winner."]}],
+  stats:function(s,i){var t=tops(s.st),mx=0,k;for(k=0;k<NP;k++)if(topOf(s.st[k])===i)mx=Math.max(mx,s.st[k].length);
+    return{big:t[i],text:"· tallest "+mx+" · stacks:"}},
+  describe:function(s){return s.ev||""}
+};
+function build(){
+  var i,j,d,k,r,c;
+  for(i=0;i<NP;i++){r=i/6|0;c=i%6;NB[i*4]=r<5?i+6:-1;NB[i*4+1]=c<5?i+1:-1;NB[i*4+2]=r>0?i-6:-1;NB[i*4+3]=c>0?i-1:-1;
+    for(j=0;j<NP;j++)MD[i*NP+j]=Math.abs(r-(j/6|0))+Math.abs(c-j%6)}
+  // CNT[(i*5+ld)*MH+k]: number of paths of k drops starting next to cell i, arriving at i with direction ld (4 = start)
+  for(i=0;i<NP;i++)for(d=0;d<5;d++)CNT[(i*5+d)*MH]=1;
+  for(k=1;k<MH;k++)for(i=0;i<NP;i++)for(d=0;d<5;d++){var s=0;
+    for(var e=0;e<4;e++){if(d<4&&e===(d^2))continue;j=NB[i*4+e];if(j>=0)s+=CNT[(j*5+e)*MH+k-1]}
+    CNT[(i*5+d)*MH+k]=Math.min(s,1e15)}
+}
+function pname(i){return String.fromCharCode(97+i%6)+((i/6|0)+1)}
+function nameOf(P){return GAME.sides[P].name}
+function topOf(x){return x?+x.charAt(x.length-1):-1}
+function tops(st){var c=[0,0,0],i,t;for(i=0;i<NP;i++){t=topOf(st[i]);if(t>=0)c[t]++}return c}
+function newState(){var st=[],i,r,c;for(i=0;i<NP;i++){r=i/6|0;c=i%6;
+    st.push("2"+(r===0||((c===0||c===5)&&(r===1||r===2))?"0":r===5||((c===0||c===5)&&(r===3||r===4))?"1":""))}
+  return{st:st,turn:0,ply:0,w:-1,mv:null,ev:"",key:st.join(",")+"|0"}}
+function nextCells(f,p){   // where the next checker of a move from f along p may go
+  var pos=p.length?p[p.length-1]:f,prev=p.length>=2?p[p.length-2]:p.length?f:-1,out=[],d,j;
+  for(d=0;d<4;d++){j=NB[pos*4+d];if(j>=0&&j!==prev)out.push(j)}return out}
+function legalPath(s,m){var h=s.st[m.f].length,k;if(topOf(s.st[m.f])!==s.turn||m.p.length!==h)return false;
+  for(k=0;k<h;k++)if(nextCells(m.f,m.p.slice(0,k)).indexOf(m.p[k])<0)return false;return true}
+function apply(s,m){
+  var st=s.st.slice(),P=s.turn,O=1-P,f=m.f,p=m.p,hand=st[f],h=hand.length,k,before=st.map(topOf),seen={},cov=0,txt,ns,t;
+  st[f]="";
+  for(k=0;k<h;k++)st[p[k]]+=hand.charAt(k);
+  p.forEach(function(c){if(seen[c])return;seen[c]=1;if(before[c]===O&&topOf(st[c])!==O)cov++});
+  txt=nameOf(P)+" sowed "+(h===1?"a single checker":"a stack of "+h)+" from "+pname(f)+": "+p.map(pname).join(" → ")+".";
+  if(cov)txt+=" "+cov+" "+nameOf(O)+" stack"+(cov>1?"s":"")+" covered.";
+  ns={st:st,turn:O,ply:s.ply+1,w:-1,mv:{f:f,p:p.slice(),by:P},ev:txt,key:st.join(",")+"|"+O};
+  t=tops(st);
+  if(t[O]===0){ns.w=P;ns.ev+=" "+nameOf(O)+" has no stack to move: "+nameOf(P)+" wins!"}
+  else if(ns.ply>=MAXPLY){ns.w=2;ns.ev+=" "+MAXPLY+" moves have been played: the game is a draw."}
+  return ns;
+}
+// threefold repetition: call after pushing a new state onto a game line
+function adjudicate(list){
+  var ns=list[list.length-1],n=0,i;if(ns.w>=0)return;
+  for(i=list.length-1;i>=0;i--)if(list[i].key===ns.key)n++;
+  if(n>=3){ns.w=2;ns.ev+=" This position has now occurred three times: the game is a draw."}
+}
+function randomMove(s){
+  var c=[],i,f,p=[],n,h;for(i=0;i<NP;i++)if(topOf(s.st[i])===s.turn)c.push(i);
+  if(!c.length)return null;f=c[Math.floor(Math.random()*c.length)];h=s.st[f].length;
+  while(p.length<h){n=nextCells(f,p);p.push(n[Math.floor(Math.random()*n.length)])}
+  return{f:f,p:p};
+}
+
+/* ================================ 2. ENGINE ================================ */
+// Board as flat arrays: EB[cell*64+k] colour of the k-th checker from the bottom, EH[cell] height.
+// Moves live in per-ply pools of fixed slots [from, height, cell1..cellH].
+var EB=new Int8Array(NP*MH),EH=new Int8Array(NP),SL=MH,MAXD=24,MAXC=4000;
+var MV=[],SC=[],IX=[],HAND=[];for(var _k=0;_k<MAXD;_k++){MV.push(new Int8Array(MAXC*SL));SC.push(new Float64Array(MAXC));IX.push(new Int32Array(MAXC));HAND.push(new Int8Array(MH))}
+var WIN=100000,INF=1e9,nodes=0,deadline=0,abort=false,CAPI=400,CAPL=250,BI=8;
+// Evaluation weights: a stack you control, its height (more reach, capped at 6), one of your stacks in reach of an enemy stack.
+var AIW={top:100,ht:3,att:30,hit:8};
+function tick(){if((++nodes&1023)===0&&Date.now()>deadline)abort=true}
+function load(s){EH.fill(0);for(var i=0;i<NP;i++){var x=s.st[i];EH[i]=x.length;for(var k=0;k<x.length;k++)EB[i*MH+k]=+x.charAt(k)}}
+function topsE(P){var n=0;for(var i=0;i<NP;i++)if(EH[i]&&EB[i*MH+EH[i]-1]===P)n++;return n}
+var TC=new Int8Array(NP),TX=new Int8Array(NP),TH=new Int8Array(NP);
+function evalP(P){
+  var o=1-P,nt=0,cnt=[0,0],hs=[0,0],att=[0,0],i,j,h,x,a;
+  for(i=0;i<NP;i++){h=EH[i];if(!h)continue;x=EB[i*MH+h-1];if(x>1)continue;TC[nt]=i;TX[nt]=x;TH[nt]=h;nt++;cnt[x]++;hs[x]+=h<6?h:6}
+  for(i=0;i<nt;i++){x=TX[i];a=TC[i]*NP;for(j=0;j<nt;j++)if(TX[j]!==x&&MD[a+TC[j]]<=TH[j]){att[x]++;break}}
+  return AIW.top*(cnt[P]-cnt[o])+AIW.ht*(hs[P]-hs[o])-AIW.att*att[P]+AIW.hit*att[o];
+}
+function make(ply,m){var pool=MV[ply],o=m*SL,f=pool[o],h=pool[o+1],hand=HAND[ply],k,c;
+  for(k=0;k<h;k++)hand[k]=EB[f*MH+k];EH[f]=0;
+  for(k=0;k<h;k++){c=pool[o+2+k];EB[c*MH+EH[c]++]=hand[k]}}
+function unmake(ply,m){var pool=MV[ply],o=m*SL,f=pool[o],h=pool[o+1],hand=HAND[ply],k;
+  for(k=h-1;k>=0;k--)EH[pool[o+2+k]]--;
+  for(k=0;k<h;k++)EB[f*MH+k]=hand[k];EH[f]=h}
+var PB=new Int8Array(MH),gPool,gCnt,gF,gH;
+function dfs(cur,ld,k){
+  if(k===gH){var o=gCnt*SL;gPool[o]=gF;gPool[o+1]=gH;for(var j=0;j<gH;j++)gPool[o+2+j]=PB[j];gCnt++;return}
+  for(var d=0;d<4;d++){if(ld<4&&d===(ld^2))continue;var nb=NB[cur*4+d];if(nb<0)continue;PB[k]=nb;dfs(nb,d,k+1)}
+}
+function walk(f,h,P,bias){   // one random path into the pool; biased walks prefer enemy-topped cells and avoid own-topped ones
+  var cur=f,ld=4,k,d,nb,w=[0,0,0,0],tot,r,o=gCnt*SL,t;
+  gPool[o]=f;gPool[o+1]=h;
+  for(k=0;k<h;k++){tot=0;
+    for(d=0;d<4;d++){w[d]=0;if(ld<4&&d===(ld^2))continue;nb=NB[cur*4+d];if(nb<0)continue;
+      if(bias){t=EH[nb]?EB[nb*MH+EH[nb]-1]:-1;w[d]=t===1-P?4:t===P?.5:1}else w[d]=1;tot+=w[d]}
+    r=Math.random()*tot;for(d=0;d<4;d++){r-=w[d];if(w[d]&&r<=0)break}if(d>3)for(d=3;!w[d];d--);
+    cur=NB[cur*4+d];ld=d;gPool[o+2+k]=cur}
+  gCnt++;
+}
+var GS=new Int8Array(NP);
+function gen(ply,P,cap){   // candidate moves of P: every path for small stacks, a sample of paths for tall ones
+  var ns=0,i,j,h,b,tot;gPool=MV[ply];gCnt=0;
+  for(i=0;i<NP;i++)if(EH[i]&&EB[i*MH+EH[i]-1]===P)GS[ns++]=i;
+  var arr=[];for(i=0;i<ns;i++)arr.push(GS[i]);
+  arr.sort(function(a,b){return CNT[(a*5+4)*MH+EH[a]]-CNT[(b*5+4)*MH+EH[b]]});
+  for(j=0;j<ns;j++){i=arr[j];h=EH[i];b=Math.floor((cap-gCnt)/(ns-j));if(b<1)b=1;tot=CNT[(i*5+4)*MH+h];
+    gF=i;gH=h;
+    if(tot<=b)dfs(i,4,0);
+    else for(var k=0;k<b&&gCnt<MAXC;k++)walk(i,h,P,k&1)}
+  return gCnt;
+}
+// negamax with a beam: every candidate is scored by the static evaluation, only the best BI are searched deeper
+function nega(ply,depth,al,be,P){
+  var o=1-P,n=gen(ply,P,depth>1?CAPI:CAPL),sc=SC[ply],ix=IX[ply],i,j,best=-INF,v,b;
+  if(!n)return -WIN+ply;
+  for(i=0;i<n;i++){tick();make(ply,i);if(topsE(o)===0){unmake(ply,i);return WIN-ply-1}sc[i]=evalP(P);unmake(ply,i);ix[i]=i}
+  if(abort)return 0;
+  if(depth<=1){for(i=0;i<n;i++)if(sc[i]>best)best=sc[i];return best}
+  b=Math.min(BI,n);
+  for(i=0;i<b;i++){var bi=i;for(j=i+1;j<n;j++)if(sc[ix[j]]>sc[ix[bi]])bi=j;v=ix[i];ix[i]=ix[bi];ix[bi]=v}
+  for(j=0;j<b;j++){i=ix[j];make(ply,i);v=-nega(ply+1,depth-1,-be,-al,o);unmake(ply,i);
+    if(abort)return 0;
+    if(v>best){best=v;if(v>al){al=v;if(al>=be)break}}}
+  return best;
+}
+// level settings: root candidates, inner and leaf candidates, root beam, inner beam, time (ms), max depth, noise on move values
+var LV=[null,{cr:160,ci:0,cl:0,br:1,bi:0,ms:400,d:1,noise:70},
+  {cr:1500,ci:300,cl:200,br:18,bi:7,ms:2700,d:12,noise:4},
+  {cr:3000,ci:500,cl:320,br:28,bi:10,ms:4700,d:16,noise:0}];
+function slotMove(i){var pool=MV[0],o=i*SL,h=pool[o+1],p=[];for(var k=0;k<h;k++)p.push(pool[o+2+k]);return{f:pool[o],p:p}}
+function aiMove(s,lv,fast){
+  if(s.w>=0)return null;
+  var L=LV[lv],P=s.turn,o=1-P,n,i,j,d,v,sc=SC[0],ord=[],val,best,pick;
+  load(s);nodes=0;abort=false;deadline=Date.now()+(fast?L.ms/4:L.ms);CAPI=L.ci;CAPL=L.cl;BI=L.bi;
+  n=gen(0,P,fast?Math.ceil(L.cr/2):L.cr);if(!n)return null;
+  for(i=0;i<n;i++){make(0,i);if(topsE(o)===0){unmake(0,i);var mw=slotMove(i);return{m:mw,ns:apply(s,mw)}}
+    sc[i]=evalP(P)+Math.random()*L.noise;unmake(0,i);ord.push(i)}
+  ord.sort(function(a,b){return sc[b]-sc[a]});ord=ord.slice(0,L.br);val=ord.map(function(i){return sc[i]});
+  for(d=2;d<=L.d&&ord.length>1;d++){
+    var res=[],al=-INF;
+    for(j=0;j<ord.length;j++){make(0,ord[j]);v=-nega(1,d-1,-INF,-al,o);unmake(0,ord[j]);if(abort)break;res.push(v);if(v>al)al=v}
+    if(abort)break;
+    var pr=ord.map(function(x,k){return{i:x,v:res[k]+(L.noise?Math.random()*L.noise:0)+(k===0?.01:0)}});
+    pr.sort(function(a,b){return b.v-a.v});ord=pr.map(function(x){return x.i});val=pr.map(function(x){return x.v});
+    if(Math.abs(val[0])>WIN/2)break;   // a forced result is found
+  }
+  var m=slotMove(ord[0]);return{m:m,ns:apply(s,m)};
+}
+var sim=null,LOCK=["mode","side","level","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast"];
+function runSim(){   // computer vs computer, to look for first/second-player advantage (each move gets a quarter of the normal thinking budget)
+  if(sim){sim.stop=true;return}
+  var me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
+      done=0,w=[0,0,0],g=[newState()],lv=+$("level").value,lvName=$("level").options[$("level").selectedIndex].text,nm=GAME.sides.map(function(x){return x.name}),len=0;
+  LOCK.forEach(function(i){$(i).disabled=true});
+  sel=-1;path=[];
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function finish(stopped){
+    sim=null;$("sim").textContent="Simulation";
+    ["mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("side").disabled=$("mode").value==="2p";
+    var mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games at "+lvName+" level (computer vs computer, a quarter of the normal thinking time per move), first "+RND+" moves random.\n"+
+      "First player ("+nm[0]+") won "+pc(w[0])+" ("+w[0]+" games, margin ±"+mg+" points at 95% confidence). Second player ("+nm[1]+") won "+pc(w[1])+" ("+w[1]+" games)."+(w[2]?" Draws: "+w[2]+".":"")+(done?" Average length: "+(len/done).toFixed(0)+" moves.":"");
+    render();
+  }
+  function stepSim(){
+    if(me.stop){finish(true);return}
+    var t0=Date.now(),s,m;
+    while(Date.now()-t0<40){
+      s=g[g.length-1];
+      if(s.w>=0){w[s.w]++;done++;len+=s.ply;g=[newState()];if(done>=TOTALG){finish(false);return}continue}
+      if(s.ply<RND){m=randomMove(s);g.push(apply(s,m))}
+      else{m=aiMove(s,lv,true);g.push(m.ns)}
+      adjudicate(g);
+    }
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG;
+    setTimeout(stepSim,0);
+  }
+  stepSim();
+}
+
+/* =============================== 3. INTERFACE =============================== */
+var hist,redo=[],view=null,over,busy,note="",sel=-1,path=[];   // view: null = live position, otherwise the index being reviewed; sel/path: move being entered
+var GREEN="#2e9e4f",GOLD="#e0a800",HI="#e0803a";
+var TILT=.56,SE=TILT,CE=Math.sqrt(1-SE*SE),CAM=40,PRX=.74,PRY=PRX*TILT;   // camera elevation (sine), distance from the board centre
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";sel=-1;path=[];render();
+}
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if($("mode").value==="ai"){
+    j=k;while(j>=0&&j<Ln.length&&Ln[j].w<0&&Ln[j].turn!==+$("side").value)j+=dir;
+    if(j>=0&&j<Ln.length)k=j;
+  }
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";sel=-1;path=[];over=false;render();maybeAI();
+}
+function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").value}
+function start(){
+  $("gsub").textContent=GAME.subtitle();
+  hist=[newState()];redo=[];view=null;note="";sel=-1;path=[];$("level").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI();
+}
+// projection: a perspective camera in front of the board, looking down at it; X across (0..12), Y depth (0 = front edge)
+// the board is first turned ROT degrees anticlockwise (seen from above) about its centre, so stacks do not hide the cell behind them
+var ROT=10*Math.PI/180,RC=Math.cos(ROT),RS=Math.sin(ROT);
+function RX(X,Y){return (X-6)*RC-(Y-6)*RS}
+function RY(X,Y){return (X-6)*RS+(Y-6)*RC}
+function DD(X,Y){return RY(X,Y)*CE+CAM}   // distance from the camera along its line of sight
+function PX(X,Y){return RX(X,Y)*CAM/DD(X,Y)}
+function PY(X,Y){return -RY(X,Y)*SE*CAM/DD(X,Y)}
+function cX(i){return i%6*2+1}
+function cY(i){return (i/6|0)*2+1}
+function sx(i){return PX(cX(i),cY(i))}
+function sy(i){return PY(cX(i),cY(i))}
+function KS(i){return CAM/DD(cX(i),cY(i))}   // size of things standing on cell i: nearer cells look bigger
+function TF(i){var x=sx(i).toFixed(3),y=sy(i).toFixed(3),k=KS(i).toFixed(4);return' transform="translate('+x+' '+y+') scale('+k+') translate('+(-x)+' '+(-y)+')"'}
+var ORDER=[];for(var _i=0;_i<NP;_i++)ORDER.push(_i);ORDER.sort(function(a,b){return RY(cX(b),cY(b))-RY(cX(a),cY(a))});
+function pal(c){return c===2?GAME.neutral:GAME.sides[c]}
+function thick(n){return Math.min(.24,3.2/n)}
+function topY(i,n,lift){return sy(i)-KS(i)*((lift||0)+n*thick(n))}
+function poly(pts){return pts.map(function(p){return PX(p[0],p[1]).toFixed(3)+","+PY(p[0],p[1]).toFixed(3)}).join(" ")}
+// a stack drawn as checker-like cylinders, bottom piece first
+function drawStack(h,i,x,lab,lift){
+  var n=x.length,th=thick(n),cx=sx(i),y0,y1,j,p,cy=sy(i)-(lift||0);
+  h.push('<g data-i="'+i+'" style="cursor:pointer"'+TF(i)+'>');
+  if(!lift)h.push('<ellipse cx="'+(cx+.06)+'" cy="'+(cy+.08)+'" rx="'+(PRX+.04)+'" ry="'+(PRY+.03)+'" fill="#000" fill-opacity=".25"/>');
+  for(j=0;j<n;j++){p=pal(+x.charAt(j));y0=cy-j*th;y1=y0-th;
+    h.push('<path d="M'+(cx-PRX)+' '+y1+'V'+y0+'A'+PRX+' '+PRY+' 0 0 0 '+(cx+PRX)+' '+y0+'V'+y1+'Z" fill="'+p.side+'" stroke="'+p.edge+'" stroke-width=".03"/>');
+    if(th>.12)h.push('<path d="M'+(cx-PRX)+' '+(y0-th*.45)+'A'+PRX+' '+PRY+' 0 0 0 '+(cx+PRX)+' '+(y0-th*.45)+'" fill="none" stroke="'+p.ring+'" stroke-width=".025" stroke-opacity=".7"/>');
+  }
+  p=pal(+x.charAt(n-1));y1=cy-n*th;
+  h.push('<ellipse cx="'+cx+'" cy="'+y1+'" rx="'+PRX+'" ry="'+PRY+'" fill="'+p.top+'" stroke="'+p.edge+'" stroke-width=".035"/>');
+  h.push('<ellipse cx="'+cx+'" cy="'+y1+'" rx="'+(PRX*.68)+'" ry="'+(PRY*.68)+'" fill="none" stroke="'+p.ring+'" stroke-width=".06"/>');
+  h.push('<ellipse cx="'+cx+'" cy="'+y1+'" rx="'+(PRX*.4)+'" ry="'+(PRY*.4)+'" fill="none" stroke="'+p.ring+'" stroke-width=".035" stroke-opacity=".8"/>');
+  h.push('<ellipse cx="'+(cx-PRX*.3)+'" cy="'+(y1-PRY*.35)+'" rx="'+(PRX*.28)+'" ry="'+(PRY*.14)+'" fill="#fff" fill-opacity="'+(p===GAME.sides[1]?.3:.18)+'" transform="rotate(-12 '+(cx-PRX*.3)+' '+(y1-PRY*.35)+')"/>');
+  if(n>1&&lab)h.push('<text x="'+(cx+PRX+.1)+'" y="'+(y1-.05)+'" font-size=".46" font-weight="700" text-anchor="start" dominant-baseline="central" fill="#2a2620" stroke="#fffaf0" stroke-width=".12" paint-order="stroke" pointer-events="none">'+n+'</text>');
+  h.push('</g>');
+}
+function baseRing(h,i,col,w,dash,fill){h.push('<ellipse cx="'+sx(i)+'" cy="'+sy(i)+'" rx="'+(PRX+.17)+'" ry="'+(PRY+.12)+'" fill="'+(fill?col:"none")+'"'+(fill?' fill-opacity=".25"':'')+' stroke="'+col+'" stroke-width="'+w+'"'+(dash?' stroke-dasharray=".14 .1" stroke-opacity=".8"':'')+TF(i)+' pointer-events="none"/>')}
+function pathLine(h,cells,col,w,op){h.push('<polyline points="'+cells.map(function(c){return sx(c).toFixed(3)+","+sy(c).toFixed(3)}).join(" ")+'" fill="none" stroke="'+col+'" stroke-width="'+w+'" stroke-linejoin="round" stroke-linecap="round" stroke-opacity="'+op+'" pointer-events="none"/>')}
+// preview of a move being entered: the board with the checkers dropped so far, and the checkers still in hand
+function preview(s){var st=s.st.slice(),hand=st[sel],k;st[sel]="";for(k=0;k<path.length;k++)st[path[k]]+=hand.charAt(k);
+  return{st:st,rest:hand.slice(path.length),pos:path.length?path[path.length-1]:sel}}
+var VB=(function(){var c=[[-1.7,-1.7],[13.7,-1.7],[13.7,13.7],[-1.7,13.7]],xs=c.map(function(p){return PX(p[0],p[1])}),ys=c.map(function(p){return PY(p[0],p[1])});
+  var x0=Math.min.apply(0,xs)-.3,x1=Math.max.apply(0,xs)+.3,y0=Math.min.apply(0,ys)-3.2,y1=Math.max.apply(0,ys)+.9;return[x0,y0,x1-x0,y1-y0].map(function(v){return v.toFixed(2)}).join(" ")})();
+function render(){
+  var br=browsing(),s=shown(),sd=GAME.sides,h=[],P=s.turn,i,k,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,mv=s.mv,HL=$("showLast").checked;
+  over=s.w>=0;
+  var canAct=!br&&!over&&humanTurn()&&!busy&&!sim,pv=canAct&&sel>=0?preview(s):null,st=pv?pv.st:s.st,nxt=pv?nextCells(sel,path):[];
+  h.push('<svg viewBox="'+VB+'" role="img" aria-label="Pilare board">');
+  // wooden board slab with a visible front edge, wood grain and the cell grid
+  var E=-.7,F=12.7,slab=[[E,E],[F,E],[F,F],[E,F]];
+  h.push('<polygon points="'+poly(slab)+'" fill="#9c7444" stroke="#7a5630" stroke-width=".05" stroke-linejoin="round" transform="translate(0 .45)"/>');
+  h.push('<polygon points="'+poly(slab)+'" fill="#e6cc9c" stroke="#b08b5a" stroke-width=".06" stroke-linejoin="round"/>');
+  [.6,1.7,2.4,3.9,4.6,5.8,7.1,7.7,8.9,10.2,10.9,12.1].forEach(function(y,k){var a=[[E+.1,y],[(E+F)/2,y+(k%3-1)*.18],[F-.1,y+(k%2?.12:-.1)]];
+    h.push('<polyline points="'+poly(a)+'" fill="none" stroke="#c9a46e" stroke-width="'+(k%3?.05:.08)+'" stroke-opacity=".55" pointer-events="none"/>')});
+  for(k=0;k<=6;k++){h.push('<polyline points="'+poly([[k*2,0],[k*2,12]])+'" stroke="#9a7445" stroke-width=".06" fill="none"/>');
+    h.push('<polyline points="'+poly([[0,k*2],[12,k*2]])+'" stroke="#9a7445" stroke-width=".06" fill="none"/>')}
+  (function(){   // coordinates: column letters a-f along the front edge, row numbers 1-6 on the left edge
+    function lab(X,Y,t){h.push('<text x="'+PX(X,Y)+'" y="'+PY(X,Y)+'" font-size=".62" text-anchor="middle" dominant-baseline="central" fill="var(--mute)" pointer-events="none">'+t+'</text>')}
+    for(k=0;k<6;k++){lab(k*2+1,-1.6,String.fromCharCode(97+k));lab(-1.4,k*2+1,k+1)}
+  })();
+  // hit areas for every cell
+  for(i=0;i<NP;i++){var X=cX(i)-1,Y=cY(i)-1;h.push('<polygon data-i="'+i+'" points="'+poly([[X,Y],[X+2,Y],[X+2,Y+2],[X,Y+2]])+'" fill="#000" fill-opacity="0" style="cursor:pointer"/>')}
+  // markers under the pieces: last move, movable stacks, the move being entered
+  if(HL&&mv&&!pv){baseRing(h,mv.f,GOLD,.08,true);mv.p.forEach(function(c){baseRing(h,c,GOLD,.08)})}
+  if(HL&&canAct&&!pv)for(i=0;i<NP;i++)if(topOf(s.st[i])===P)baseRing(h,i,GREEN,.06,true);
+  if(HL&&pv){baseRing(h,sel,HI,.09,false,true);path.forEach(function(c){baseRing(h,c,HI,.06)})}
+  for(k=0;k<NP;k++){i=ORDER[k];if(st[i])drawStack(h,i,st[i],true)}
+  if(HL&&mv&&!pv){pathLine(h,[mv.f].concat(mv.p),GOLD,.1,.85);var e=mv.p[mv.p.length-1];
+    if(s.st[e])h.push('<ellipse cx="'+sx(e)+'" cy="'+topY(e,s.st[e].length)+'" rx="'+(PRX+.05)*KS(e)+'" ry="'+(PRY+.04)*KS(e)+'" fill="none" stroke="'+GOLD+'" stroke-width=".1" pointer-events="none"/>')}
+  if(pv){
+    if(HL&&path.length)pathLine(h,[sel].concat(path),HI,.09,.85);
+    var lift=(st[pv.pos]?st[pv.pos].length*thick(st[pv.pos].length):0)+.9;
+    drawStack(h,pv.pos,pv.rest,true,lift);
+    if(HL)h.push('<ellipse cx="'+sx(pv.pos)+'" cy="'+(sy(pv.pos)-lift)+'" rx="'+(PRX+.1)+'" ry="'+(PRY+.08)+'" fill="none" stroke="'+HI+'" stroke-width=".07" stroke-dasharray=".14 .1"'+TF(pv.pos)+' pointer-events="none"/>');
+    if(HL)nxt.forEach(function(t){var n=st[t]?st[t].length:0;h.push('<circle cx="'+sx(t)+'" cy="'+(n?topY(t,n):sy(t))+'" r="'+(.2*KS(t))+'" fill="'+GREEN+'" fill-opacity=".9" stroke="#fff" stroke-width=".05" pointer-events="none"/>')});
+  }
+  h.push('</svg>');
+  $("board").innerHTML=h.join("");
+  var names=sd.map(function(x){return x.name}),stt;
+  for(i=0;i<2;i++){var tt=GAME.stats(s,i);$("s"+i).textContent=tt.big;$("d"+i).textContent=tt.text;
+    $("p"+i).className="pl"+(!over&&s.turn===i?" on":"")}
+  if(br)stt="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)stt=s.w===2?"Game over: a draw.":"Game over: "+names[s.w]+" wins.";
+  else if(!humanTurn())stt=names[P]+" to move (computer thinking…)";
+  else if(pv)stt=names[P]+": drop the next checker on a cell next to "+pname(pv.pos)+" ("+pv.rest.length+" of "+s.st[sel].length+" left).";
+  else stt=names[P]+" to move: pick a stack with "+names[P].toLowerCase()+" on top.";
+  $("status").textContent=stt;
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT;
+}
+function play(ns){hist.push(ns);adjudicate(hist);redo=[];note="";sel=-1;path=[];render();maybeAI()}
+function click(i){
+  if(over||busy||sim||browsing()||!humanTurn())return;
+  var s=cur(),P=s.turn,x=s.st[i],pos;note="";
+  if(sel<0){
+    if(x&&topOf(x)===P){sel=i;path=[]}
+    else note=!x?"That cell is empty: pick a stack with "+nameOf(P).toLowerCase()+" on top.":"That stack has "+(topOf(x)===2?"a neutral charcoal checker":nameOf(topOf(x)).toLowerCase())+" on top: you can only move stacks topped by "+nameOf(P).toLowerCase()+".";
+    render();return;
+  }
+  pos=path.length?path[path.length-1]:sel;
+  if(i===pos){if(path.length)path.pop();else sel=-1;render();return}
+  if(nextCells(sel,path).indexOf(i)>=0){
+    path.push(i);
+    if(path.length===s.st[sel].length){var m={f:sel,p:path.slice()};play(apply(s,m));return}
+    render();return;
+  }
+  if(!path.length&&x&&topOf(x)===P){sel=i;render();return}
+  note=path.length&&i===(path.length>=2?path[path.length-2]:sel)?"You cannot go straight back to the cell you just came from.":"The next checker must go on a cell next to "+pname(pos)+" (up, down, left or right).";
+  render();
+}
+function maybeAI(){
+  if(over||sim||$("mode").value!=="ai"||cur().turn===+$("side").value)return;
+  busy=true;render();
+  setTimeout(function(){
+    var c=cur(),m=aiMove(c,+$("level").value);busy=false;
+    if(m){hist.push(m.ns);adjudicate(hist);redo=[]}
+    render();maybeAI();
+  },60);
+}
+build();
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+function li(x){return"<li>"+(typeof x==="string"?x:x.t+"<ul>"+x.sub.map(li).join("")+"</ul>")+"</li>"}
+$("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+$("side").innerHTML=GAME.sides.map(function(x,i){return'<option value="'+i+'">You are '+x.name+(i?"":" (first)")+'</option>'}).join("");
+for(var i=0;i<2;i++)$("n"+i).textContent=GAME.sides[i].name;
+$("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
+document.addEventListener("keydown",function(e){if(e.key==="Escape"&&sel>=0){sel=-1;path=[];note="";render()}});
+$("new").onclick=start;$("sim").onclick=runSim;$("showLast").onchange=render;
+$("mode").onchange=$("side").onchange=start;
+function aiSide(){return $("mode").value==="ai"&&cur().turn!==+$("side").value}
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  hist.push(redo.pop());
+  while(redo.length&&aiSide())hist.push(redo.pop());
+  note="";sel=-1;path=[];render();
+};
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;note="";sel=-1;path=[];render();maybeAI();
+};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+start();
+})();
+</script>
+</body>
+</html>
