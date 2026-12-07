@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Auction Go</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--cell:#dfe3cf;--edge:#b9bfa3;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1080px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:860px){.layout{grid-template-columns:minmax(0,600px) minmax(300px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:100%;max-width:600px;margin:0 auto;touch-action:manipulation}
+#board .sl{cursor:pointer}
+#board .sl .pv{opacity:0;transition:opacity .08s}
+#board .sl:hover .pv{opacity:.55}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+#army{gap:6px}
+#auc{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 12px}
+#auc .lbl{color:var(--mute);font-size:.9rem;width:100%}
+</style>
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend">Every move is preceded by an auction for the right to make it, shown in the panel beside the board. Bid, accept or raise there; then the auction winner clicks an empty point to place a stone (hovering shows where it would go) or passes. If the winner passes, the opponent may place a stone for free or pass too, which ends the game. The gold ring marks the last stone placed; dashed gold rings mark stones it captured.</p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="size" aria-label="Board size"><option value="3x5" selected>3×5 board</option><option value="4x4">4×4 board</option><option value="4x5">4×5 board</option><option value="5x5">5×5 board</option><option value="5x6">5×6 board</option><option value="6x6">6×6 board</option></select>
+</div>
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <select id="side" aria-label="Your side"></select>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One step back" title="One step back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Step 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One step forward" title="One step forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last step" title="Go to the last step"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+  <label class="f"><input type="checkbox" id="showLast" checked> Show highlights</label>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="status" aria-live="polite"></div>
+<div class="bar" id="auc" role="group" aria-label="Auction">
+  <span class="lbl" id="aucl"></span>
+  <input id="bidv" type="number" aria-label="Bid">
+  <button class="ctl primary" id="bBid">Bid</button>
+  <button class="ctl" id="bAcc">Accept</button>
+</div>
+<div class="bar"><button class="ctl" id="pass">Pass</button></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening moves <input id="simR" type="number" min="0" max="20" value="2"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - Auction Go rules: Go captures, superko, area scoring, and an auction before every move
+   2. ENGINE           - "mean value" search (each move goes to the auction winner), bidding from the tempo value, simulations
+   3. INTERFACE        - SVG board, auction panel, click handling, controls
+   Board: RW rows × CL columns of points, cell c = y*CL+x, y=0 at the top. b[c]: 0 empty, 1 Black, 2 White.
+   cr: Black's net credit (White's is −cr); superko compares board + cr. It ends in ½ after the first auction, so it is never 0 again.
+   Phases: "b1" opener bids, "b2" responder accepts or raises, "mv" auction winner places or passes,
+           "fr" after the winner passed, the opponent places for free or passes (which ends the game).
+   A state is {b,cr,ph,turn,op,bid,na:auctions done,key,par,mv,ev,w,sc}. Every action is one history step.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var RW=3,CL=5,NC,ADJ,MK,LB,MKN=0;
+var GAME={
+  title:"Auction Go",
+  subtitle:function(){return "Bill Taylor and João Pedro Neto (2015). Go where the right to make each move is auctioned. "+RW+"×"+CL+" board, area scoring plus net credit."},
+  sides:[{name:"Black"},{name:"White"}],
+  rules:[
+  {h:"Go",items:[
+    "The rules are those of Go, on a board of 3 rows by 5 columns (also 4×4, 4×5, 5×5, 5×6 and 6×6). The board starts empty.",
+    "A placed stone that leaves enemy groups (stones of one colour joined orthogonally) with no empty orthogonal neighbour (liberty) captures them. Suicide is not allowed.",
+    "Positional superko: the game state is the whole-board position together with the net credit. A stone may not be placed if it recreates an earlier game state, that is, the same position with the same net credit. The same position may recur if the credit has changed.",
+    "There is no komi."]},
+  {h:"The auction",items:[
+    "The right to make each move on the board is bid for. There are at most two bids per move: the opener bids, then the other player either accepts (the opener wins) or raises to a higher bid (the raiser wins). The winner pays the winning bid to the opponent.",
+    "First auction: Black opens, and bids must be a whole number plus half (½, 1½, 2½…).",
+    "Later auctions: bids are whole numbers, 0 or more, and the opener is the player with the positive net credit. Because of the half from the first auction, exactly one player always has positive net credit.",
+    "Bids are capped at the number of points on the board.",
+    "The auction winner then places a stone or passes (the bid is paid either way). If the winner passes, the opponent may place a stone for free, or pass too."]},
+  {h:"End and score",items:[
+    "If both players pass (the winner, then the opponent), the game ends and is scored as it stands; stones on the board all count as alive.",
+    "Each player scores their area (stones on the board plus empty points surrounded only by their stones) plus their net credit, if positive. The half point means there are no draws."]}],
+  stats:function(s,i){var a=area(s.b),c=i?-s.cr:s.cr;
+    return{big:fmt(a[i]+Math.max(0,c)),text:"· area "+a[i]+" · credit "+fmt(c,1)}},
+  describe:function(s){return s.ev||""}
+};
+function fmt(v,sg){var n=Math.abs(v),w=Math.floor(n+1e-9),h=n-w>.25,t=(w||!h?w:"")+(h?"½":"");return (v<0?"−":sg&&v>0?"+":"")+t}
+function build(r,c){
+  RW=r;CL=c;NC=r*c;ADJ=[];var i,x,y;
+  for(i=0;i<NC;i++){x=i%CL;y=(i/CL)|0;var a=[];if(x>0)a.push(i-1);if(x<CL-1)a.push(i+1);if(y>0)a.push(i-CL);if(y<RW-1)a.push(i+CL);ADJ.push(a)}
+  MK=new Int32Array(NC);LB=new Int32Array(NC);MKN=0;
+}
+function cn(c){return String.fromCharCode(97+c%CL)+(RW-((c/CL)|0))}
+function keyOf(b){return String.fromCharCode.apply(null,b)}
+function group(b,c){
+  var col=b[c],st=[c],h,i,a,n,lib=0;MKN++;MK[c]=MKN;
+  for(h=0;h<st.length;h++){a=ADJ[st[h]];for(i=0;i<a.length;i++){n=a[i];
+    if(b[n]===0){if(LB[n]!==MKN){LB[n]=MKN;lib++}}else if(b[n]===col&&MK[n]!==MKN){MK[n]=MKN;st.push(n)}}}
+  return{st:st,lib:lib};
+}
+// place a stone of player P on c; returns {b,gone} or null (occupied / suicide)
+function placeB(b,c,P){
+  if(b[c])return null;
+  var nb=b.slice(),p=P+1,a=ADJ[c],gone=[],i,j,g;nb[c]=p;
+  for(i=0;i<a.length;i++)if(nb[a[i]]===3-p){g=group(nb,a[i]);if(!g.lib)for(j=0;j<g.st.length;j++){nb[g.st[j]]=0;gone.push(g.st[j])}}
+  if(!gone.length&&!group(nb,c).lib)return null;
+  return{b:nb,gone:gone};
+}
+// area: stones plus empty regions bordered only by one colour
+function area(b){
+  var s=[0,0],seen=new Uint8Array(NC),c,h,i,q,n,t;
+  for(c=0;c<NC;c++){if(b[c]){s[b[c]-1]++;continue}if(seen[c])continue;
+    q=[c];seen[c]=1;t=0;
+    for(h=0;h<q.length;h++){var a=ADJ[q[h]];for(i=0;i<a.length;i++){n=a[i];if(!b[n]){if(!seen[n]){seen[n]=1;q.push(n)}}else t|=b[n]}}
+    if(t===1)s[0]+=q.length;else if(t===2)s[1]+=q.length}
+  return s;
+}
+function areaDiff(b){var a=area(b);return a[0]-a[1]}
+function opener(cr){return cr>0?0:1}
+function cap(){return NC}
+function mk(par,o){var s={b:par.b,cr:par.cr,ph:par.ph,turn:par.turn,op:par.op,bid:par.bid,na:par.na,key:par.key,par:par,mv:null,ev:"",w:-1,sc:null,pl:par.pl};for(var k in o)s[k]=o[k];return s}
+function newState(){var b=new Uint8Array(NC);return{b:b,cr:0,ph:"b1",turn:0,op:0,bid:0,na:0,key:keyOf(b),par:null,mv:null,ev:"",w:-1,sc:null,pl:null}}
+function seenSet(s){var S=new Set();for(var t=s;t;t=t.par)S.add(t.key+"|"+t.cr);return S}   // superko state: board plus net credit
+function nm(P){return GAME.sides[P].name}
+function bidOk(s,v){   // is v a legal bid now?
+  if(!(v>=0)||v>cap())return false;
+  var half=s.na===0,fr=Math.abs(v-Math.floor(v)-.5)<1e-9;
+  if(half?!fr:Math.floor(v)!==v)return false;
+  if(s.ph==="b2")return v>=s.bid+1-1e-9;
+  return half?v>=.5:v>=0;
+}
+function minBid(s){return s.ph==="b2"?s.bid+1:s.na===0?.5:0}
+// actions: {t:"bid",v} {t:"accept"} {t:"raise",v} {t:"place",c} {t:"pass"}
+function apply(s,m,seen){
+  var P=s.turn,Q=1-P,ns,r;
+  if(m.t==="bid"){if(s.ph!=="b1"||!bidOk(s,m.v))return null;
+    return mk(s,{ph:"b2",turn:Q,bid:m.v,mv:m,ev:nm(P)+" opened the auction with a bid of "+fmt(m.v)+"."})}
+  if(m.t==="accept"||m.t==="raise"){if(s.ph!=="b2")return null;
+    var W=m.t==="accept"?Q:P,v=m.t==="accept"?s.bid:m.v;
+    if(m.t==="raise"&&!bidOk(s,v))return null;
+    return mk(s,{ph:"mv",turn:W,bid:v,cr:s.cr+(W===0?-v:v),na:s.na+1,mv:m,
+      ev:(m.t==="accept"?nm(P)+" accepted: "+nm(W)+" pays "+fmt(v)+" and wins the move.":nm(P)+" raised to "+fmt(v)+" and wins the move, paying "+fmt(v)+".")})}
+  if(m.t==="place"){if(s.ph!=="mv"&&s.ph!=="fr")return null;
+    r=placeB(s.b,m.c,P);if(!r)return null;var k=keyOf(r.b);
+    if((seen||seenSet(s)).has(k+"|"+s.cr))return"ko";
+    var o=opener(s.cr);
+    return mk(s,{b:r.b,key:k,ph:"b1",turn:o,op:o,bid:0,mv:{t:"place",c:m.c,gone:r.gone,by:P},pl:{c:m.c,gone:r.gone},
+      ev:nm(P)+(s.ph==="fr"?" placed a free stone at ":" placed a stone at ")+cn(m.c)+(r.gone.length?", capturing "+r.gone.length+" stone"+(r.gone.length>1?"s":""):"")+"."})}
+  if(m.t==="pass"){
+    if(s.ph==="mv")return mk(s,{ph:"fr",turn:Q,mv:m,ev:nm(P)+" won the move but passed. "+nm(Q)+" may place a stone for free, or pass to end the game."});
+    if(s.ph==="fr"){ns=mk(s,{mv:m});var a=area(s.b),t=[a[0]+Math.max(0,s.cr),a[1]+Math.max(0,-s.cr)];
+      ns.sc=t;ns.w=t[0]>t[1]?0:1;ns.ev=nm(P)+" passed too: the game is over. Black "+fmt(t[0])+" (area "+a[0]+(s.cr>0?" + credit "+fmt(s.cr):"")+"), White "+fmt(t[1])+" (area "+a[1]+(s.cr<0?" + credit "+fmt(-s.cr):"")+").";return ns}
+  }
+  return null;
+}
+function legalPlaces(s,seen){var o=[];seen=seen||seenSet(s);for(var c=0;c<NC;c++)if(!s.b[c]){var r=apply(s,{t:"place",c:c},seen);if(r&&r!=="ko")o.push({c:c,ns:r})}return o}
+
+/* ================================ 2. ENGINE ================================ */
+// Score margins are from Black's view: margin = area(Black) − area(White) + cr, so credit is additive and
+// the board part can be searched on its own. Because the next move goes to whoever wins the auction, the
+// value of a position "before the auction" is the mean of Black's best result moving and White's best result moving.
+var BEAM=[0,99,12,9],NOISE=[0,1.6,.35,0],DEAD,memo,nodes;
+// static estimate (Black − White): stones (half for groups in atari) plus empty points nearer to one colour
+function stat(b){
+  var v=0,c,i,h,n,d0=new Int16Array(NC).fill(99),d1=new Int16Array(NC).fill(99),q0=[],q1=[],done=new Uint8Array(NC);
+  for(c=0;c<NC;c++)if(b[c]&&!done[c]){var g=group(b,c),w=g.lib<2?.4:1,sg=b[c]===1?1:-1;for(i=0;i<g.st.length;i++)done[g.st[i]]=1;v+=sg*w*g.st.length}
+  for(c=0;c<NC;c++){if(b[c]===1){d0[c]=0;q0.push(c)}else if(b[c]===2){d1[c]=0;q1.push(c)}}
+  function bfs(q,d){for(h=0;h<q.length;h++){var a=ADJ[q[h]];for(i=0;i<a.length;i++){n=a[i];if(!b[n]&&d[n]>d[q[h]]+1){d[n]=d[q[h]]+1;q.push(n)}}}}
+  bfs(q0,d0);bfs(q1,d1);
+  for(c=0;c<NC;c++)if(!b[c]){var dn=Math.min(d0[c],d1[c]),df=Math.abs(d0[c]-d1[c]),w2=(dn<2?.9:dn<3?.6:.35)*(df>1?1:.8);if(d0[c]<d1[c])v+=w2;else if(d1[c]<d0[c])v-=w2}
+  return v;
+}
+function kids(b,P){var o=[];for(var c=0;c<NC;c++)if(!b[c]){var r=placeB(b,c,P);if(r)o.push(r.b)}return o}
+function TO(){if((++nodes&255)===0&&Date.now()>DEAD)throw"t"}
+// returns [bestB, bestW, mean] for a board, depth d, beam K
+function node(b,d,K){
+  if(d===0){var v=stat(b);return[v,v,v]}
+  var k=keyOf(b)+"|"+d,m=memo.get(k);if(m)return m;TO();
+  var E=areaDiff(b),r=[0,1].map(function(P){var ch=kids(b,P);
+      if(ch.length>K&&d>1){ch=ch.map(function(x){return{b:x,v:stat(x)}});ch.sort(function(a,z){return P?a.v-z.v:z.v-a.v});ch=ch.slice(0,K).map(function(x){return x.b})}
+      var best=P?1e9:-1e9;ch.forEach(function(x){var v=node(x,d-1,K)[2];if(P?v<best:v>best)best=v});return best});
+  var bB=Math.max(r[0],Math.min(r[1],E)),bW=Math.min(r[1],Math.max(r[0],E));
+  m=[bB,bW,(bB+bW)/2];memo.set(k,m);return m;
+}
+// root analysis with iterative deepening: values of each legal placement and of passing, for both colours
+function analyse(s,lv,ms){
+  var seen=seenSet(s),b=s.b,E=areaDiff(b),res=null,d,P;
+  DEAD=Date.now()+ms;nodes=0;
+  var opts=[0,1].map(function(P){return legalPlaces({b:b,cr:s.cr,ph:"mv",turn:P,par:s,na:s.na,key:s.key},seen).map(function(x){return x.c})});
+  var maxD=lv===1?2:40,emp=0;for(var q=0;q<NC;q++)if(!b[q])emp++;
+  for(d=1;d<=maxD;d++){
+    memo=new Map();
+    try{
+      var vals=opts.map(function(L,P){return L.map(function(c){return node(placeB(b,c,P).b,d-1,BEAM[lv])[2]})});
+      var bestP=vals.map(function(V,P){var x=P?1e9:-1e9;V.forEach(function(v){if(P?v<x:v>x)x=v});return x});
+      res={d:d,opts:opts,vals:vals,E:E,best:bestP,
+        bB:Math.max(bestP[0],Math.min(bestP[1],E)),bW:Math.min(bestP[1],Math.max(bestP[0],E))};
+      if(d>emp+3)break;
+    }catch(e){if(e!=="t")throw e;break}
+  }
+  return res;
+}
+var cache={k:"",a:null};
+function analysis(s,lv,ms){var k=s.key+"|"+s.cr+"|"+lv+"|"+seenSet(s).size;if(cache.k===k)return cache.a;var a=analyse(s,lv,ms);cache={k:k,a:a};return a}
+function thinkMs(lv,simm){return simm?[0,30,120,250][lv]:[0,150,2500,4400][lv]}
+function aiMove(s,simm){
+  var lv=+$("level").value,P=s.turn,sg=P?-1:1,ns=NOISE[lv],a=analysis(s,lv,thinkMs(lv,simm)),rnd=function(){return (Math.random()-.5)*2*ns};
+  if(s.ph==="b1"||s.ph==="b2"){
+    var T=a.bB-a.bW+rnd(),mn=minBid(s),half=s.na===0,v;
+    if(s.ph==="b1"){   // bid about half the tempo, so the opponent gains nothing by raising
+      v=half?Math.max(.5,Math.round((T-1)/2-.5)+.5):Math.max(0,Math.ceil((T-1)/2-.001));
+      v=Math.min(v,half?cap()-.5:cap());return{t:"bid",v:v};
+    }
+    // responder: raise by the minimum if winning the move is worth more than both bids together
+    return (mn+s.bid<T-1e-9&&mn<=cap())?{t:"raise",v:mn}:{t:"accept"};
+  }
+  // placing: compare each placement with passing
+  var L=a.opts[P],V=a.vals[P],best=-1e9,pick={t:"pass"},pv;
+  pv=s.ph==="fr"?a.E:(P?Math.max(a.best[0],a.E):Math.min(a.best[1],a.E));
+  best=sg*pv+(s.ph==="fr"?.01:0)+rnd()*.3;   // a tiny preference for ending a settled game
+  for(var i=0;i<L.length;i++){var v2=sg*V[i]+rnd();if(v2>best+1e-9){best=v2;pick={t:"place",c:L[i]}}}
+  return pick;
+}
+var sim=null,LOCK=["size","mode","side","level","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast","bidv","bBid","bAcc","pass"];
+function runSim(){   // computer vs computer, to look for first/second-player advantage
+  if(sim){sim.stop=true;return}
+  var CAP=NC*12,me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?2:+$("simR").value)),
+      done=0,w=[0,0],un=0,marg=0,g=newState(),plies=0,rp=0,lvName=$("level").options[$("level").selectedIndex].text,names=GAME.sides.map(function(x){return x.name});
+  LOCK.forEach(function(i){$(i).disabled=true});
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function finish(stopped){
+    sim=null;$("sim").textContent="Simulation";
+    ["size","mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("side").disabled=$("mode").value==="2p";
+    var mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games on "+RW+"×"+CL+" at "+lvName+" level (computer vs computer, shortened thinking time), first "+RND+" stones placed at random.\n"+
+      "First player ("+names[0]+", opens the first auction) won "+pc(w[0])+" ("+w[0]+" games, margin ±"+mg+" points at 95% confidence). Second player ("+names[1]+") won "+pc(w[1])+" ("+w[1]+" games)."+
+      (done?" Average winning margin "+(marg/done).toFixed(1)+".":"")+(un?" Unfinished: "+un+".":"");
+    render();
+  }
+  function stepSim(){
+    if(me.stop){finish(true);return}
+    var t0=Date.now(),m,ns;
+    while(Date.now()-t0<40){
+      if(g.w>=0||plies>=CAP){
+        if(g.w>=0){w[g.w]++;marg+=Math.abs(g.sc[0]-g.sc[1])}else un++;
+        done++;g=newState();plies=0;rp=0;
+        if(done>=TOTALG){finish(false);return}
+        continue;
+      }
+      if((g.ph==="mv"||g.ph==="fr")&&rp<RND){var L=legalPlaces(g);if(L.length){g=L[Math.floor(Math.random()*L.length)].ns;rp++;plies++;continue}}
+      m=aiMove(g,true);ns=apply(g,m);if(!ns||ns==="ko")ns=apply(g,{t:"pass"})||apply(g,{t:"accept"})||apply(g,{t:"bid",v:minBid(g)});
+      g=ns;plies++;
+    }
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG;
+    setTimeout(stepSim,0);
+  }
+  stepSim();
+}
+
+/* =============================== 3. INTERFACE =============================== */
+var hist,redo=[],view=null,over,busy,note="";
+var GOLD="#e0a800",R=.46;
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";render();
+}
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if($("mode").value==="ai"){
+    j=k;while(j>=0&&j<Ln.length&&Ln[j].w<0&&Ln[j].turn!==+$("side").value)j+=dir;
+    if(j>=0&&j<Ln.length)k=j;
+  }
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";over=false;render();maybeAI();
+}
+function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").value}
+function start(){
+  var z=$("size").value.split("x");build(+z[0],+z[1]);cache={k:"",a:null};
+  $("gsub").textContent=GAME.subtitle();
+  hist=[newState()];redo=[];view=null;note="";$("level").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI();
+}
+function XX(c){return c%CL}function YY(c){return (c/CL)|0}
+function stone(x,y,P,op){
+  return'<circle cx="'+x+'" cy="'+y+'" r="'+R+'" fill="url(#'+(P?"gW":"gB")+')" stroke="'+(P?"#9aa0aa":"#000")+'" stroke-width=".02" filter="url(#fSh)" pointer-events="none"'+(op?' opacity="'+op+'"':'')+'/>';
+}
+function ring(x,y,col,r,dash){return'<circle cx="'+x+'" cy="'+y+'" r="'+r+'" fill="none" stroke="'+col+'" stroke-width=".07"'+(dash?' stroke-dasharray="'+dash+'"':'')+' pointer-events="none"/>'}
+function render(){
+  var br=browsing(),s=shown(),sd=GAME.sides,h=[],P=s.turn,i,c,x,y,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,HL=$("showLast").checked,
+      LX=CL-1,LY=RW-1,M=1.25,W=LX+2*M,H=LY+2*M;
+  over=s.w>=0;
+  h.push('<svg viewBox="'+(-M)+' '+(-M)+' '+W+' '+H+'" role="img" aria-label="Auction Go board">');
+  h.push('<defs><radialGradient id="gB" cx=".35" cy=".3" r=".75"><stop offset="0" stop-color="#6a6a6a"/><stop offset=".35" stop-color="#2a2a2a"/><stop offset="1" stop-color="#0a0a0a"/></radialGradient>'+
+    '<radialGradient id="gW" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#ffffff"/><stop offset=".55" stop-color="#eef0f4"/><stop offset="1" stop-color="#b9bec8"/></radialGradient>'+
+    '<linearGradient id="gWood" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#EDBE78"/><stop offset=".5" stop-color="#E6B26A"/><stop offset="1" stop-color="#DDA65C"/></linearGradient>'+
+    '<filter id="fGrain" x="0" y="0" width="1" height="1"><feTurbulence type="fractalNoise" baseFrequency=".9 .035" numOctaves="2" seed="7"/><feColorMatrix values="0 0 0 0 .45  0 0 0 0 .28  0 0 0 0 .1  0 0 0 .55 -.18"/><feComposite in2="SourceGraphic" operator="in"/></filter>'+
+    '<filter id="fSh" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx=".05" dy=".07" stdDeviation=".05" flood-color="#000" flood-opacity=".4"/></filter></defs>');
+  h.push('<rect x="'+(-M)+'" y="'+(-M)+'" width="'+W+'" height="'+H+'" rx=".2" fill="url(#gWood)" pointer-events="none"/>');
+  h.push('<rect x="'+(-M)+'" y="'+(-M)+'" width="'+W+'" height="'+H+'" rx=".2" fill="#fff" filter="url(#fGrain)" pointer-events="none"/>');
+  for(i=0;i<RW;i++)h.push('<line x1="0" y1="'+i+'" x2="'+LX+'" y2="'+i+'" stroke="#6b4a22" stroke-width=".035" pointer-events="none"/>');
+  for(i=0;i<CL;i++)h.push('<line x1="'+i+'" y1="0" x2="'+i+'" y2="'+LY+'" stroke="#6b4a22" stroke-width=".035" pointer-events="none"/>');
+  (function(){   // coordinates: letters = columns, numbers = rows, row 1 at the bottom
+    function lab(x,y,t){h.push('<text x="'+x+'" y="'+y+'" font-size=".3" text-anchor="middle" dominant-baseline="central" fill="#6b4a22" pointer-events="none">'+t+'</text>')}
+    for(var q=0;q<CL;q++){var Lt=String.fromCharCode(97+q);lab(q,-.85,Lt);lab(q,LY+.85,Lt)}
+    for(q=0;q<RW;q++){lab(-.85,q,RW-q);lab(LX+.85,q,RW-q)}
+  })();
+  for(c=0;c<NC;c++)if(s.b[c])h.push(stone(XX(c),YY(c),s.b[c]-1));
+  var canAct=!br&&!over&&humanTurn()&&!busy&&!sim,placing=canAct&&(s.ph==="mv"||s.ph==="fr"),drops={};
+  if(placing)legalPlaces(s).forEach(function(m){drops[m.c]=1});
+  if(HL&&s.pl){var pl=s.pl;if(s.b[pl.c])h.push(ring(XX(pl.c),YY(pl.c),GOLD,R+.05));
+    pl.gone.forEach(function(c){if(!s.b[c])h.push(ring(XX(c),YY(c),GOLD,.3,".1 .07"))})}
+  for(c=0;c<NC;c++){x=XX(c);y=YY(c);
+    h.push('<g class="sl" data-i="'+c+'">'+(HL&&drops[c]?'<g class="pv">'+stone(x,y,P)+'</g>':'')+'<rect x="'+(x-.5)+'" y="'+(y-.5)+'" width="1" height="1" fill="#000" fill-opacity="0"/></g>');
+  }
+  h.push('</svg>');
+  $("board").innerHTML=h.join("");
+  var names=sd.map(function(x){return x.name}),st,al="";
+  for(i=0;i<2;i++){var tt=GAME.stats(s,i);$("s"+i).textContent=tt.big;$("d"+i).textContent=tt.text;
+    $("p"+i).className="pl"+(!over&&s.turn===i?" on":"")}
+  var half=s.na===0,unit=half?"a whole number plus ½":"a whole number";
+  if(br)st="Reviewing history (step "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)st="Game over: "+names[s.w]+" wins "+fmt(s.sc[s.w])+" to "+fmt(s.sc[1-s.w])+".";
+  else if(!humanTurn())st=names[P]+(s.ph==="b1"?" opens the auction":s.ph==="b2"?" answers the bid of "+fmt(s.bid):s.ph==="mv"?" won the move":" may take a free move")+" (computer thinking…)";
+  else if(s.ph==="b1")st=names[P]+(half?" opens the first auction":" opens the auction (positive net credit)")+": bid "+unit+" for the next move.";
+  else if(s.ph==="b2")st=names[P]+": accept "+names[1-P]+"’s bid of "+fmt(s.bid)+" (they pay you and move), or raise to "+fmt(s.bid+1)+" or more (you pay and move).";
+  else if(s.ph==="mv")st=names[P]+" won the move: place a stone, or pass ("+names[1-P]+" may then move for free).";
+  else st=names[P]+": "+names[1-P]+" passed. Place a free stone, or pass to end the game.";
+  $("status").textContent=st;
+  // auction panel
+  var bidding=canAct&&(s.ph==="b1"||s.ph==="b2"),mn=minBid(s),inp=$("bidv");
+  $("auc").style.display=!br&&!over&&(s.ph==="b1"||s.ph==="b2")?"flex":"none";
+  if(s.ph==="b1"||s.ph==="b2"){
+    $("aucl").textContent=(half?"First auction":"Auction "+(s.na+1))+" · "+(s.ph==="b1"?names[P]+" opens":names[1-P]+" bid "+fmt(s.bid)+", "+names[P]+" to answer")+" · bids are "+unit+", at most "+fmt(half?cap()-.5:cap());
+    if(inp.dataset.k!==s.key+s.ph+s.na){inp.dataset.k=s.key+s.ph+s.na;inp.value=mn}
+    inp.min=mn;inp.step=1;inp.max=half?cap()-.5:cap();
+    $("bBid").textContent=s.ph==="b1"?"Bid":"Raise";
+    $("bAcc").style.display=s.ph==="b2"?"":"none";$("bAcc").textContent="Accept "+fmt(s.bid);
+  }
+  inp.disabled=$("bBid").disabled=$("bAcc").disabled=!bidding||lock;
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("pass").disabled=lock||!placing;
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Step "+kk+" of "+nT;
+}
+function play(ns){hist.push(ns);redo=[];note="";render();maybeAI()}
+function act(m){
+  if(over||busy||browsing()||!humanTurn()||sim)return;
+  var s=cur(),r=apply(s,m);note="";
+  if(r==="ko"){note="Superko: that stone would repeat an earlier position with the same net credit.";render();return}
+  if(!r){
+    if(m.t==="place")note=s.ph!=="mv"&&s.ph!=="fr"?"Settle the auction first: the right to place this stone is bid for.":s.b[m.c]?"That point is taken.":"Suicide is not allowed: that stone’s group would have no liberties.";
+    else note="That bid is not allowed: bids "+(s.na===0?"in the first auction must be a whole number plus ½":"must be whole numbers")+", at least "+fmt(minBid(s))+" and at most "+fmt(s.na===0?cap()-.5:cap())+".";
+    render();return}
+  play(r);
+}
+function maybeAI(){
+  if(over||$("mode").value!=="ai"||cur().turn===+$("side").value)return;
+  busy=true;render();
+  setTimeout(function(){
+    var c=cur(),m=aiMove(c),ns=apply(c,m);if(!ns||ns==="ko")ns=apply(c,{t:"pass"})||apply(c,{t:"accept"});busy=false;
+    hist.push(ns);redo=[];
+    render();maybeAI();
+  },60);
+}
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+function li(x){return"<li>"+(typeof x==="string"?x:"<b>"+x.t+"</b><ul>"+x.sub.map(li).join("")+"</ul>")+"</li>"}
+$("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+$("side").innerHTML=GAME.sides.map(function(x,i){return'<option value="'+i+'">You are '+x.name+(i?"":" (first)")+'</option>'}).join("");
+for(var i=0;i<2;i++)$("n"+i).textContent=GAME.sides[i].name;
+$("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)act({t:"place",c:+t.getAttribute("data-i")})};
+$("bBid").onclick=function(){var v=parseFloat($("bidv").value);act({t:cur().ph==="b1"?"bid":"raise",v:v})};
+$("bidv").onkeydown=function(e){if(e.key==="Enter")$("bBid").onclick()};
+$("bAcc").onclick=function(){act({t:"accept"})};
+$("pass").onclick=function(){act({t:"pass"})};
+$("showLast").onchange=function(){render()};
+$("new").onclick=start;$("sim").onclick=runSim;
+$("mode").onchange=$("side").onchange=$("size").onchange=start;
+function aiSide(){return $("mode").value==="ai"&&cur().turn!==+$("side").value}
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  hist.push(redo.pop());
+  while(redo.length&&aiSide())hist.push(redo.pop());
+  note="";render();
+};
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;note="";render();maybeAI();
+};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+start();
+})();
+</script>
+</body>
+</html>
