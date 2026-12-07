@@ -1,0 +1,511 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Lynx</title>
+<meta name="claude:search" content="A two-player connection board game in the Dots and Boxes family. Players draw lines between dots; a line that seals off an area colours every box in it, and Orange links top to bottom while Grey links left to right. Play a friend or a computer opponent at three levels on a light dot grid.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--cell:#dfe3cf;--edge:#b9bfa3;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1080px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:860px){.layout{grid-template-columns:minmax(0,600px) minmax(300px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:100%;max-width:600px;margin:0 auto;touch-action:manipulation}
+#board .sl{cursor:pointer}
+#board .sl .pv{opacity:0;transition:opacity .08s}
+#board .sl:hover .pv{opacity:.55}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+</style>
+
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend">Click between two neighbouring dots to draw a line; hovering shows where it would go. When your line seals off an area of boxes from the board’s open edge, every box in it takes your colour. Orange links the orange edges (top and bottom), Grey the grey edges (left and right). The gold outline marks the last line and the boxes it claimed. Untick “Show highlights” to show only the board, lines and boxes.</p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="size" aria-label="Board size"><option value="8" selected>8×8 dots · 49 boxes</option><option value="7">7×7 dots · 36 boxes</option></select>
+</div>
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <select id="side" aria-label="Your side"></select>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+  <label class="f"><input type="checkbox" id="showLast" checked> Show highlights</label>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="status" aria-live="polite"></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening moves <input id="simR" type="number" min="0" max="20" value="4"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - Lynx rules, grid geometry, enclosure and connection tests, move generation
+   2. ENGINE           - computer opponent (alpha-beta with a claim quiescence search, connection-distance evaluation), simulations
+   3. INTERFACE        - SVG board, click handling, controls
+   Grid: D×D dots (x,y) 0..B with B=D-1, y=0 is the top row. B×B boxes, box b=(r,c) has id r*B+c.
+   Lines: horizontal h(r,c) r 0..B, c 0..B-1 -> id r*B+c; vertical v(r,c) r 0..B-1, c 0..B -> id H+r*D+c, H=D*B.
+   The open area: unclaimed boxes joined to each other and to the outside through lines not yet drawn. A line that cuts a group
+   of boxes off from the outside claims that whole group for its player (one line can cut off at most one group).
+   A move is {j:line, ns:resulting state}. Every move is one line; the turn always passes.
+   A state is {e:lines (0 empty, 1 Orange, 2 Grey), bx:box owner (0 none, 1 Orange, 2 Grey), dg:lines at each dot, turn,
+               w:winner (-1 none, 0 Orange, 1 Grey), path:winning chain, mv:{to:[line], by, cl:claimed boxes}, ev}.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var D=8,B,H,E,NB,EX,EY,EHZ,EB,BE,ED,PE,BPE,NBR,ZE,ZB;
+var GAME={
+  title:"Lynx",
+  subtitle:function(){return "Dan Troyka and Cameron Browne (2004). "+D+"×"+D+" dots, "+NB+" boxes. Draw lines, seal off areas to colour them, and link your two edges with a chain of your boxes."},
+  sides:[{name:"Orange",color:"#E8822A",tint:"#F6C9A0"},{name:"Grey",color:"#6E7B86",tint:"#C9D0D6"}],
+  rules:[
+  {h:"Board",items:[
+    "A square grid of 8×8 dots (7×7 boxes). A smaller 7×7-dot board (6×6 boxes) can also be chosen. The board starts with no lines.",
+    "The top and bottom edges belong to Orange; the left and right edges belong to Grey."]},
+  {h:"Objective",items:[
+    "Orange wins by making a chain of orthogonally connected orange boxes from the top edge to the bottom edge. Grey wins with a chain of grey boxes from the left edge to the right edge.",
+    "Boxes in a chain only need to be side by side; a line between two boxes of the same colour does not break the chain.",
+    "Draws are impossible: both chains cannot exist together, and the board always fills before play could stall."]},
+  {h:"Play",items:[
+    "Orange moves first. Players take turns drawing one horizontal or vertical line between two neighbouring dots that are not yet joined. Every turn is exactly one line, whatever it claims.",
+    "If the line encloses an area, that is, a group of boxes now entirely surrounded by lines of either colour (the board edge counts only where a line has been drawn on it), every box in that area takes the colour of the player who drew it.",
+    "Forbidden: a fourth line at the same dot (so at most three of the four lines around an inner dot may be drawn).",
+    "Forbidden: a line inside an enclosed area, between two boxes that are already coloured."]},
+  {h:"Tips",items:[
+    "Drawing the line that leaves an area with a single open gap hands that area to your opponent, who closes it on the next move. Like Dots and Boxes, both players try to avoid making such pockets unless the pocket is useless to the opponent.",
+    "Tall areas favour Orange and wide areas favour Grey, whoever ends up claiming them: Orange likes vertical lines and Grey likes horizontal ones.",
+    "A gap whose closing line would be the fourth at a dot can never be closed, so areas next to it stay open longer."]}],
+  stats:function(s,i){var n=0,k;for(k=0;k<E;k++)if(s.e[k]===i+1)n++;var b=0;for(k=0;k<NB;k++)if(s.bx[k]===i+1)b++;
+    return{big:b,text:"boxes · "+n+" lines"}},
+  describe:function(s){return s.ev||""}
+};
+function rnd32(){return(Math.random()*4294967296)|0}
+function build(d){
+  D=d;B=d-1;H=D*B;E=2*D*B;NB=B*B;EX=[];EY=[];EHZ=[];EB=[];BE=[];ED=[];PE=[];BPE=[];NBR=[];ZE=[new Int32Array(E),new Int32Array(E)];ZB=[];
+  var r,c,j,b;
+  for(r=0;r<=B;r++)for(c=0;c<B;c++){EX.push(c);EY.push(r);EHZ.push(true);EB.push([]);ED.push([r*D+c,r*D+c+1])}
+  for(r=0;r<B;r++)for(c=0;c<=B;c++){EX.push(c);EY.push(r);EHZ.push(false);EB.push([]);ED.push([r*D+c,(r+1)*D+c])}
+  for(r=0;r<B;r++)for(c=0;c<B;c++){b=r*B+c;var es=[r*B+c,(r+1)*B+c,H+r*D+c,H+r*D+c+1];BE.push(es);BPE.push([]);NBR.push([]);es.forEach(function(e){EB[e].push(b)})}
+  for(j=0;j<E;j++){if(EB[j].length===1){PE.push(j);BPE[EB[j][0]].push(j)}else{NBR[EB[j][0]].push(EB[j][1],j);NBR[EB[j][1]].push(EB[j][0],j)}
+    ZE[0][j]=rnd32();ZE[1][j]=rnd32()}
+  for(var p=0;p<4;p++){ZB.push(new Int32Array(NB));for(b=0;b<NB;b++)ZB[p][b]=rnd32()}
+}
+function cn(x,y){return String.fromCharCode(97+x)+(D-y)}
+function dname(d){return cn(d%D,Math.floor(d/D))}
+function ename(j){return cn(EX[j],EY[j])+"–"+(EHZ[j]?cn(EX[j]+1,EY[j]):cn(EX[j],EY[j]+1))}
+function nameOf(P){return GAME.sides[P].name}
+function across(j,b){var A=EB[j];return A.length<2?-1:A[0]===b?A[1]:A[0]}
+function newState(){return{e:new Uint8Array(E),bx:new Uint8Array(NB),dg:new Uint8Array(D*D),turn:0,w:-1,path:null,mv:null,ev:""}}
+// why line j may not be drawn ("" when legal)
+function whyNot(o,bx,dg,j){
+  if(o[j])return"There is already a line there.";
+  for(var k=0;k<EB[j].length;k++)if(bx[EB[j][k]])return"That gap is inside an enclosed area: no more lines may be drawn there.";
+  for(k=0;k<2;k++)if(dg[ED[j][k]]>=3)return"Dot "+dname(ED[j][k])+" already has three lines: a fourth is forbidden.";
+  return"";
+}
+function canDraw(o,bx,dg,j){
+  if(o[j]||dg[ED[j][0]]>=3||dg[ED[j][1]]>=3)return false;
+  for(var k=0;k<EB[j].length;k++)if(bx[EB[j][k]])return false;
+  return true;
+}
+// after line j is drawn: the group of unclaimed boxes it cut off from the outside, or null. Uses a stamp array to avoid allocation.
+var STAMP=new Int32Array(256),SGEN=0,STK=new Int32Array(256),OUTL=[];
+function cutOff(o,bx,j){
+  var A=EB[j];
+  for(var a=0;a<A.length;a++){var r=flood(o,bx,A[a]);if(r)return r}
+  return null;
+}
+function flood(o,bx,s){
+  if(bx[s])return null;
+  SGEN++;var sp=0,n=0,x,k,ee,y,L=OUTL;L.length=0;STAMP[s]=SGEN;STK[sp++]=s;
+  while(sp){x=STK[--sp];L.push(x);
+    var pp=BPE[x];for(k=0;k<pp.length;k++)if(!o[pp[k]])return null;
+    var nb=NBR[x];for(k=0;k<nb.length;k+=2){ee=nb[k+1];if(o[ee])continue;y=nb[k];if(!bx[y]&&STAMP[y]!==SGEN){STAMP[y]=SGEN;STK[sp++]=y}}
+  }
+  return L.slice();
+}
+// a chain of P's boxes linking P's two edges (Orange: top to bottom, Grey: left to right), or null
+function connPath(bx,P){
+  var me=P+1,par=new Int32Array(NB).fill(-2),q=[],h,x,k,y,i;
+  for(i=0;i<B;i++){x=P===0?i:i*B;if(bx[x]===me){par[x]=-1;q.push(x)}}
+  for(h=0;h<q.length;h++){x=q[h];
+    if(P===0?Math.floor(x/B)===B-1:x%B===B-1){var p=[];while(x>=0){p.push(x);x=par[x]}return p}
+    var nb=NBR[x];for(k=0;k<nb.length;k+=2){y=nb[k];if(bx[y]===me&&par[y]===-2){par[y]=x;q.push(y)}}
+  }
+  return null;
+}
+function place(s,j){
+  var P=s.turn,o=s.e.slice(),bx=s.bx.slice(),dg=s.dg.slice(),k;
+  o[j]=P+1;dg[ED[j][0]]++;dg[ED[j][1]]++;
+  var cl=cutOff(o,bx,j)||[];
+  for(k=0;k<cl.length;k++)bx[cl[k]]=P+1;
+  var path=cl.length?connPath(bx,P):null;
+  var ns={e:o,bx:bx,dg:dg,turn:1-P,w:path?P:-1,path:path,mv:{to:[j],by:P,cl:cl},ev:""};
+  var txt=nameOf(P)+" drew "+ename(j)+(cl.length?" and enclosed "+(cl.length===1?"a box":cl.length+" boxes")+".":".");
+  if(path)txt+=" "+nameOf(P)+" links the "+(P?"left and right":"top and bottom")+" edges and wins!";
+  ns.ev=txt;
+  return{j:j,ns:ns};
+}
+function legal(s){var out=[];if(s.w>=0)return out;for(var j=0;j<E;j++)if(canDraw(s.e,s.bx,s.dg,j))out.push(place(s,j));return out}
+
+/* ================================ 2. ENGINE ================================ */
+// Search works on mutable copies: SO lines drawn (0/1), SB box owners, SD dot degrees, with a Zobrist hash (h1,h2).
+var SO,SB,SD,h1,h2,nodes,deadline,AB,TT=new Map(),HIST,WIN=100000,TL=null;
+function sLoad(s){SO=new Uint8Array(E);SB=s.bx.slice();SD=s.dg.slice();h1=0;h2=0;var j,b;
+  for(j=0;j<E;j++)if(s.e[j]){SO[j]=1;h1^=ZE[0][j];h2^=ZE[1][j]}
+  for(b=0;b<NB;b++)if(SB[b]){h1^=ZB[SB[b]-1][b];h2^=ZB[SB[b]+1][b]}}
+function sMake(j,P){
+  SO[j]=1;SD[ED[j][0]]++;SD[ED[j][1]]++;h1^=ZE[0][j];h2^=ZE[1][j];
+  var cl=cutOff(SO,SB,j);
+  if(cl)for(var k=0;k<cl.length;k++){var b=cl[k];SB[b]=P+1;h1^=ZB[P][b];h2^=ZB[P+2][b]}
+  return cl;
+}
+function sUndo(j,P,cl){
+  SO[j]=0;SD[ED[j][0]]--;SD[ED[j][1]]--;h1^=ZE[0][j];h2^=ZE[1][j];
+  if(cl)for(var k=0;k<cl.length;k++){var b=cl[k];SB[b]=0;h1^=ZB[P][b];h2^=ZB[P+2][b]}
+}
+// lines that would enclose something now: bridges of the graph (unclaimed boxes + outside, joined by undrawn lines)
+var TD,TLw,TIME=0;
+function bridges(){
+  var out=[];if(!TD||TD.length!==NB+1){TD=new Int32Array(NB+1);TLw=new Int32Array(NB+1)}
+  TD.fill(0);TIME=0;
+  var OUT=NB;
+  function adj(x,f){var k,e;
+    if(x===OUT){for(k=0;k<PE.length;k++){e=PE[k];if(!SO[e]&&!SB[EB[e][0]])f(EB[e][0],e)}return}
+    var pp=BPE[x];for(k=0;k<pp.length;k++)if(!SO[pp[k]])f(OUT,pp[k]);
+    var nb=NBR[x];for(k=0;k<nb.length;k+=2)if(!SO[nb[k+1]]&&!SB[nb[k]])f(nb[k],nb[k+1]);
+  }
+  function dfs(x,pe){TD[x]=TLw[x]=++TIME;
+    adj(x,function(y,e){if(e===pe)return;
+      if(!TD[y]){dfs(y,e);if(TLw[y]<TLw[x])TLw[x]=TLw[y];if(TLw[y]>TD[x])out.push(e)}
+      else if(TD[y]<TLw[x])TLw[x]=TD[y]});
+  }
+  dfs(OUT,-1);
+  return out;
+}
+// connection distance for P (half-box units): own box 0, empty box 2, plus 1 to cross a drawn line between two empty boxes
+var DQ=[],DIST=new Int32Array(256);
+function dist(P){
+  var me=P+1,INF=1e6,i,x,k,y,c,dd,maxd=6*NB+8,best=INF;
+  while(DQ.length<maxd+4)DQ.push([]);
+  for(i=0;i<NB;i++)DIST[i]=INF;
+  for(i=0;i<B;i++){x=P===0?i:i*B;c=SB[x]===me?0:SB[x]?INF:2;if(c<DIST[x]){DIST[x]=c;DQ[c].push(x)}}
+  for(dd=0;dd<=maxd;dd++){var q=DQ[dd];
+    for(var qi=0;qi<q.length;qi++){x=q[qi];if(DIST[x]!==dd)continue;
+      if(P===0?Math.floor(x/B)===B-1:x%B===B-1){if(dd<best)best=dd;continue}
+      var nb=NBR[x];for(k=0;k<nb.length;k+=2){y=nb[k];if(SB[y]&&SB[y]!==me)continue;
+        c=SB[y]===me?0:2;if(SO[nb[k+1]]&&!SB[x]&&!SB[y])c++;
+        var nd=dd+c;if(nd<DIST[y]){DIST[y]=nd;DQ[nd].push(y)}}
+    }
+    q.length=0;
+    if(best<=dd){for(var z=dd+1;z<=maxd;z++)DQ[z].length=0;break}
+  }
+  return best;
+}
+function evalS(P){var a=dist(P),b=dist(1-P);if(a>=1e6)return -WIN/2;if(b>=1e6)return WIN/2;return (b-a)*10}
+function won(P){return connPath(SB,P)!==null}
+function qs(alpha,beta,P,ply,qd){
+  if((++nodes&1023)===0&&Date.now()>deadline)AB=true;
+  if(AB)return 0;
+  var stand=evalS(P);
+  if(stand>=beta||qd>=4)return stand;
+  if(stand>alpha)alpha=stand;
+  var br=bridges(),i,j,cl,v;
+  for(i=0;i<br.length;i++){j=br[i];if(!canDraw(SO,SB,SD,j))continue;
+    cl=sMake(j,P);
+    v=cl&&won(P)?WIN-ply:-qs(-beta,-alpha,1-P,ply+1,qd+1);
+    sUndo(j,P,cl);if(AB)return 0;
+    if(v>alpha){alpha=v;if(v>=beta)break}
+  }
+  return alpha;
+}
+function genMoves(ttm){
+  var br=bridges(),isb=new Uint8Array(E),i,L=[],sc=[];
+  for(i=0;i<br.length;i++)isb[br[i]]=1;
+  for(var j=0;j<E;j++)if(canDraw(SO,SB,SD,j)){L.push(j);sc.push((j===ttm?1e9:0)+(isb[j]?1e7:0)+HIST[j])}
+  var idx=L.map(function(_,k){return k}).sort(function(a,b){return sc[b]-sc[a]});
+  return idx.map(function(k){return L[k]});
+}
+function nega(depth,alpha,beta,P,ply){
+  if((++nodes&1023)===0&&Date.now()>deadline)AB=true;
+  if(AB)return 0;
+  if(depth<=0)return qs(alpha,beta,P,ply,0);
+  var key=h1+":"+h2,t=TT.get(key),ttm=-1,a0=alpha;
+  if(t){ttm=t.m;if(t.d>=depth){if(t.f===0)return t.v;if(t.f===1&&t.v>=beta)return t.v;if(t.f===2&&t.v<=alpha)return t.v}}
+  var L=genMoves(ttm),best=-1e9,bm=-1,i,j,cl,v;
+  if(!L.length)return evalS(P);
+  for(i=0;i<L.length;i++){j=L[i];
+    cl=sMake(j,P);
+    v=cl&&won(P)?WIN-ply:-nega(depth-1,-beta,-alpha,1-P,ply+1);
+    sUndo(j,P,cl);if(AB)return 0;
+    if(v>best){best=v;bm=j}
+    if(v>alpha)alpha=v;
+    if(alpha>=beta){HIST[j]+=depth*depth;break}
+  }
+  TT.set(key,{d:depth,v:best,m:bm,f:best<=a0?2:best>=beta?1:0});
+  return best;
+}
+function shuffle(a){for(var i=a.length-1;i>0;i--){var k=Math.floor(Math.random()*(i+1)),t=a[i];a[i]=a[k];a[k]=t}return a}
+function search(s,ms,maxD){
+  sLoad(s);var P=s.turn;TT.clear();HIST=new Int32Array(E);nodes=0;AB=false;deadline=Date.now()+ms;
+  var root=[],j;for(j=0;j<E;j++)if(canDraw(SO,SB,SD,j))root.push(j);
+  if(!root.length)return null;
+  shuffle(root);
+  var br=bridges(),isb={};br.forEach(function(e){isb[e]=1});
+  root.sort(function(a,b){return(isb[b]?1:0)-(isb[a]?1:0)});
+  var bestM=root[0],scores=null;
+  for(var d=1;d<=maxD;d++){
+    var alpha=-1e9,bm=-1,sc=[],cl,v;
+    for(var i=0;i<root.length;i++){j=root[i];
+      cl=sMake(j,P);
+      v=cl&&won(P)?WIN:-nega(d-1,-1e9,maxD===1?1e9:-alpha,1-P,1);
+      sUndo(j,P,cl);if(AB)break;
+      sc.push([j,v]);if(v>alpha){alpha=v;bm=j}
+    }
+    if(AB){if(bm>=0&&(d===1||alpha>scores.best))bestM=bm;break}
+    bestM=bm;scores={best:alpha,list:sc};
+    root.splice(root.indexOf(bm),1);root.unshift(bm);
+    if(alpha>=WIN-50||alpha<=-WIN+50)break;
+  }
+  return{m:bestM,s:scores};
+}
+function aiMove(s){
+  if(s.w>=0)return null;
+  var lv=+$("level").value,L=[],j,r;
+  for(j=0;j<E;j++)if(canDraw(s.e,s.bx,s.dg,j))L.push(j);
+  if(!L.length)return null;
+  if(lv===1){   // Easy: one ply plus claims, choosing loosely among the good moves, sometimes at random
+    if(Math.random()<.2)return place(s,L[Math.floor(Math.random()*L.length)]);
+    r=search(s,TL||600,1);if(!r.s)return place(s,r.m);
+    var ok=r.s.list.filter(function(x){return x[1]>=r.s.best-30||x[1]>=WIN-50});
+    if(r.s.best>=WIN-50)ok=r.s.list.filter(function(x){return x[1]>=WIN-50});
+    return place(s,ok[Math.floor(Math.random()*ok.length)][0]);
+  }
+  r=lv===2?search(s,TL||2500,3):search(s,TL||4500,30);
+  return place(s,r.m);
+}
+var sim=null,LOCK=["size","mode","side","level","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast"];
+function runSim(){   // computer vs computer, to look for first/second-player advantage
+  if(sim){sim.stop=true;return}
+  var CAP=E+5,me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
+      done=0,w=[0,0,0],un=0,g=newState(),plies=0,lvName=$("level").options[$("level").selectedIndex].text,nm=GAME.sides.map(function(x){return x.name});
+  LOCK.forEach(function(i){$(i).disabled=true});
+  TL=+$("level").value===1?100:+$("level").value===2?150:250;
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function finish(stopped){
+    sim=null;TL=null;$("sim").textContent="Simulation";
+    ["size","mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("side").disabled=$("mode").value==="2p";
+    var mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games on "+D+"×"+D+" dots at "+lvName+" level (computer vs computer, shorter thinking time), first "+RND+" lines random.\n"+
+      "First player ("+nm[0]+") won "+pc(w[0])+" ("+w[0]+" games, margin ±"+mg+" points at 95% confidence). Second player ("+nm[1]+") won "+pc(w[1])+" ("+w[1]+" games)."+(un?" Unfinished: "+un+".":"");
+    render();
+  }
+  function stepSim(){
+    if(me.stop){finish(true);return}
+    var t0=Date.now(),m,L,j;
+    while(Date.now()-t0<40){
+      if(g.w>=0||plies>=CAP){
+        if(g.w>=0)w[g.w]++;else un++;
+        done++;g=newState();plies=0;
+        if(done>=TOTALG){finish(false);return}
+        continue;
+      }
+      if(plies<RND){L=[];for(j=0;j<E;j++)if(canDraw(g.e,g.bx,g.dg,j))L.push(j);m=L.length?place(g,L[Math.floor(Math.random()*L.length)]):null}
+      else m=aiMove(g);
+      if(!m){plies=CAP;continue}
+      g=m.ns;plies++;
+    }
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG;
+    setTimeout(stepSim,0);
+  }
+  stepSim();
+}
+
+/* =============================== 3. INTERFACE =============================== */
+var hist,redo=[],view=null,over,busy,note="";   // view: null = live position, otherwise the index being reviewed
+var GOLD="#e0a800",DW=.15,GAP=0;
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}   // every position, including those that can still be redone
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";render();
+}
+// Undo/Redo while reviewing: leave review and play on from the reviewed position (in computer mode, from the nearest position where it is the human's turn)
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if($("mode").value==="ai"){
+    j=k;while(j>=0&&j<Ln.length&&Ln[j].w<0&&Ln[j].turn!==+$("side").value)j+=dir;
+    if(j>=0&&j<Ln.length)k=j;
+  }
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";over=false;render();maybeAI();
+}
+function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").value}
+function start(){
+  build(+$("size").value);
+  $("gsub").textContent=GAME.subtitle();
+  hist=[newState()];redo=[];view=null;note="";$("level").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI();
+}
+function eseg(j,g){var x=EX[j],y=EY[j];return EHZ[j]?'x1="'+(x+g)+'" y1="'+y+'" x2="'+(x+1-g)+'" y2="'+y+'"':'x1="'+x+'" y1="'+(y+g)+'" x2="'+x+'" y2="'+(y+1-g)+'"'}
+function render(){
+  var br=browsing(),s=shown(),sd=GAME.sides,h=[],P=s.turn,i,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,mv=s.mv,M=1.2,HL=$("showLast").checked;
+  over=s.w>=0;
+  h.push('<svg viewBox="'+(-M)+' '+(-M)+' '+(B+2*M)+' '+(B+2*M)+'" role="img" aria-label="Lynx board">');
+  h.push('<rect x="-.75" y="-.75" width="'+(B+1.5)+'" height="'+(B+1.5)+'" rx=".2" fill="#f2f2f2" stroke="#dcdcdc" stroke-width=".03"/>');
+  // goal edges: orange top and bottom, grey left and right
+  var EO=.42,EW=.13;
+  h.push('<line x1="0" y1="'+(-EO)+'" x2="'+B+'" y2="'+(-EO)+'" stroke="'+sd[0].color+'" stroke-width="'+EW+'" stroke-linecap="round"/>');
+  h.push('<line x1="0" y1="'+(B+EO)+'" x2="'+B+'" y2="'+(B+EO)+'" stroke="'+sd[0].color+'" stroke-width="'+EW+'" stroke-linecap="round"/>');
+  h.push('<line x1="'+(-EO)+'" y1="0" x2="'+(-EO)+'" y2="'+B+'" stroke="'+sd[1].color+'" stroke-width="'+EW+'" stroke-linecap="round"/>');
+  h.push('<line x1="'+(B+EO)+'" y1="0" x2="'+(B+EO)+'" y2="'+B+'" stroke="'+sd[1].color+'" stroke-width="'+EW+'" stroke-linecap="round"/>');
+  (function(){   // coordinates: letters = columns (top and bottom), numbers = rows (left and right), row 1 at the bottom
+    var fs=.2+B*.015;
+    function lab(x,y,t){h.push('<text x="'+x+'" y="'+y+'" font-size="'+fs+'" text-anchor="middle" dominant-baseline="central" fill="var(--mute)" pointer-events="none">'+t+'</text>')}
+    for(var k=0;k<=B;k++){var Lt=String.fromCharCode(97+k);lab(k,-.98,Lt);lab(k,B+.98,Lt);lab(-.98,k,D-k);lab(B+.98,k,D-k)}
+  })();
+  // claimed boxes: full cells, so an enclosed area reads as one coloured block
+  for(i=0;i<NB;i++)if(s.bx[i])h.push('<rect x="'+(i%B)+'" y="'+Math.floor(i/B)+'" width="1" height="1" fill="'+sd[s.bx[i]-1].tint+'"/>');
+  var canAct=!br&&!over&&humanTurn()&&!busy,last=mv&&HL?mv.to:[];
+  // boxes claimed by the last line, and the winning chain
+  if(HL&&mv)mv.cl.forEach(function(b){h.push('<rect x="'+(b%B+.16)+'" y="'+(Math.floor(b/B)+.16)+'" width=".68" height=".68" rx=".08" fill="none" stroke="'+GOLD+'" stroke-width=".05"/>')});
+  if(HL&&s.path)s.path.forEach(function(b){h.push('<circle cx="'+(b%B+.5)+'" cy="'+(Math.floor(b/B)+.5)+'" r=".13" fill="'+sd[s.w].color+'" stroke="'+GOLD+'" stroke-width=".05"/>')});
+  // lines
+  for(i=0;i<E;i++)if(s.e[i]&&last.indexOf(i)>=0)h.push('<line '+eseg(i,-.03)+' stroke="'+GOLD+'" stroke-width="'+(DW+.11)+'" stroke-linecap="round"/>');
+  for(i=0;i<E;i++)if(s.e[i])h.push('<line '+eseg(i,GAP)+' stroke="'+sd[s.e[i]-1].color+'" stroke-width="'+DW+'"/>');
+  // dots
+  for(var y=0;y<=B;y++)for(var x=0;x<=B;x++)h.push('<circle cx="'+x+'" cy="'+y+'" r=".085" fill="#111"/>');
+  // click targets: one diamond per empty gap outside the coloured areas, with a hover preview where the line is allowed
+  if(canAct)for(i=0;i<E;i++)if(!s.e[i]&&!EB[i].some(function(b){return s.bx[b]})){var mx=EX[i]+(EHZ[i]?.5:0),my=EY[i]+(EHZ[i]?0:.5),d=.5,ok=canDraw(s.e,s.bx,s.dg,i);
+    h.push('<g class="sl" data-i="'+i+'"'+(ok?'':' style="cursor:not-allowed"')+'>'+(HL&&ok?'<line class="pv" '+eseg(i,GAP)+' stroke="'+sd[P].color+'" stroke-width="'+DW+'"/>':'')+
+      '<polygon points="'+(mx-d)+','+my+' '+mx+','+(my-d)+' '+(mx+d)+','+my+' '+mx+','+(my+d)+'" fill="#000" fill-opacity="0"/></g>');
+  }
+  h.push('</svg>');
+  $("board").innerHTML=h.join("");
+  var names=sd.map(function(x){return x.name}),st;
+  for(i=0;i<2;i++){var t=GAME.stats(s,i);$("s"+i).textContent=t.big;$("d"+i).textContent=t.text;
+    $("p"+i).className="pl"+(!over&&s.turn===i?" on":"")}
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)st="Game over: "+names[s.w]+" wins, linking the "+(s.w?"left and right":"top and bottom")+" edges.";
+  else if(!humanTurn())st=names[P]+" to move (computer thinking…)";
+  else st=names[P]+" to move: draw a line.";
+  $("status").textContent=st;
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT;
+}
+function play(ns){hist.push(ns);redo=[];note="";render();maybeAI()}
+function click(i){
+  if(over||busy||browsing()||!humanTurn())return;
+  var s=cur(),why=whyNot(s.e,s.bx,s.dg,i);note="";
+  if(why){note=why;render();return}
+  play(place(s,i).ns);
+}
+function maybeAI(){
+  if(over||$("mode").value!=="ai"||cur().turn===+$("side").value)return;
+  busy=true;render();
+  setTimeout(function(){
+    var c=cur(),m=aiMove(c);busy=false;
+    if(m){hist.push(m.ns);redo=[]}
+    render();maybeAI();
+  },60);
+}
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+function li(x){return"<li>"+(typeof x==="string"?x:x.t+"<ul>"+x.sub.map(li).join("")+"</ul>")+"</li>"}
+$("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+$("side").innerHTML=GAME.sides.map(function(x,i){return'<option value="'+i+'">You are '+x.name+(i?"":" (first)")+'</option>'}).join("");
+for(var i=0;i<2;i++)$("n"+i).textContent=GAME.sides[i].name;
+$("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
+$("new").onclick=start;$("sim").onclick=runSim;$("showLast").onchange=render;
+$("mode").onchange=$("side").onchange=$("size").onchange=start;
+function aiSide(){return $("mode").value==="ai"&&cur().turn!==+$("side").value}
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  hist.push(redo.pop());
+  while(redo.length&&aiSide())hist.push(redo.pop());
+  note="";render();
+};
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;note="";render();maybeAI();
+};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+start();
+})();
+</script>
+</body>
+</html>
