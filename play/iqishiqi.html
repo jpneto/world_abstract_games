@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Iqishiqi</title>
+<meta name="claude:search" content="Iqishiqi, a two-player abstract game on a hexagonal board with 169 hexes. Both players drop shared light yellow stones that push a magenta ball across the board; Red and Blue each want the ball on their own coloured edges. Has a computer opponent at three levels, undo, history review and a simulation tool. Similar to pushing games like Hex-based ball games.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
 <style>
 :root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--cell:#dfe3cf;--edge:#b9bfa3;--hi:#e0803a;--panel:#fff;--line:#c5cab4;--wood:#dcb875;--cell:#e6e9d6;
@@ -27,6 +28,9 @@ label.chk{display:flex;gap:6px;align-items:center;cursor:pointer;font-size:.95re
 input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
 button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 button.ctl.on{background:var(--hi);border-color:var(--hi);color:#fff}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
 .score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
 .pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline}
 .pl.on{border-color:var(--hi)}
@@ -45,7 +49,7 @@ details li{margin:4px 0}
 <div class="layout">
 <div class="left">
 <div id="board"></div>
-<p class="legend">Click an empty cell to drop a stone; small dots mark legal cells. If the same stone can push the ball in several directions, the possible landing cells are ringed and you click the one you want. The last stone has a dark dot and the ball&rsquo;s last path is dashed.</p>
+<p class="legend">Click an empty cell to drop a stone; small dots mark legal cells. If the same stone can push the ball in several directions, the possible landing cells are ringed and you click the one you want. The last stone has a dark dot and the ball&rsquo;s last path is dashed. Untick &ldquo;Show highlights&rdquo; to hide these marks and the legal-cell dots. The history buttons review earlier positions.</p>
 </div>
 <aside class="right">
 <div class="bar">
@@ -57,6 +61,14 @@ details li{margin:4px 0}
   <button class="ctl primary" id="new">New game</button>
   <button class="ctl" id="undo">Undo</button>
   <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+  <label class="f"><input type="checkbox" id="showHL" checked> Show highlights</label>
 </div>
 <div class="score"><div class="pl" id="p0"><span id="n0"></span></div><div class="pl" id="p1"><span id="n1"></span></div></div>
 <div id="status" aria-live="polite"></div>
@@ -172,7 +184,7 @@ function runSim(){   // computer vs computer, to look for first/second-player ad
   if(sim){sim.stop=true;return}
   var CAP=400,me=sim={stop:false},TOTAL=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?2:+$("simR").value)),
       done=0,wins=[0,0],un=0,g=null,plies=0,len=0,lvName=$("level").options[$("level").selectedIndex].text,
-      ids=["mode","side","level","new","undo","redo","simN","simR"];
+      ids=["mode","side","level","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast","showHL"];
   ids.forEach(function(i){$(i).disabled=true});
   $("sim").textContent="Stop simulation";
   $("simout").textContent="Simulating at "+lvName+" level\u2026 0/"+TOTAL;
@@ -196,15 +208,26 @@ function runSim(){   // computer vs computer, to look for first/second-player ad
   step()}
 
 /* =============================== 3. INTERFACE =============================== */
-var hist,redo=[],over,busy,note="",pend=-1,popts=[];
+var hist,redo=[],view=null,over,busy,note="",pend=-1,popts=[];
 function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;pend=-1;note="";render()}
+function unlock(dir){   // leave review mode: play on from the reviewed position
+  var Ln=line(),k=view,j;
+  if(isAI()){j=k;while(j>=0&&j<Ln.length&&Ln[j].w<0&&Ln[j].turn!==hc())j+=dir;if(j>=0&&j<Ln.length)k=j}
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;pend=-1;note="";over=false;render();maybeAI()}
 function hc(){return+$("side").value}
 function isAI(){return $("mode").value==="ai"}
 function isHuman(s){return!isAI()||s.turn===hc()}
 function pname(c){return isAI()?(c===hc()?"You":"Computer"):GAME.sides[c].name}
 function pverb(c,a,b){return pname(c)==="You"?b:a}
 function start(){
-  hist=[newGame()];redo=[];note="";pend=-1;$("level").disabled=$("side").disabled=!isAI();over=false;busy=false;
+  hist=[newGame()];redo=[];view=null;note="";pend=-1;$("level").disabled=$("side").disabled=!isAI();over=false;busy=false;
   render();maybeAI()}
 var SQ=Math.sqrt(3);
 function X(i){return SQ*(Q[i]+RR[i]/2)}
@@ -224,18 +247,18 @@ function edgeOutline(i){
   o.push(sideLine(i,(k+1)%6,C(k)));o.push(sideLine(i,k,C(k),1));o.push(sideLine(i,k,C(k-1),2));o.push(sideLine(i,(k+5)%6,C(k-1)));
   return o.join("")}
 function render(){
-  var s=cur(),i,g=['<svg viewBox="-13.4 -11.8 26.8 23.6" role="img" aria-label="Iqishiqi board">'];
+  var br=browsing(),s=shown(),HL=$("showHL").checked,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,i,g=['<svg viewBox="-13.4 -11.8 26.8 23.6" role="img" aria-label="Iqishiqi board">'];
   over=s.w>=0;
-  var hu=isHuman(s)&&!over&&!busy&&!sim;
+  var hu=!br&&isHuman(s)&&!over&&!busy&&!sim;
   if(pend>=0&&!hu){pend=-1}
   CELLS.forEach(function(c){g.push('<polygon data-i="'+c+'" points="'+hexPts(c,.97)+'" fill="var(--cell)" stroke="var(--edge)" stroke-width=".06"/>')});
   CELLS.forEach(function(c){g.push(edgeOutline(c))});
   var l=s.lm;
-  if(l)g.push('<path d="M'+X(l.from)+' '+Y(l.from)+'L'+X(l.to)+' '+Y(l.to)+'" stroke="#a0147a" stroke-width=".12" stroke-dasharray=".25 .25" fill="none" pointer-events="none"/>');
+  if(l&&HL)g.push('<path d="M'+X(l.from)+' '+Y(l.from)+'L'+X(l.to)+' '+Y(l.to)+'" stroke="#a0147a" stroke-width=".12" stroke-dasharray=".25 .25" fill="none" pointer-events="none"/>');
   CELLS.forEach(function(c){if(s.st[c])g.push('<circle cx="'+X(c)+'" cy="'+Y(c)+'" r=".62" fill="#f7ec9a" stroke="#a8982f" stroke-width=".07" pointer-events="none"/>')});
-  if(l)g.push('<circle cx="'+X(l.a)+'" cy="'+Y(l.a)+'" r=".14" fill="#333" pointer-events="none"/>');
+  if(l&&HL)g.push('<circle cx="'+X(l.a)+'" cy="'+Y(l.a)+'" r=".14" fill="#333" pointer-events="none"/>');
   g.push('<circle cx="'+X(s.ball)+'" cy="'+Y(s.ball)+'" r=".6" fill="#d0209a" stroke="#6e0f55" stroke-width=".07" pointer-events="none"/><circle cx="'+(X(s.ball)-.2)+'" cy="'+(Y(s.ball)-.2)+'" r=".14" fill="#fff" opacity=".5" pointer-events="none"/>');
-  if(hu&&pend<0)moves(s).forEach(function(m,k,arr){if(!k||arr[k-1].a!==m.a)g.push('<circle cx="'+X(m.a)+'" cy="'+Y(m.a)+'" r=".11" fill="var(--mute)" opacity=".45" pointer-events="none"/>')});
+  if(HL&&hu&&pend<0)moves(s).forEach(function(m,k,arr){if(!k||arr[k-1].a!==m.a)g.push('<circle cx="'+X(m.a)+'" cy="'+Y(m.a)+'" r=".11" fill="var(--mute)" opacity=".45" pointer-events="none"/>')});
   if(pend>=0){
     g.push('<circle cx="'+X(pend)+'" cy="'+Y(pend)+'" r=".62" fill="#f7ec9a" opacity=".55" stroke="var(--hi)" stroke-width=".1" pointer-events="none"/>');
     popts.forEach(function(m){g.push('<circle cx="'+X(m.to)+'" cy="'+Y(m.to)+'" r=".6" fill="#d0209a" opacity=".35" stroke="var(--hi)" stroke-width=".1" pointer-events="none"/>')})}
@@ -243,7 +266,8 @@ function render(){
   var st,c;
   for(i=0;i<2;i++){c=i;$("p"+i).className="pl"+(!over&&s.turn===c?" on":"");$("p"+i).style.borderLeft="8px solid "+GAME.sides[c].color;
     $("n"+i).textContent=isAI()?pname(c)+" \u2013 "+GAME.sides[c].name:GAME.sides[c].name}
-  if(over)st=(s.stuck?pname(1-s.w)+" ("+GAME.sides[1-s.w].name+") "+pverb(1-s.w,"has","have")+" no legal move. ":"")+"Game over: "+pname(s.w)+" ("+GAME.sides[s.w].name+") "+pverb(s.w,"wins","win")+".";
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)st=(s.stuck?pname(1-s.w)+" ("+GAME.sides[1-s.w].name+") "+pverb(1-s.w,"has","have")+" no legal move. ":"")+"Game over: "+pname(s.w)+" ("+GAME.sides[s.w].name+") "+pverb(s.w,"wins","win")+".";
   else{
     st=isHuman(s)?(isAI()?"Your move":GAME.sides[s.turn].name+" to move"):"The computer is thinking\u2026";
     st+=" ("+GAME.sides[s.turn].name+").";
@@ -251,12 +275,15 @@ function render(){
   if(note)st+=" "+note;
   $("status").textContent=st;
   $("last").textContent=GAME.describe(s);
-  $("undo").disabled=hist.length<2||busy||!!sim;
-  $("redo").disabled=!redo.length||busy||!!sim}
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT}
 function play(m){var ns=settle(apply(cur(),m));hist.push(ns);redo=[];pend=-1;note="";render();maybeAI()}
 function click(i){
   var s=cur();
-  if(over||busy||sim||!isHuman(s))return;
+  if(over||busy||sim||browsing()||!isHuman(s))return;
   if(pend>=0){
     if(i===pend){pend=-1;note="";render();return}
     var o=popts.filter(function(m){return m.to===i})[0];
@@ -274,15 +301,23 @@ document.title=GAME.title;$("gtitle").textContent=GAME.title;$("gsub").textConte
 function li(x){return"<li>"+(typeof x==="string"?x:x.t+"<ul>"+x.sub.map(li).join("")+"</ul>")+"</li>"}
 $("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
 $("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
-$("new").onclick=start;$("sim").onclick=runSim;
+$("new").onclick=start;$("sim").onclick=runSim;$("showHL").onchange=render;
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
 $("mode").onchange=$("side").onchange=start;
 $("redo").onclick=function(){
-  if(busy||!redo.length)return;
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
   hist.push(redo.pop());
   while(isAI()&&redo.length&&!isHuman(cur()))hist.push(redo.pop());
   note="";pend=-1;render();maybeAI()};
 $("undo").onclick=function(){
-  if(busy||hist.length<2)return;
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
   var tmp=[];
   tmp.push(hist.pop());
   while(isAI()&&hist.length>1&&!isHuman(cur()))tmp.push(hist.pop());

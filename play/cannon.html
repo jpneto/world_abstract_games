@@ -1,0 +1,593 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Cannon</title>
+<meta name="claude:search" content="A playable two-player abstract strategy board game on a green 10×10 checkered board, against the computer or a friend. Each side places a Town, then moves soldiers forward, captures, retreats, and uses lines of three soldiers as cannons that slide or shoot. Win by capturing or shooting the enemy Town. Includes undo, move history, three computer levels and a self-play simulation.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--cell:#dfe3cf;--edge:#b9bfa3;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1080px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:860px){.layout{grid-template-columns:minmax(0,600px) minmax(300px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:100%;max-width:600px;margin:0 auto;touch-action:manipulation}
+#board .sl{cursor:pointer}
+#board .sl .pv{opacity:0;transition:opacity .08s}
+#board .sl:hover .pv{opacity:.55}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend">At the start each player clicks a green dot on their own back row to place their Town. Then click one of your soldiers and a green dot to move it: a plain dot is a step, a retreat or a cannon shift, and a dot with a ring is a capture. A red crosshair marks an enemy piece one of your cannons can shoot; click it to fire (the cannon does not move). Black moves up the board, White moves down. Soldiers that can move get a thin dashed outline. The big number next to each player is their soldiers left. The gold outlines and line mark the last move (a dashed line for a cannon shot). Untick “Show highlights” to show only the board and pieces (moves are entered the same way).</p>
+</div>
+<aside class="right">
+<div class="bar">
+  <label class="f"><input type="checkbox" id="shiftLim"> Tournament shift limit (no cannon shifts more than 3 times in a row)</label>
+</div>
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <select id="side" aria-label="Your side"></select>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+  <label class="f"><input type="checkbox" id="showLast" checked> Show highlights</label>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="status" aria-live="polite"></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening moves <input id="simR" type="number" min="0" max="20" value="4"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+<details>
+<summary>How the computer plays</summary>
+<ul id="aiinfo"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - Cannon rules, board geometry, move generation
+   2. ENGINE           - alpha-beta computer opponent (iterative deepening, transposition table,
+                         capture search with Town-threat extension), simulations
+   3. INTERFACE        - SVG board, click handling, controls
+   Board: 10 columns a..j (c = 0..9) by 10 rows 1..10 (r = 0..9, row 1 at the bottom, Black's side).
+   Square index i = r*10 + c. Cells: 0 empty, 1 Black soldier, 2 White soldier, 3 Black Town, 4 White Town.
+   Black (side 0) moves up (row +1), White (side 1) moves down.
+   Phases: ph 0 Black places its Town, ph 1 White places its Town, ph 2 play.
+   A move is an integer: (type<<14)|(f<<7)|t. Type 0 = soldier move from f to t (step, capture, retreat or
+   cannon shift), type 1 = cannon shot at t (f = the front soldier of the firing cannon), type 2 = Town placed on t.
+   A state is {b, turn, ph, w:winner (-1 none, 0 Black, 1 White), sk/sn: per side, the cannon of the
+   last shift and how many shifts in a row it has made, mv:last move, ev:text}.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var N=10,NSQ=100,RULE=0;   // RULE: 0 official rules (no limit), 1 tournament shift limit
+var GAME={
+  title:"Cannon",
+  subtitle:function(){return "David E. Whitcher’s war game (2003). 10×10 board, 15 soldiers and a Town each. Capture or shoot the enemy Town."+(RULE?" Tournament shift limit on.":"")},
+  sides:[{name:"Black",fill:"#24272b",edge:"#0b0c0e",shine:"#8b939c",rim:"#d9dde2",dir:1},
+         {name:"White",fill:"#f4f0e4",edge:"#a39c86",shine:"#8a826b",rim:"#5a5546",dir:-1}],
+  rules:[
+  {h:"Board and pieces",items:[
+    "A 10×10 checkered board. Each player has 15 soldiers and one Town.",
+    "Each army starts as five columns of three soldiers: Black on rows 2 to 4 of files a, c, e, g and i, White on rows 7 to 9 of files b, d, f, h and j.",
+    "Before play, Black places its Town on any square of row 1 except the two corners, then White places its Town on row 10, again not in a corner. A Town never moves."]},
+  {h:"Soldiers",items:[
+    "Black moves first after the Towns are placed; then the players alternate, and every turn one soldier must move or one cannon must act. Passing is not allowed.",
+    "Step: a soldier moves one square straight forward or diagonally forward to an empty square.",
+    "Capture: a soldier captures an enemy soldier or the enemy Town on an adjacent square straight forward, diagonally forward, or directly to the left or right, by moving onto it.",
+    "Retreat: a soldier that stands next to an enemy soldier (in any of the eight directions) may jump two squares straight backward or diagonally backward. Both the square it passes over and the square it lands on must be empty. A retreat never captures."]},
+  {h:"Cannons",items:[
+    "Any three of your soldiers side by side in a straight line (horizontal, vertical or diagonal) form a cannon. A longer line holds several cannons, and a soldier can belong to more than one.",
+    "Shift: a cannon slides one square along its own line, in either direction, onto an empty square: in practice the soldier at one end jumps over the other two to the empty square beyond. A shift never captures.",
+    "Shot: if the square just beyond one end of the cannon is empty, the cannon may fire along its line at an enemy piece two or three squares beyond that end. The target (soldier or Town) is removed and the cannon does not move. For a shot at three squares, the square between the empty one and the target may hold any piece."]},
+  {h:"End of the game",items:[
+    "You win by capturing the enemy Town, with a soldier or with a cannon shot.",
+    "You also win if your opponent has no legal move on their turn.",
+    "There are no draws: the official rules have no repetition rule. Optional tournament shift limit (the checkbox, off by default): no cannon may shift more than three times in a row unless its owner makes some other move in between (a move of another cannon or of a single soldier)."]}],
+  ai:[
+    "Hard searches for up to about 4 seconds a move, Medium for up to about 2 seconds, deepening step by step and remembering positions it has already seen; Easy looks one move ahead and plays loosely. Every level finishes its look-ahead with all pending captures and cannon shots, and with every immediate threat to a Town.",
+    "Material: each soldier counts, and the computer keeps track of which pieces can be captured or shot next move.",
+    "Town safety: enemy soldiers and loaded cannons near its own Town are penalised heavily, friendly soldiers guarding it are rewarded, and the same pressure on the enemy Town is rewarded.",
+    "Cannons: lines of three are valued, more so when they point at the enemy half of the board, since a cannon threatens shots up to five squares away.",
+    "Advance: it pushes soldiers forward moderately, because soldiers can only step forward and retreat only when touching an enemy."],
+  stats:function(s,i){var n=0,t=-1,k;for(k=0;k<NSQ;k++){if(s.b[k]===i+1)n++;if(s.b[k]===i+3)t=k}
+    return{big:n,text:t>=0?"· Town "+sname(t)+" · soldiers":s.ph>i?"· Town captured":"· Town to place"}},
+  describe:function(s){return s.ev||""}
+};
+var DXY=[[0,1],[1,1],[1,0],[1,-1],[0,-1],[-1,-1],[-1,0],[-1,1]],NB=new Int8Array(NSQ*8);
+(function(){for(var i=0;i<NSQ;i++){var c=i%N,r=(i-c)/N;for(var k=0;k<8;k++){var x=c+DXY[k][0],y=r+DXY[k][1];NB[i*8+k]=x>=0&&x<N&&y>=0&&y<N?y*N+x:-1}}})();
+var FWD=[[0,1,7],[4,3,5]],CAPD=[[0,1,7,2,6],[4,3,5,2,6]],BACK=[[4,3,5],[0,1,7]];
+function sname(i){return String.fromCharCode(97+i%N)+(Math.floor(i/N)+1)}
+function nameOf(P){return GAME.sides[P].name}
+function cheb(a,b){return Math.max(Math.abs(a%N-b%N),Math.abs(Math.floor(a/N)-Math.floor(b/N)))}
+function mk(b,turn,ph,sk,sn,mv,ev){return{b:b,turn:turn,ph:ph,w:-1,sk:sk,sn:sn,mv:mv,ev:ev||""}}
+function newState(){
+  var b=new Int8Array(NSQ),r,c;
+  for(r=1;r<=3;r++)for(c=0;c<N;c+=2)b[r*N+c]=1;
+  for(r=6;r<=8;r++)for(c=1;c<N;c+=2)b[r*N+c]=2;
+  return mk(b,0,0,[-1,-1],[0,0],null,"");
+}
+function skey(a,b){return a<b?a*100+b:b*100+a}
+// a shift from f to t (three squares): key of the cannon before and after the move
+function shiftKeys(f,t){var d=(t-f)/3;return[skey(f,f+2*d),skey(f+d,t)]}
+function isShift(m){return (m>>14)===0&&cheb((m>>7)&127,m&127)===3}
+
+// --- move generation on the shared board EB (also used by the engine) ---
+var EB=new Int8Array(NSQ),SK=[-1,-1],SN=[0,0],TWN=[-1,-1],CNT=[0,0],HH=0,HL=0,SEEN=new Int32Array(NSQ),STAMP=0;
+var ZH=new Int32Array(500),ZL=new Int32Array(500),ZTH,ZTL;
+(function(){function r32(){return (Math.random()*4294967296)|0}for(var i=0;i<500;i++){ZH[i]=r32();ZL[i]=r32()}ZTH=r32();ZTL=r32()})();
+function load(s){var i,v;EB.fill(0);CNT[0]=CNT[1]=0;TWN[0]=TWN[1]=-1;HH=0;HL=0;
+  for(i=0;i<NSQ;i++){v=s.b[i];EB[i]=v;if(v){if(v<3)CNT[v-1]++;else TWN[v-3]=i;HH^=ZH[v*NSQ+i];HL^=ZL[v*NSQ+i]}}
+  if(s.turn){HH^=ZTH;HL^=ZTL}SK[0]=s.sk[0];SK[1]=s.sk[1];SN[0]=s.sn[0];SN[1]=s.sn[1]}
+function genM(P,out,capOnly){   // all moves of side P in the play phase
+  var v=P+1,es=2-P,et=4-P,n=0,i,j,k,t,a,b,c,e,x,ks,fw=FWD[P],cd=CAPD[P],bk=BACK[P],near;
+  STAMP++;
+  for(i=0;i<NSQ;i++){if(EB[i]!==v)continue;
+    if(!capOnly){
+      for(j=0;j<3;j++){t=NB[i*8+fw[j]];if(t>=0&&!EB[t])out[n++]=(i<<7)|t}
+      near=false;for(k=0;k<8;k++){t=NB[i*8+k];if(t>=0&&EB[t]===es){near=true;break}}
+      if(near)for(j=0;j<3;j++){a=NB[i*8+bk[j]];if(a<0||EB[a])continue;t=NB[a*8+bk[j]];if(t>=0&&!EB[t])out[n++]=(i<<7)|t}
+    }
+    for(j=0;j<5;j++){t=NB[i*8+cd[j]];if(t>=0&&(EB[t]===es||EB[t]===et))out[n++]=(i<<7)|t}
+    for(k=0;k<8;k++){   // cannons with i at the rear, pointing in direction k
+      b=NB[i*8+k];if(b<0||EB[b]!==v)continue;c=NB[b*8+k];if(c<0||EB[c]!==v)continue;e=NB[c*8+k];if(e<0||EB[e])continue;
+      if(!capOnly&&!(RULE&&SK[P]===skey(i,c)&&SN[P]>=3))out[n++]=(i<<7)|e;
+      t=NB[e*8+k];
+      if(t>=0){x=EB[t];if((x===es||x===et)&&SEEN[t]!==STAMP){SEEN[t]=STAMP;out[n++]=(1<<14)|(c<<7)|t}
+        t=NB[t*8+k];if(t>=0){x=EB[t];if((x===es||x===et)&&SEEN[t]!==STAMP){SEEN[t]=STAMP;out[n++]=(1<<14)|(c<<7)|t}}}
+    }
+  }
+  return n;
+}
+function townHit(P){   // can side P take the enemy Town right now?
+  var T=TWN[1-P],v=P+1,k,j,F,E,a;if(T<0)return false;
+  var bk=BACK[P];   // a soldier attacks forward/sideways, so it stands behind or beside the Town
+  for(j=0;j<3;j++){a=NB[T*8+bk[j]];if(a>=0&&EB[a]===v)return true}
+  if((a=NB[T*8+2])>=0&&EB[a]===v)return true;if((a=NB[T*8+6])>=0&&EB[a]===v)return true;
+  for(k=0;k<8;k++){var o=(k+4)&7;E=NB[T*8+o];if(E<0)continue;
+    for(j=0;j<2;j++){if(j===1){E=NB[E*8+o];if(E<0)break}
+      if(EB[E])continue;F=NB[E*8+o];if(F<0||EB[F]!==v)continue;a=NB[F*8+o];if(a<0||EB[a]!==v)continue;a=NB[a*8+o];if(a>=0&&EB[a]===v)return true}}
+  return false;
+}
+function make(m,P){   // returns the captured cell value; the caller saves SK/SN
+  var ty=m>>14,f=(m>>7)&127,t=m&127,v=P+1,cap=EB[t],ks;
+  if(ty===1){HH^=ZH[cap*NSQ+t];HL^=ZL[cap*NSQ+t];EB[t]=0;CNT[1-P]-=cap<3?1:0;if(cap>2)TWN[1-P]=-1;SN[P]=0;SK[P]=-1}
+  else{
+    HH^=ZH[v*NSQ+f];HL^=ZL[v*NSQ+f];EB[f]=0;
+    if(cap){HH^=ZH[cap*NSQ+t];HL^=ZL[cap*NSQ+t];if(cap<3)CNT[cap-1]--;else TWN[cap-3]=-1}
+    EB[t]=v;HH^=ZH[v*NSQ+t];HL^=ZL[v*NSQ+t];
+    if(cheb(f,t)===3){ks=shiftKeys(f,t);SN[P]=SK[P]===ks[0]?SN[P]+1:1;SK[P]=ks[1]}else{SN[P]=0;SK[P]=-1}
+  }
+  HH^=ZTH;HL^=ZTL;return cap;
+}
+function unmake(m,P,cap,sk,sn){
+  var ty=m>>14,f=(m>>7)&127,t=m&127,v=P+1;
+  HH^=ZTH;HL^=ZTL;SK[P]=sk;SN[P]=sn;
+  if(ty===1){EB[t]=cap;HH^=ZH[cap*NSQ+t];HL^=ZL[cap*NSQ+t];if(cap<3)CNT[1-P]++;else TWN[cap-3]=t;return}
+  HH^=ZH[v*NSQ+t];HL^=ZL[v*NSQ+t];EB[t]=cap;
+  if(cap){HH^=ZH[cap*NSQ+t];HL^=ZL[cap*NSQ+t];if(cap<3)CNT[cap-1]++;else TWN[cap-3]=t}
+  EB[f]=v;HH^=ZH[v*NSQ+f];HL^=ZL[v*NSQ+f];
+}
+var GBUF=new Int32Array(400);
+function gen(s){   // legal moves of the state as integers
+  var out=[],i,c;
+  if(s.w>=0)return out;
+  if(s.ph<2){var r=s.ph?N-1:0;for(c=1;c<N-1;c++)if(!s.b[r*N+c])out.push((2<<14)|(r*N+c));return out}
+  load(s);var n=genM(s.turn,GBUF,false);for(i=0;i<n;i++)out.push(GBUF[i]);return out;
+}
+function apply(s,m,quick){
+  var b=s.b.slice(),P=s.turn,o=1-P,ty=m>>14,f=(m>>7)&127,t=m&127,cap=s.b[t],sk=s.sk.slice(),sn=s.sn.slice(),txt="",ns,ks;
+  if(ty===2){
+    b[t]=P+3;
+    ns=mk(b,o,s.ph+1,sk,sn,{ty:2,f:t,t:t,by:P},quick?"":nameOf(P)+" placed its Town on "+sname(t)+".");
+    if(!quick&&s.ph===1)ns.ev+=" Black moves first.";
+    return ns;
+  }
+  if(ty===1){
+    b[t]=0;sn[P]=0;sk[P]=-1;
+    if(!quick){var d=dirTo(f,t),rear=f-2*d;
+      txt=nameOf(P)+"’s cannon "+sname(rear)+"–"+sname(f)+" fired at "+sname(t)+", removing the "+nameOf(o)+" "+(cap>2?"Town":"soldier")+" there."}
+  }else{
+    b[t]=P+1;b[f]=0;
+    if(cheb(f,t)===3){ks=shiftKeys(f,t);sn[P]=sk[P]===ks[0]?sn[P]+1:1;sk[P]=ks[1]}else{sn[P]=0;sk[P]=-1}
+    if(!quick){
+      if(cap)txt=nameOf(P)+" captured "+sname(f)+"×"+sname(t)+(cap>2?", taking the "+nameOf(o)+" Town.":".");
+      else if(cheb(f,t)===3){var d2=(t-f)/3;txt=nameOf(P)+" shifted the cannon "+sname(f)+"–"+sname(f+2*d2)+" to "+sname(f+d2)+"–"+sname(t)+(RULE&&sn[P]>1?" (shift "+sn[P]+" of 3 in a row).":".")}
+      else if(cheb(f,t)===2)txt=nameOf(P)+" retreated "+sname(f)+"–"+sname(t)+".";
+      else txt=nameOf(P)+" moved "+sname(f)+"–"+sname(t)+".";
+    }
+  }
+  ns=mk(b,o,2,sk,sn,{ty:ty,f:f,t:t,x:cap?1:0,by:P},txt);
+  if(cap>2){ns.w=P;if(!quick)ns.ev+=" "+nameOf(P)+" wins!";return ns}
+  if(!quick&&!gen(ns).length){ns.w=P;ns.ev+=" "+nameOf(o)+" has no legal move: "+nameOf(P)+" wins!"}
+  return ns;
+}
+function dirTo(f,t){var dx=Math.sign(t%N-f%N),dy=Math.sign(Math.floor(t/N)-Math.floor(f/N));return dy*N+dx}
+function legal(s){return gen(s).map(function(m){return{m:m,ns:apply(s,m)}})}
+
+/* ================================ 2. ENGINE ================================ */
+// Search on the shared board EB with make/unmake and a Zobrist hash. Scores in points (a soldier = 100) from the
+// point of view of the side to move; WIN-ply is a forced win.
+var WIN=10000,INF=30000;
+var AIW={MAT:100,ADV:1,CAN:7,CANF:5,THR:[0,160,80,40,20,8],GRD:[0,30,18],TEMPO:8};
+function evalSide(q){
+  var v=q+1,e=2-q,sc=0,i,k,b,c,p,T=TWN[q],ET=TWN[1-q],d,r,g=0;
+  for(i=0;i<NSQ;i++){if(EB[i]!==v)continue;r=Math.floor(i/N);p=q?N-1-r:r;
+    sc+=AIW.MAT+AIW.ADV*Math.min(p,7);
+    if(T>=0){d=cheb(i,T);if(d<=2&&g<3){sc+=AIW.GRD[d];g++}}   // guards next to the own Town
+    if(ET>=0){d=cheb(i,ET);if(d<=5)sc+=AIW.THR[d]>>1}         // pressure on the enemy Town
+    for(k=0;k<4;k++){b=NB[i*8+k];if(b<0||EB[b]!==v)continue;c=NB[b*8+k];if(c<0||EB[c]!==v)continue;
+      sc+=AIW.CAN;if(k!==2)sc+=AIW.CANF}   // vertical and diagonal lines can fire into the enemy half
+  }
+  if(T>=0)for(i=0;i<NSQ;i++)if(EB[i]===e){d=cheb(i,T);if(d<=5)sc-=AIW.THR[d]}   // enemy soldiers closing in on the own Town
+  return sc;
+}
+var TTS=1<<20,TTM=TTS-1,TK=new Int32Array(TTS),TD=new Int8Array(TTS),TF=new Int8Array(TTS),TV=new Int16Array(TTS),TMV=new Int32Array(TTS);
+function ttClear(){TK.fill(0);TD.fill(-1);TMV.fill(-1)}
+var MAXPLY=64,MV=[],MS=[],KIL=new Int32Array(MAXPLY*2),HIS=new Int32Array(2*(1<<15));
+for(var q0=0;q0<MAXPLY;q0++){MV.push(new Int32Array(400));MS.push(new Int32Array(400))}
+var nodes=0,deadline=1e18,abort=false;
+function evalPos(P){return evalSide(P)-evalSide(1-P)+AIW.TEMPO}
+function ttStore(d,f,v,m,ply){var k=HL&TTM;
+  if(v>WIN-200)v+=ply;else if(v<-(WIN-200))v-=ply;TK[k]=HH;TD[k]=d;TF[k]=f;TV[k]=v;TMV[k]=m}
+function capVal(m){var t=m&127,x=EB[t];return x>2?1e7:x?1e6:0}
+function qs(al,be,ply,P,qd){
+  if((++nodes&1023)===0&&Date.now()>deadline){abort=true;return 0}
+  if(townHit(P))return WIN-ply-1;
+  var o=1-P,threat=townHit(o),stand,ms=MV[ply],sc=MS[ply],n,i,j,z,m,v,cap,best,sk=SK[P],sn=SN[P];
+  if(threat){if(qd>=6||ply>=MAXPLY-2)return evalPos(P)-300;n=genM(P,ms,false);best=-(WIN-ply-2);if(!n)return -(WIN-ply)}
+  else{stand=evalPos(P);if(stand>=be||qd>=8||ply>=MAXPLY-2)return stand;if(stand>al)al=stand;best=stand;n=genM(P,ms,true)}
+  for(i=0;i<n;i++)sc[i]=capVal(ms[i]);
+  for(i=0;i<n;i++){j=i;for(z=i+1;z<n;z++)if(sc[z]>sc[j])j=z;m=ms[j];ms[j]=ms[i];ms[i]=m;v=sc[j];sc[j]=sc[i];sc[i]=v;
+    cap=make(m,P);
+    v=cap>2?WIN-ply-1:-qs(-be,-al,ply+1,o,qd+1);
+    unmake(m,P,cap,sk,sn);
+    if(abort)return 0;
+    if(v>best){best=v;if(v>al){al=v;if(al>=be)break}}}
+  return best;
+}
+function nega(d,al,be,ply,P){
+  if((++nodes&1023)===0&&Date.now()>deadline){abort=true;return 0}
+  if(townHit(P))return WIN-ply-1;
+  if(d<=0||ply>=MAXPLY-2)return qs(al,be,ply,P,0);
+  var o=1-P,k=HL&TTM,ttm=-1,tv,al0=al;
+  if(TK[k]===HH&&TD[k]>=0){ttm=TMV[k];
+    if(TD[k]>=d){tv=TV[k];if(tv>WIN-200)tv-=ply;else if(tv<-(WIN-200))tv+=ply;
+      if(TF[k]===0)return tv;if(TF[k]===1&&tv>=be)return tv;if(TF[k]===2&&tv<=al)return tv}}
+  var ms=MV[ply],sc=MS[ply],n=genM(P,ms,false),i,j,z,m,v,cap,best=-INF,bm=-1,sk=SK[P],sn=SN[P],hb=P<<15;
+  if(!n)return -(WIN-ply);   // no legal move: that player loses
+  for(i=0;i<n;i++){m=ms[i];sc[i]=m===ttm?1e8:capVal(m)||(m===KIL[ply*2]?9e5:m===KIL[ply*2+1]?8e5:HIS[hb+(m&32767)])}
+  for(i=0;i<n;i++){
+    j=i;for(z=i+1;z<n;z++)if(sc[z]>sc[j])j=z;m=ms[j];ms[j]=ms[i];ms[i]=m;v=sc[j];sc[j]=sc[i];sc[i]=v;
+    cap=make(m,P);
+    if(cap>2)v=WIN-ply-1;
+    else if(i===0)v=-nega(d-1,-be,-al,ply+1,o);
+    else{v=-nega(d-1,-al-1,-al,ply+1,o);if(v>al&&v<be&&!abort)v=-nega(d-1,-be,-al,ply+1,o)}
+    unmake(m,P,cap,sk,sn);
+    if(abort)return 0;
+    if(v>best){best=v;bm=m;if(v>al){al=v;if(al>=be){
+      if(!cap){if(KIL[ply*2]!==m){KIL[ply*2+1]=KIL[ply*2];KIL[ply*2]=m}HIS[hb+(m&32767)]+=d*d}
+      break}}}
+  }
+  ttStore(d,best<=al0?2:best>=be?1:0,best,bm,ply);
+  return best;
+}
+var DEPTH=[0,1,30,30],NOISE=[0,60,8,0],TIME=[0,0,2000,4000];
+function placeTown(s){   // the Town goes on a non-corner square of the home row, away from the board edges
+  var ms=gen(s),w=ms.map(function(m){var c=(m&127)%N;return c>=2&&c<=7?3:1}),tot=w.reduce(function(a,b){return a+b},0),x=Math.random()*tot,i;
+  for(i=0;i<ms.length;i++){x-=w[i];if(x<=0)break}
+  return{m:ms[Math.min(i,ms.length-1)],ns:apply(s,ms[Math.min(i,ms.length-1)])};
+}
+function aiMove(s,budget){
+  var lv=+$("level").value,P=s.turn,o=1-P,gm,i,d,v,al,best,pick=null,list,T=budget||TIME[lv];
+  if(s.ph<2)return placeTown(s);
+  gm=gen(s);if(!gm.length)return null;
+  load(s);
+  for(i=0;i<gm.length;i++)if(EB[gm[i]&127]>2)return{m:gm[i],ns:apply(s,gm[i])};   // take the Town
+  nodes=0;abort=false;deadline=lv===1?1e18:Date.now()+T;KIL.fill(0);HIS.fill(0);
+  list=gm.map(function(m){return{m:m,v:0,r:Math.round((Math.random()-.5)*2*NOISE[lv])}});   // r: this move's noise
+  var sk=SK[P],sn=SN[P];
+  list.forEach(function(x){var cap=make(x.m,P);x.v=-qs(-INF,INF,1,o,0)+x.r;unmake(x.m,P,cap,sk,sn)});
+  if(abort){abort=false;deadline=Date.now()+T}
+  list.sort(function(a,z){return z.v-a.v});pick=list[0];
+  var t0=Date.now();
+  for(d=2;d<=DEPTH[lv];d++){
+    var res=[],bi=-1,thr;al=-INF;
+    for(i=0;i<list.length;i++){var x=list[i],cap=make(x.m,P);
+      // the move must beat the best total (score + noise) so far: a null-window test, then an exact search
+      if(i===0)v=-nega(d-1,-INF,INF,1,o);
+      else{thr=al-x.r;v=-nega(d-1,-thr-1,-thr,1,o);if(v>thr&&!abort)v=-nega(d-1,-INF,-thr,1,o)}
+      unmake(x.m,P,cap,sk,sn);if(abort)break;
+      res.push(v+x.r);if(v+x.r>al){al=v+x.r;bi=i}}
+    if(abort){if(bi>=0)pick=list[bi];break}   // a partial iteration still improves on the last one once its first move is done
+    pick=list[bi];
+    for(i=0;i<list.length;i++)list[i].v=res[i];
+    list.sort(function(a,z){return z.v-a.v});
+    if(al>WIN-200||al<-(WIN-200))break;
+    if(Date.now()-t0>T*.3)break;   // the next iteration would not finish in time
+  }
+  return{m:pick.m,ns:apply(s,pick.m),depth:d};
+}
+var sim=null,LOCK=["shiftLim","mode","side","level","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast"];
+function runSim(){   // computer vs computer, to look for first/second-player advantage
+  if(sim){sim.stop=true;return}
+  var CAP=300,me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
+      done=0,w=[0,0,0],un=0,g=newState(),plies=0,lvName=$("level").options[$("level").selectedIndex].text,nm=GAME.sides.map(function(x){return x.name}),
+      lv=+$("level").value,BUD=lv===3?400:lv===2?200:0;
+  LOCK.forEach(function(i){$(i).disabled=true});
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function finish(stopped){
+    sim=null;$("sim").textContent="Simulation";
+    ["shiftLim","mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("side").disabled=$("mode").value==="2p";
+    var mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games at "+lvName+" level (computer vs computer"+(BUD?", "+BUD/1000+" s per move":"")+"), first "+RND+" moves random (the two Town placements count as moves).\n"+
+      "First player ("+nm[0]+") won "+pc(w[0])+" ("+w[0]+" games, margin ±"+mg+" points at 95% confidence). Second player ("+nm[1]+") won "+pc(w[1])+" ("+w[1]+" games)."+(w[2]?" Draws: "+w[2]+".":"")+(un?" Unfinished after "+CAP+" moves: "+un+".":"");
+    render();
+  }
+  function stepSim(){
+    if(me.stop){finish(true);return}
+    var t0=Date.now(),m,ms;
+    while(Date.now()-t0<40){
+      if(g.w>=0||plies>=CAP){
+        if(g.w>=0)w[g.w]++;else un++;
+        done++;g=newState();plies=0;
+        if(done>=TOTALG){finish(false);return}
+        continue;
+      }
+      if(plies<RND){ms=gen(g);m={ns:apply(g,ms[Math.floor(Math.random()*ms.length)])}}
+      else m=aiMove(g,BUD);
+      if(!m){g.w=1-g.turn;continue}
+      g=m.ns;plies++;
+    }
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG;
+    setTimeout(stepSim,0);
+  }
+  stepSim();
+}
+
+/* =============================== 3. INTERFACE =============================== */
+var hist,redo=[],view=null,over,busy,note="",sel=-1;   // sel: the soldier picked for the move being entered
+var GREEN="#1f7a3a",GOLD="#e0a800",HI="#e0803a",SHOT="#d1342f",LSQ="#8fcf7e",DSQ="#5aa95a",FRAME="#2f5a2c";
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}   // every position, including those that can still be redone
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";sel=-1;render();
+}
+// Undo/Redo while reviewing: leave review and play on from the reviewed position (in computer mode, from the nearest position where it is the human's turn)
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if($("mode").value==="ai"){
+    j=k;while(j>=0&&j<Ln.length&&Ln[j].w<0&&Ln[j].turn!==+$("side").value)j+=dir;
+    if(j>=0&&j<Ln.length)k=j;
+  }
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";sel=-1;over=false;render();maybeAI();
+}
+function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").value}
+function start(){
+  RULE=$("shiftLim").checked?1:0;ttClear();
+  $("gsub").textContent=GAME.subtitle();
+  hist=[newState()];redo=[];view=null;note="";sel=-1;$("level").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI();
+}
+function px(i){return i%N+.5}
+function py(i){return N-1-Math.floor(i/N)+.5}
+function soldier(h,cx,cy,sd){   // a round soldier with a forward-pointing chevron
+  var a=sd.dir>0?-1:1;
+  h.push('<g transform="translate('+cx+' '+cy+')" pointer-events="none">'+
+    '<circle cx=".02" cy=".05" r=".38" fill="#000" fill-opacity=".3"/>'+
+    '<circle r=".38" fill="'+sd.fill+'" stroke="'+sd.edge+'" stroke-width=".04"/>'+
+    '<circle r=".3" fill="none" stroke="'+sd.edge+'" stroke-opacity=".7" stroke-width=".04"/>'+
+    '<circle r=".24" fill="none" stroke="'+sd.shine+'" stroke-opacity=".5" stroke-width=".025"/>'+
+    '<path d="M-.13 '+(.06*-a)+' L0 '+(.08*a)+' L.13 '+(.06*-a)+'" fill="none" stroke="'+sd.shine+'" stroke-opacity=".95" stroke-width=".055" stroke-linecap="round" stroke-linejoin="round"/>'+
+    '<ellipse cx="-.11" cy="-.15" rx=".12" ry=".06" transform="rotate(-30 -.11 -.15)" fill="#fff" fill-opacity=".2"/></g>');
+}
+function town(h,cx,cy,sd){   // a crenellated tower
+  h.push('<g transform="translate('+cx+' '+cy+')" pointer-events="none">'+
+    '<path d="M-.32 .36 L-.32 -.2 L-.36 -.2 L-.36 -.38 L-.22 -.38 L-.22 -.28 L-.07 -.28 L-.07 -.38 L.07 -.38 L.07 -.28 L.22 -.28 L.22 -.38 L.36 -.38 L.36 -.2 L.32 -.2 L.32 .36 Z" transform="translate(.03 .05)" fill="#000" fill-opacity=".3"/>'+
+    '<path d="M-.32 .36 L-.32 -.2 L-.36 -.2 L-.36 -.38 L-.22 -.38 L-.22 -.28 L-.07 -.28 L-.07 -.38 L.07 -.38 L.07 -.28 L.22 -.28 L.22 -.38 L.36 -.38 L.36 -.2 L.32 -.2 L.32 .36 Z" fill="'+sd.fill+'" stroke="'+sd.edge+'" stroke-width=".04" stroke-linejoin="round"/>'+
+    '<line x1="-.32" y1="-.2" x2=".32" y2="-.2" stroke="'+sd.shine+'" stroke-width=".03"/>'+
+    '<path d="M-.09 .36 L-.09 .14 A.09 .09 0 0 1 .09 .14 L.09 .36 Z" fill="'+sd.shine+'" fill-opacity=".8"/>'+
+    '<path d="M0 -.13 L.035 -.05 L.12 -.05 L.05 0 L.08 .08 L0 .03 L-.08 .08 L-.05 0 L-.12 -.05 L-.035 -.05 Z" fill="'+GOLD+'" stroke="'+sd.edge+'" stroke-width=".015"/></g>');
+}
+function crosshair(h,q){
+  var x=px(q),y=py(q);
+  h.push('<g pointer-events="none" stroke="'+SHOT+'" stroke-width=".06" fill="none"><circle cx="'+x+'" cy="'+y+'" r=".3"/>'+
+    '<line x1="'+(x-.44)+'" y1="'+y+'" x2="'+(x-.18)+'" y2="'+y+'"/><line x1="'+(x+.18)+'" y1="'+y+'" x2="'+(x+.44)+'" y2="'+y+'"/>'+
+    '<line x1="'+x+'" y1="'+(y-.44)+'" x2="'+x+'" y2="'+(y-.18)+'"/><line x1="'+x+'" y1="'+(y+.18)+'" x2="'+x+'" y2="'+(y+.44)+'"/></g>');
+}
+// every cannon shot of the side to move: {c:[rear,middle,front], t:target}
+function shotsAll(s){
+  var P=s.turn,v=P+1,es=2-P,et=4-P,out=[],i,k,b,c,e,t,j,x;
+  for(i=0;i<NSQ;i++){if(s.b[i]!==v)continue;
+    for(k=0;k<8;k++){b=NB[i*8+k];if(b<0||s.b[b]!==v)continue;c=NB[b*8+k];if(c<0||s.b[c]!==v)continue;e=NB[c*8+k];if(e<0||s.b[e])continue;
+      t=e;for(j=0;j<2;j++){t=NB[t*8+k];if(t<0)break;x=s.b[t];if(x===es||x===et)out.push({c:[i,b,c],t:t})}}}
+  return out;
+}
+function render(){
+  var br=browsing(),s=shown(),sd=GAME.sides,h=[],P=s.turn,i,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,mv=s.mv,M=1,HLT=$("showLast").checked;
+  over=s.w>=0;
+  h.push('<svg viewBox="'+(-M)+' '+(-M)+' '+(N+2*M)+' '+(N+2*M)+'" role="img" aria-label="Cannon board">');
+  h.push('<rect x="-.4" y="-.4" width="'+(N+.8)+'" height="'+(N+.8)+'" rx=".16" fill="'+FRAME+'"/>');
+  (function(){   // coordinates: letters = columns (top and bottom), numbers = rows (left and right), row 1 at the bottom
+    function lab(x,y,t){h.push('<text x="'+x+'" y="'+y+'" font-size=".34" text-anchor="middle" dominant-baseline="central" fill="var(--mute)" pointer-events="none">'+t+'</text>')}
+    for(var c=0;c<N;c++){var Lt=String.fromCharCode(97+c);lab(c+.5,-.72,Lt);lab(c+.5,N+.72,Lt)}
+    for(var r=0;r<N;r++){lab(-.72,N-r-.5,r+1);lab(N+.72,N-r-.5,r+1)}
+  })();
+  for(i=0;i<NSQ;i++){var c=i%N,r=(i-c)/N;h.push('<rect x="'+c+'" y="'+(N-1-r)+'" width="1" height="1" fill="'+((c+r)%2===0?DSQ:LSQ)+'"/>')}
+  h.push('<rect x="0" y="0" width="'+N+'" height="'+N+'" fill="none" stroke="'+FRAME+'" stroke-width=".05"/>');
+  function box(q,col,w,fill){h.push('<rect x="'+(q%N+.05)+'" y="'+(py(q)-.45)+'" width=".9" height=".9" rx=".06" fill="'+(fill||"none")+'"'+(fill?' fill-opacity=".25"':'')+' stroke="'+col+'" stroke-width="'+w+'" pointer-events="none"/>')}
+  if(mv&&HLT){   // last move: gold outlines and a line (dashed for a cannon shot)
+    if(mv.ty===2)box(mv.t,GOLD,.07);
+    else{box(mv.f,GOLD,.07);box(mv.t,GOLD,.07);
+      h.push('<line x1="'+px(mv.f)+'" y1="'+py(mv.f)+'" x2="'+px(mv.t)+'" y2="'+py(mv.t)+'" stroke="'+GOLD+'" stroke-width=".07" stroke-linecap="round" stroke-opacity=".85"'+(mv.ty===1?' stroke-dasharray=".14 .12"':'')+' pointer-events="none"/>')}
+  }
+  var canAct=!br&&!over&&humanTurn()&&!busy,ms=canAct?gen(s):[],movable={},dots=[],shots=[];
+  ms.forEach(function(m){if((m>>14)===0)movable[(m>>7)&127]=1});
+  if(canAct&&s.ph===2){shots=shotsAll(s);
+    if(sel>=0){if(HLT)box(sel,HI,.06,HI);
+      dots=ms.filter(function(m){return (m>>14)===0&&((m>>7)&127)===sel});
+      shots=shots.filter(function(x){return x.c.indexOf(sel)>=0})}}
+  if(HLT&&canAct&&s.ph<2)ms.forEach(function(m){var q=m&127;h.push('<circle cx="'+px(q)+'" cy="'+py(q)+'" r=".14" fill="'+GREEN+'" fill-opacity=".9" stroke="#fff" stroke-opacity=".7" stroke-width=".025" pointer-events="none"/>')});
+  if(HLT&&sel>=0)shots.forEach(function(x){h.push('<line x1="'+px(x.c[0])+'" y1="'+py(x.c[0])+'" x2="'+px(x.c[2])+'" y2="'+py(x.c[2])+'" stroke="'+SHOT+'" stroke-width=".09" stroke-opacity=".55" stroke-linecap="round" pointer-events="none"/>')});
+  for(i=0;i<NSQ;i++){var v=s.b[i];if(v===1||v===2)soldier(h,px(i),py(i),sd[v-1]);else if(v)town(h,px(i),py(i),sd[v-3])}
+  if(canAct&&HLT&&sel<0&&s.ph===2)   // thin dashed outlines on the soldiers that can move
+    for(i=0;i<NSQ;i++)if(movable[i])h.push('<circle cx="'+px(i)+'" cy="'+py(i)+'" r=".45" fill="none" stroke="#fffbe8" stroke-width=".03" stroke-opacity=".85" stroke-dasharray=".09 .06" pointer-events="none"/>');
+  if(HLT){
+    dots.forEach(function(m){var q=m&127;
+      if(s.b[q])h.push('<rect x="'+(q%N+.08)+'" y="'+(py(q)-.42)+'" width=".84" height=".84" rx=".12" fill="none" stroke="'+GREEN+'" stroke-width=".07" pointer-events="none"/>');
+      h.push('<circle cx="'+px(q)+'" cy="'+py(q)+'" r=".12" fill="'+GREEN+'" fill-opacity=".9" stroke="#fff" stroke-opacity=".7" stroke-width=".02" pointer-events="none"/>')});
+    var done={};shots.forEach(function(x){if(!done[x.t]){done[x.t]=1;crosshair(h,x.t)}});
+  }
+  for(i=0;i<NSQ;i++)h.push('<rect data-i="'+i+'" x="'+(i%N)+'" y="'+(py(i)-.5)+'" width="1" height="1" fill="#000" fill-opacity="0" style="cursor:pointer"/>');
+  h.push('</svg>');
+  $("board").innerHTML=h.join("");
+  var names=sd.map(function(x){return x.name}),st;
+  for(i=0;i<2;i++){var t=GAME.stats(s,i);$("s"+i).textContent=t.big;$("d"+i).textContent=t.text;
+    $("p"+i).className="pl"+(!over&&s.turn===i?" on":"")}
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)st=s.w===2?"Game over: draw.":"Game over: "+names[s.w]+" wins.";
+  else if(!humanTurn())st=names[P]+" to move (computer thinking…)";
+  else if(s.ph<2)st=names[P]+": place your Town on row "+(P?10:1)+" (not in a corner).";
+  else if(sel>=0)st=names[P]+": choose where the soldier on "+sname(sel)+" goes, or a target for its cannon.";
+  else st=names[P]+" to move: pick a soldier, or click a target to fire a cannon.";
+  $("status").textContent=st;
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT;
+}
+function play(ns){hist.push(ns);redo=[];note="";sel=-1;render();maybeAI()}
+function click(i){
+  if(over||busy||browsing()||!humanTurn())return;
+  var s=cur(),P=s.turn,ms=gen(s),k,m;note="";
+  if(s.ph<2){
+    for(k=0;k<ms.length;k++)if((ms[k]&127)===i){play(apply(s,ms[k]));return}
+    note="Place your Town on one of the green dots: row "+(P?10:1)+", not in a corner.";render();return;
+  }
+  if(sel>=0){
+    if(i===sel){sel=-1;render();return}
+    for(k=0;k<ms.length;k++){m=ms[k];if((m>>14)===0&&((m>>7)&127)===sel&&(m&127)===i){play(apply(s,m));return}}
+  }
+  for(k=0;k<ms.length;k++){m=ms[k];if((m>>14)===1&&(m&127)===i){play(apply(s,m));return}}   // a cannon shot
+  if(s.b[i]===P+1){
+    sel=i;
+    var any=ms.some(function(m){return (m>>14)===0&&((m>>7)&127)===i})||shotsAll(s).some(function(x){return x.c.indexOf(i)>=0});
+    if(!any){sel=-1;note="That soldier cannot move: its forward squares are blocked, it is not touching an enemy soldier (so it cannot retreat), and it is not part of a cannon that can shift or fire.";
+      if(RULE&&s.sn[P]>=3)note+=" Remember that a cannon that has shifted three times in a row cannot shift again until you make another move."}
+  }else{
+    if(sel>=0)note="That is not a legal move for the soldier on "+sname(sel)+".";
+    else if(s.b[i]===P+3)note="Your Town never moves.";
+    else if(s.b[i])note="That "+(s.b[i]>2?"Town":"soldier")+" belongs to "+nameOf((s.b[i]-1)%2)+" and none of your cannons can shoot it.";
+    else note="Click one of your soldiers first.";
+  }
+  render();
+}
+function maybeAI(){
+  if(over||$("mode").value!=="ai"||cur().turn===+$("side").value)return;
+  busy=true;render();
+  setTimeout(function(){
+    var c=cur(),m=aiMove(c);busy=false;
+    if(m){hist.push(m.ns);redo=[]}
+    else{c.w=1-c.turn;c.ev=nameOf(c.turn)+" has no legal move: "+nameOf(1-c.turn)+" wins!"}
+    render();maybeAI();
+  },60);
+}
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+function li(x){return"<li>"+(typeof x==="string"?x:x.t+"<ul>"+x.sub.map(li).join("")+"</ul>")+"</li>"}
+$("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+$("aiinfo").innerHTML=GAME.ai.map(li).join("");
+$("side").innerHTML=GAME.sides.map(function(x,i){return'<option value="'+i+'">You are '+x.name+(i?"":" (first)")+'</option>'}).join("");
+for(var i=0;i<2;i++)$("n"+i).textContent=GAME.sides[i].name;
+$("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
+$("new").onclick=start;$("sim").onclick=runSim;$("showLast").onchange=render;
+$("mode").onchange=$("side").onchange=$("shiftLim").onchange=start;
+function aiSide(){return $("mode").value==="ai"&&cur().turn!==+$("side").value}
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  hist.push(redo.pop());
+  while(redo.length&&aiSide())hist.push(redo.pop());
+  note="";sel=-1;render();
+};
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;note="";sel=-1;render();maybeAI();
+};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+start();
+})();
+</script>
+</body>
+</html>

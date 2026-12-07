@@ -1,0 +1,575 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>YINSH</title>
+<meta name="claude:search" content="A two-player abstract strategy board game on a triangular grid of 85 points, playable against a computer opponent or a friend. Players place five rings, then move them to leave markers behind and flip markers they jump, aiming to line up rows of five in their colour. The board is sandstone with umber lines, ivory and graphite rings, and copper-edged discs.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--panel:#1f271c;--line:#37422f}
+[hidden]{display:none!important}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1080px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:860px){.layout{grid-template-columns:minmax(0,600px) minmax(300px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:100%;max-width:600px;margin:0 auto;touch-action:manipulation}
+#board .sl{cursor:pointer}
+#board .sl .pv{opacity:0;transition:opacity .08s}
+#board .sl:hover .pv{opacity:.6}
+#board .ck{cursor:pointer}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend">First place your five rings by clicking free points (green dots). After that, click one of your rings, then a green dot to move it: a marker of your colour stays where the ring was, and hovering a green dot shows the result. When a row of five is complete, orange rings mark it; if rows overlap, click a marker of the row you want and press “Remove row”. Then click the ring you give up (outlined in orange). The gold outlines mark the last move: the marker left behind, the ring that moved, dashed outlines for flipped markers and gold dots for points just emptied. Untick “Show highlights” to show only the board and pieces.</p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="vr" aria-label="Variant"><option value="3" selected>Standard: three rows to win</option><option value="1">Blitz: one row wins</option></select>
+</div>
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <select id="side" aria-label="Your side"></select>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+  <label class="f"><input type="checkbox" id="showHL" checked> Show highlights</label>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="pool" class="legend" style="margin:0"></div>
+<div id="status" aria-live="polite"></div>
+<div class="bar" id="rmbar" hidden><button class="ctl primary" id="rmgo">Remove row</button></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening moves <input id="simR" type="number" min="0" max="20" value="4"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - the rules of YINSH: 85-point triangular grid, ring placement, ring moves with marker flips, rows of five
+   2. ENGINE           - iterative-deepening alpha-beta over "full moves" (all consecutive decisions of one player), simulations
+   3. INTERFACE        - SVG board, click handling, controls
+   Points: cube coordinates (x,y,z), x+y+z=0, within radius 5, minus the six corners: 85 points.
+   Columns A..K are x = -5..5 (vertical lines); the number of a point is 6-z, so A2-A5, E1-E10, G2-G11, K7-K10.
+   Cell values: 0 empty, 1 White marker, 2 Black marker, 3 White ring, 4 Black ring.
+   A state is {b, pool:markers left, rem:[rings removed W,B], placed:rings placed so far, turn,
+               ph:0 place a ring / 1 move a ring / 2 choose a row / 3 choose a ring to remove,
+               cause:player whose move is being resolved, stage:0 cause's rows, 1 other's, 2 done,
+               w:winner (-1 none, 2 draw), mv:{by,from,to,fl:flipped,rem:emptied points}, ev:text}.
+   A decision (placement, move, row choice, ring removal) is one history step.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var TARGET=3,POOL=51,HH=Math.sqrt(3)/2,NC=0,CX=[],CY=[],CZ=[],PX=[],PY=[],NAME=[],NB=[],LINES=[],WINS=[],CW=[],IDM={};
+var DIR=[[0,1,-1],[1,0,-1],[1,-1,0],[0,-1,1],[-1,0,1],[-1,1,0]];
+var NM=["White","Black"],LN=["white","black"];
+var GAME={
+  title:"YINSH",
+  subtitle:function(){return "YINSH, a game designed by Kris Burm (2003). "+(TARGET===1?"Blitz: the first row of five wins.":"Make three rows of five markers of your colour to win.")},
+  sides:[{name:"White"},{name:"Black"}],
+  rules:[
+  {h:"Board and pieces",items:[
+    "The board is a triangular grid of 85 points. Lines run in three directions; columns are lettered A–K from left to right, and points are numbered along the diagonals (A2–A5, E1–E10, K7–K10 and so on).",
+    "Each player has 5 rings. There is a shared pool of 51 markers, white on one face and black on the other."]},
+  {h:"Setting up",items:[
+    "The board starts empty. White begins. Players take turns placing one of their rings on any free point (edges included) until all 10 rings are on the board.",
+    "White then makes the first move of the game."]},
+  {h:"A move",items:[
+    "Take a marker from the pool and put it, your colour up, inside one of your rings. Then move that ring in a straight line along any of the six directions; the marker stays behind.",
+    "The ring may slide over any number of empty points. It may also jump over one or more markers in an unbroken line (of either colour), but must then stop on the first empty point right after them; it cannot continue sliding after a jump.",
+    "A ring never jumps over another ring and always ends on an empty point.",
+    "Every marker jumped over is flipped to the other colour. The marker you just placed is not flipped."]},
+  {h:"Rows",items:[
+    "Five markers of the same colour next to each other on one line form a row. Rings never count.",
+    "When you make a row of your colour, remove its 5 markers (they return to the pool) and then remove one of your rings of your choice from the board. That ring counts as one row scored.",
+    "If a line holds more than 5 of your markers, you choose which 5 adjacent ones to take. If you make two rows that share no marker, you take both (and two rings). If they share a marker, you choose one; the other is then broken.",
+    "A move can also make a row for your opponent. You handle your own rows first; then your opponent removes their row and a ring before making their move."]},
+  {h:"End",items:[
+    "The first player to remove 3 rings (3 rows) wins. If a move completes your third row and your opponent’s third row at once, you win, because you take your rows first.",
+    "If the pool runs out of markers before anyone wins, the player who has removed more rings wins; with equal numbers the game is a draw.",
+    "Blitz variant: the first row of five wins the game.",
+    "The printed rules do not cover a player who has no legal ring move. Here that player passes; if neither player can move, the game ends as if the pool were empty."]},
+  {h:"Computer",items:[
+    "Easy picks the best-looking move with some randomness, Medium also looks at your best reply (up to about 2.5 seconds), and Hard searches deeper for up to about 4.5 seconds (less per move in simulations).",
+    "Ring placements are chosen by a quick heuristic that favours open, central points."]}],
+  stats:function(s,i){var n=0;for(var c=0;c<NC;c++)if(s.b[c]===i+1)n++;
+    return{big:s.rem[i],text:"· "+ringsOn(s,i)+" rings · "+n+" markers · rows:"}},
+  describe:function(s){return s.ev||""}
+};
+function build(){
+  var x,y,z,i,d,c;
+  for(x=-5;x<=5;x++)for(y=-5;y<=5;y++){z=-x-y;if(Math.abs(z)>5)continue;
+    if((Math.abs(x)===5)+(Math.abs(y)===5)+(Math.abs(z)===5)>=2)continue;
+    IDM[x+","+y]=CX.length;CX.push(x);CY.push(y);CZ.push(z)}
+  NC=CX.length;
+  for(i=0;i<NC;i++){PX.push(CX[i]*HH);PY.push((CX[i]+2*CZ[i])/2);NAME.push("ABCDEFGHIJK".charAt(CX[i]+5)+(6-CZ[i]));
+    var r=Math.max(Math.abs(CX[i]),Math.abs(CY[i]),Math.abs(CZ[i]));CW.push(5-r)}
+  for(i=0;i<NC;i++)NB.push(DIR.map(function(v){var k=IDM[(CX[i]+v[0])+","+(CY[i]+v[1])];return k===undefined?-1:k}));
+  for(c=0;c<NC;c++)for(d=0;d<3;d++){if(NB[c][d+3]>=0)continue;var L=[],n=c;while(n>=0){L.push(n);n=NB[n][d]}
+    if(L.length>=2)LINES.push({d:d,L:L});for(i=0;i+5<=L.length;i++)WINS.push(L.slice(i,i+5))}
+}
+build();
+function ringsOn(s,P){var n=0;for(var c=0;c<NC;c++)if(s.b[c]===P+3)n++;return n}
+function newState(){return{b:new Uint8Array(NC),pool:POOL,rem:[0,0],placed:0,turn:0,ph:0,cause:1,stage:2,w:-1,mv:null,ev:""}}
+function clone(s){return{b:s.b.slice(),pool:s.pool,rem:s.rem.slice(),placed:s.placed,turn:s.turn,ph:s.ph,cause:s.cause,stage:s.stage,w:-1,mv:s.mv,ev:""}}
+// every complete row of player P: windows of 5 points that all hold P's marker
+function findRows(b,P){
+  var out=[],p=P+1,i,w;
+  for(i=0;i<WINS.length;i++){w=WINS[i];if(b[w[0]]===p&&b[w[1]]===p&&b[w[2]]===p&&b[w[3]]===p&&b[w[4]]===p)out.push(w)}
+  return out;
+}
+function overlap(rows){
+  for(var i=0;i<rows.length;i++)for(var j=i+1;j<rows.length;j++)for(var k=0;k<5;k++)if(rows[j].indexOf(rows[i][k])>=0)return true;
+  return false;
+}
+// the points a ring on c may move to, each with the markers it jumps
+function ringMoves(b,c){
+  var out=[],d,n,v,j;
+  for(d=0;d<6;d++){n=NB[c][d];j=[];
+    while(n>=0){v=b[n];
+      if(v>=3)break;
+      if(v===0){out.push({to:n,fl:j});if(j.length)break}
+      else j=j.concat([n]);
+      n=NB[n][d]}}
+  return out;
+}
+function canMove(b,P){for(var c=0;c<NC;c++)if(b[c]===P+3&&ringMoves(b,c).length)return true;return false}
+function mvCopy(st){var m=st.mv||{};return{by:m.by,from:m.from,to:m.to,fl:m.fl||[],rem:(m.rem||[]).slice()}}
+function removeRow(st,P,row){
+  row.forEach(function(c){st.b[c]=0});st.pool+=5;
+  var m=mvCopy(st);m.rem=m.rem.concat(row);st.mv=m;
+  st.ev=(st.ev+" "+NM[P]+" removed the row "+NAME[row[0]]+"–"+NAME[row[4]]+".").trim();
+}
+function removeRing(st,P,c){
+  st.b[c]=0;st.rem[P]++;
+  var m=mvCopy(st);m.rem.push(c);st.mv=m;
+  st.ev=(st.ev+" "+NM[P]+" gave up the ring on "+NAME[c]+" ("+st.rem[P]+" of "+TARGET+").").trim();
+  if(st.rem[P]>=TARGET){st.w=P;st.ev+=" "+NM[P]+" wins."}
+}
+function endByCount(st,why){
+  st.w=st.rem[0]>st.rem[1]?0:st.rem[1]>st.rem[0]?1:2;
+  st.ev=(st.ev+" "+why+" "+(st.w===2?"Equal rows: the game is a draw.":NM[st.w]+" has more rows and wins.")).trim();
+}
+// resolve rows after a move or a removal: the mover's rows first, then the other player's; then the next turn
+function settle(st){
+  while(st.stage<2){
+    if(st.w>=0)return st;
+    var P=st.stage?1-st.cause:st.cause,rows=findRows(st.b,P);
+    if(!rows.length){st.stage++;continue}
+    st.turn=P;
+    if(overlap(rows)){st.ph=2;return st}
+    removeRow(st,P,rows[0]);
+    if(st.rem[P]+1>=TARGET){for(var c=0;c<NC;c++)if(st.b[c]===P+3){removeRing(st,P,c);break}return st}
+    st.ph=3;return st;
+  }
+  var Q=1-st.cause;st.turn=Q;st.ph=1;
+  if(st.pool<=0){endByCount(st,"The pool is empty.");return st}
+  if(!canMove(st.b,Q)){
+    if(!canMove(st.b,st.cause)){endByCount(st,"Neither player can move.");return st}
+    st.ev=(st.ev+" "+NM[Q]+" has no legal move and passes.").trim();st.turn=st.cause;
+  }
+  return st;
+}
+function place(s,c){
+  var st=clone(s),P=s.turn;st.b[c]=P+3;st.placed++;
+  st.mv={by:P,from:-1,to:c,fl:[],rem:[]};st.ev=NM[P]+" placed a ring on "+NAME[c]+".";
+  st.turn=1-P;if(st.placed>=10){st.turn=0;st.ph=1}
+  return st;
+}
+function move(s,from,to,fl){
+  var st=clone(s),P=s.turn,b=st.b;
+  b[from]=P+1;b[to]=P+3;fl.forEach(function(c){b[c]=3-b[c]});st.pool--;
+  st.cause=P;st.stage=0;st.mv={by:P,from:from,to:to,fl:fl,rem:[]};
+  st.ev=NM[P]+" moved "+NAME[from]+"–"+NAME[to]+(fl.length?", flipping "+fl.length+" marker"+(fl.length>1?"s":""):"")+".";
+  return settle(st);
+}
+function applyRow(s,row){var st=clone(s),P=s.turn;removeRow(st,P,row);st.ph=3;
+  if(st.rem[P]+1>=TARGET){for(var c=0;c<NC;c++)if(st.b[c]===P+3){removeRing(st,P,c);break}}return st}
+function applyRing(s,c){var st=clone(s);removeRing(st,s.turn,c);if(st.w>=0)return st;return settle(st)}
+function legal(s){
+  var out=[],c,P=s.turn;if(s.w>=0)return out;
+  if(s.ph===0){for(c=0;c<NC;c++)if(!s.b[c])out.push({c:c,ns:place(s,c)});return out}
+  if(s.ph===2){findRows(s.b,P).forEach(function(r){out.push({row:r,ns:applyRow(s,r)})});return out}
+  if(s.ph===3){for(c=0;c<NC;c++)if(s.b[c]===P+3)out.push({c:c,ns:applyRing(s,c)});return out}
+  for(c=0;c<NC;c++)if(s.b[c]===P+3)ringMoves(s.b,c).forEach(function(m){out.push({from:c,to:m.to,ns:move(s,c,m.to,m.fl)})});
+  return out;
+}
+
+/* ================================ 2. ENGINE ================================ */
+var WIN=1e5,DEADLINE=0,ABORT=false,NODES=0;
+function hkey(s){return String.fromCharCode.apply(null,s.b)+"|"+s.pool+s.rem.join()+s.turn+s.ph+s.stage+s.w}
+// all distinct results of the consecutive decisions of the player to move, until the other player must decide (or the game ends)
+function fullMoves(s){
+  var P=s.turn,out=[],seen={};
+  (function rec(st,seq){
+    if(st.w>=0||st.turn!==P||(seq.length&&st.ph===1&&isPass(st))){
+      var k=hkey(st);if(!seen[k]){seen[k]=1;out.push({ns:st,seq:seq})}return}
+    legal(st).forEach(function(m){rec(m.ns,seq.concat([m.ns]))});
+  })(s,[]);
+  return out;
+}
+// a pass leaves the same player to move: stop the full move there too, so search depth stays finite
+function isPass(st){return /passes\.$/.test(st.ev)}
+var WV=[0,0,1,4,12,0];
+// evaluation for player P: rings removed (the score), lines of own markers that the opponent has not blocked, markers owned, ring mobility
+function ev(s,P){
+  var b=s.b,sc=[0,0],i,j,w,v,m0,m1,r0,r1,c;
+  for(i=0;i<WINS.length;i++){w=WINS[i];m0=m1=r0=r1=0;
+    for(j=0;j<5;j++){v=b[w[j]];if(v===1)m0++;else if(v===2)m1++;else if(v===3)r0++;else if(v===4)r1++}
+    if(!m1&&!r1&&m0){sc[0]+=WV[m0]+(r0?(WV[Math.min(4,m0+1)]-WV[m0])*.5:0)}
+    else if(!m0&&!r0&&m1){sc[1]+=WV[m1]+(r1?(WV[Math.min(4,m1+1)]-WV[m1])*.5:0)}
+    else{if(m0>=3&&m1<=1)sc[0]+=WV[m0]*.3;if(m1>=3&&m0<=1)sc[1]+=WV[m1]*.3}}
+  for(c=0;c<NC;c++){v=b[c];if(v===1||v===2)sc[v-1]+=.4;else if(v>=3)sc[v-3]+=.6*mob(b,c)+.5*CW[c]}
+  var rem=[s.rem[0],s.rem[1]];if(s.ph>=2&&s.w<0)rem[s.turn]++;
+  return 150*(rem[P]-rem[1-P])+sc[P]-sc[1-P]+(s.turn===P?3:-3);
+}
+function mob(b,c){var n=0,d,k,v,j;for(d=0;d<6;d++){k=NB[c][d];j=0;while(k>=0){v=b[k];if(v>=3)break;if(!v){n++;if(j)break}else j=1;k=NB[k][d]}}return n>12?12:n}
+function term(s,P,d){return s.w===2?0:s.w===P?WIN+d:-WIN-d}
+function nega(s,d,al,be){
+  if((++NODES&63)===0&&DEADLINE&&Date.now()>DEADLINE)ABORT=true;
+  if(ABORT)return 0;
+  var P=s.turn;
+  if(d<=0||s.ph===0)return ev(s,P);
+  var ms=fullMoves(s),best=-1e9,i,v,m;
+  if(!ms.length)return ev(s,P);
+  for(i=0;i<ms.length;i++){m=ms[i];m.v=m.ns.w>=0?term(m.ns,P,0):ev(m.ns,P)}
+  ms.sort(function(a,b){return b.v-a.v});
+  if(ms[0].v>=WIN)return WIN+d;
+  if(d===1)return ms[0].v;
+  for(i=0;i<ms.length;i++){m=ms[i];
+    v=m.ns.w>=0?term(m.ns,P,d):(m.ns.turn===P?nega(m.ns,d-1,al,be):-nega(m.ns,d-1,-be,-al));
+    if(ABORT)return 0;
+    if(v>best)best=v;if(best>al)al=best;if(al>=be)break}
+  return best;
+}
+// ring placement: open, central points that also stand in the way of the opponent's rings
+function placeMove(s,lv){
+  var P=s.turn,best=-1e9,pick=-1,c,v,d,k,n,noise=lv===1?6:lv===2?2:.8;
+  for(c=0;c<NC;c++){if(s.b[c])continue;
+    v=mob(s.b,c)+.8*CW[c];
+    for(d=0;d<6;d++){k=NB[c][d];n=0;while(k>=0&&n<3){if(s.b[k]===(1-P)+3)v+=.7;else if(s.b[k]===P+3)v-=.5;k=NB[k][d];n++}}
+    v+=Math.random()*noise;if(v>best){best=v;pick=c}}
+  var ns=place(s,pick);return{ns:ns,seq:[ns]};
+}
+var BUDGET=[0,0,2500,4500];
+function aiMove(s,lv){
+  if(s.w>=0)return null;
+  if(s.ph===0)return placeMove(s,lv);
+  var ms=fullMoves(s),P=s.turn,i,v,best=-1e9,pick=null,D;
+  if(!ms.length)return null;
+  for(i=0;i<ms.length;i++)if(ms[i].ns.w===P)return ms[i];
+  ms.forEach(function(m){m.v=m.ns.w>=0?term(m.ns,P,0):ev(m.ns,P)});
+  if(lv===1){ms.forEach(function(m){v=m.v+Math.random()*10;if(v>best){best=v;pick=m}});return pick}
+  ms.forEach(function(m){m.v+=Math.random()*(lv===2?1.5:.5)});
+  ms.sort(function(a,b){return b.v-a.v});pick=ms[0];
+  DEADLINE=Date.now()+BUDGET[lv];ABORT=false;NODES=0;
+  for(D=2;D<=(lv===2?3:12);D++){
+    var al=-1e9,bv=-1e9,bp=null;
+    for(i=0;i<ms.length;i++){var m=ms[i];
+      v=m.ns.w>=0?term(m.ns,P,D):(m.ns.turn===P?nega(m.ns,D-1,al,1e9):-nega(m.ns,D-1,-1e9,-al));
+      if(ABORT)break;
+      m.v=v;if(v>bv){bv=v;bp=m}if(v>al)al=v}
+    if(ABORT)break;
+    pick=bp;
+    ms.sort(function(a,b){return b.v-a.v});
+    if(bv>=WIN||bv<=-WIN)break;
+  }
+  DEADLINE=0;ABORT=false;
+  return pick;
+}
+var sim=null,LOCK=["vr","mode","side","level","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast","rmgo"];
+function runSim(){   // computer vs computer, to look for first/second-player advantage
+  if(sim){sim.stop=true;return}
+  var CAP=600,me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
+      done=0,w=[0,0],dr=0,un=0,g=newState(),plies=0,lv=+$("level").value,lvName=$("level").options[$("level").selectedIndex].text,nm=NM,keep=BUDGET;
+  LOCK.forEach(function(i){$(i).disabled=true});
+  BUDGET=[0,0,250,500];
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function finish(stopped){
+    sim=null;BUDGET=keep;$("sim").textContent="Simulation";
+    ["vr","mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("side").disabled=$("mode").value==="2p";
+    var mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games ("+$("vr").options[$("vr").selectedIndex].text+") at "+lvName+" level (computer vs computer), first "+RND+" turns random.\n"+
+      "First player ("+nm[0]+") won "+pc(w[0])+" ("+w[0]+" games, margin ±"+mg+" points at 95% confidence). Second player ("+nm[1]+") won "+pc(w[1])+" ("+w[1]+" games)."+(dr?" Draws: "+dr+".":"")+(un?" Unfinished: "+un+".":"");
+    render();
+  }
+  function stepSim(){
+    if(me.stop){finish(true);return}
+    var t0=Date.now(),m,ms;
+    while(Date.now()-t0<40){
+      if(g.w>=0||plies>=CAP){
+        if(g.w===2)dr++;else if(g.w>=0)w[g.w]++;else un++;
+        done++;g=newState();plies=0;
+        if(done>=TOTALG){finish(false);return}
+        continue;
+      }
+      if(plies<RND){ms=fullMoves(g);m=ms[Math.floor(Math.random()*ms.length)]}
+      else m=aiMove(g,lv);
+      if(!m){endByCount(g,"No move.");continue}
+      plies+=m.seq.length;g=m.ns;if(lv>=2&&g.ph!==0)break;
+    }
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG;
+    setTimeout(stepSim,0);
+  }
+  stepSim();
+}
+
+/* =============================== 3. INTERFACE =============================== */
+var hist,redo=[],view=null,over,busy,note="",sel=-1,rsel=-1;   // view: null = live position, otherwise the index being reviewed
+var GOLD="#e0a800",GREEN="#2e9e4f",RMC="#e8672a";
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}   // every position, including those that can still be redone
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function clearSel(){sel=-1;rsel=-1}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";clearSel();render();
+}
+// Undo/Redo while reviewing: leave review and play on from the reviewed position (in computer mode, from the nearest position where it is the human's turn)
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if($("mode").value==="ai"){
+    j=k;while(j>=0&&j<Ln.length&&Ln[j].w<0&&Ln[j].turn!==+$("side").value)j+=dir;
+    if(j>=0&&j<Ln.length)k=j;
+  }
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";clearSel();over=false;render();maybeAI();
+}
+function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").value}
+function start(){
+  TARGET=+$("vr").value;
+  $("gsub").textContent=GAME.subtitle();
+  hist=[newState()];redo=[];view=null;note="";clearSel();$("level").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI();
+}
+function f3(v){return Math.round(v*1000)/1000}
+// own artwork: a sandstone board with umber lines; ivory and graphite rings; markers are discs with a copper edge
+var DEFS='<defs>'+
+  '<linearGradient id="gB" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#efe3c8"/><stop offset="1" stop-color="#dcc69e"/></linearGradient>'+
+  '<radialGradient id="gF" cx=".5" cy=".5" r=".55"><stop offset="0" stop-color="#fbf4e2"/><stop offset="1" stop-color="#ecdcb8"/></radialGradient>'+
+  '<radialGradient id="gMW" cx=".38" cy=".32" r=".8"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#e8e2d4"/></radialGradient>'+
+  '<radialGradient id="gMB" cx=".38" cy=".32" r=".8"><stop offset="0" stop-color="#4a4743"/><stop offset="1" stop-color="#151413"/></radialGradient>'+
+  '<filter id="fSh" x="-40%" y="-40%" width="180%" height="180%"><feDropShadow dx=".03" dy=".07" stdDeviation=".045" flood-color="#3a2a10" flood-opacity=".45"/></filter>'+
+  '</defs>';
+var RR=.34,RW=.15,MR=.28;
+function ringSvg(x,y,P,extra){
+  var k=P===1,o='<g'+(extra||"")+' pointer-events="none">';
+  o+='<circle cx="'+f3(x)+'" cy="'+f3(y)+'" r="'+RR+'" fill="none" stroke="'+(k?"#0d0c0b":"#a89a7c")+'" stroke-width="'+f3(RW+.03)+'" filter="url(#fSh)"/>';
+  o+='<circle cx="'+f3(x)+'" cy="'+f3(y)+'" r="'+RR+'" fill="none" stroke="'+(k?"#2b2926":"#f6f1e6")+'" stroke-width="'+RW+'"/>';
+  o+='<path d="M'+f3(x-RR*.94)+' '+f3(y-RR*.34)+'A'+RR+' '+RR+' 0 0 1 '+f3(x+RR*.34)+' '+f3(y-RR*.94)+'" fill="none" stroke="#fff" stroke-opacity="'+(k?.3:.9)+'" stroke-width=".04" stroke-linecap="round"/>';
+  return o+'</g>';
+}
+function markerSvg(x,y,v,extra){
+  var k=v===2,o='<g'+(extra||"")+' pointer-events="none">';
+  o+='<circle cx="'+f3(x)+'" cy="'+f3(y+.06)+'" r="'+MR+'" fill="#9a4a24" filter="url(#fSh)"/>';
+  o+='<circle cx="'+f3(x)+'" cy="'+f3(y)+'" r="'+MR+'" fill="url(#'+(k?"gMB":"gMW")+')" stroke="#b8622f" stroke-width=".045"/>';
+  o+='<ellipse cx="'+f3(x-MR*.35)+'" cy="'+f3(y-MR*.45)+'" rx="'+f3(MR*.3)+'" ry="'+f3(MR*.13)+'" fill="#fff" fill-opacity="'+(k?.22:.6)+'" transform="rotate(-30 '+f3(x-MR*.35)+' '+f3(y-MR*.45)+')"/>';
+  return o+'</g>';
+}
+function cellSvg(c,v){if(v===1||v===2)return markerSvg(PX[c],PY[c],v);if(v>=3)return ringSvg(PX[c],PY[c],v-3);return""}
+function hl(c,r,col,w,dash){return'<circle cx="'+f3(PX[c])+'" cy="'+f3(PY[c])+'" r="'+r+'" fill="none" stroke="'+col+'" stroke-width="'+w+'"'+(dash?' stroke-dasharray="'+dash+'"':'')+' pointer-events="none"/>'}
+var SLOTS=[[[-4.9,4.85],[-4.1,4.85],[-3.3,4.85]],[[4.9,-4.85],[4.1,-4.85],[3.3,-4.85]]];
+function render(){
+  var br=browsing(),s=shown(),h=[],P=s.turn,i,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,mv=s.mv,HL=$("showHL").checked;
+  over=s.w>=0;
+  var canAct=!br&&!over&&humanTurn()&&!lock,tg={},rows=[],own=[];
+  if(canAct&&s.ph===0)for(i=0;i<NC;i++)if(!s.b[i])tg[i]={pl:1};
+  if(canAct&&s.ph===1&&sel>=0)ringMoves(s.b,sel).forEach(function(m){tg[m.to]=m});
+  if(canAct&&s.ph===2){rows=findRows(s.b,P);if(rsel>=rows.length)rsel=-1}
+  if(canAct&&s.ph===3)for(i=0;i<NC;i++)if(s.b[i]===P+3)own.push(i);
+  h.push('<svg viewBox="-5.5 -5.45 11 10.9" role="img" aria-label="YINSH board" font-family="system-ui,sans-serif">'+DEFS);
+  h.push('<rect x="-5.42" y="-5.37" width="10.84" height="10.74" rx=".45" fill="#b49a6e" transform="translate(.04 .07)" opacity=".45"/>');
+  h.push('<rect x="-5.42" y="-5.37" width="10.84" height="10.74" rx=".45" fill="url(#gB)" stroke="#a98d61" stroke-width=".05"/>');
+  // the play area: a soft glow behind the grid
+  h.push('<circle cx="0" cy="0" r="4.9" fill="url(#gF)" opacity=".85"/>');
+  // removed-ring slots, three per player in opposite corners
+  SLOTS.forEach(function(sl,q){sl.forEach(function(p,k){
+    h.push('<circle cx="'+p[0]+'" cy="'+p[1]+'" r="'+RR+'" fill="none" stroke="#c9b48c" stroke-width="'+RW+'" stroke-dasharray="'+(k<TARGET?"none":".06 .06")+'" opacity="'+(k<TARGET?1:.35)+'"/>');
+    if(k<s.rem[q])h.push(ringSvg(p[0],p[1],q))})});
+  LINES.forEach(function(o){var a=o.L[0],z=o.L[o.L.length-1];
+    h.push('<line x1="'+f3(PX[a])+'" y1="'+f3(PY[a])+'" x2="'+f3(PX[z])+'" y2="'+f3(PY[z])+'" stroke="#6e5638" stroke-width=".03" stroke-linecap="round"/>')});
+  for(i=0;i<NC;i++)h.push('<circle cx="'+f3(PX[i])+'" cy="'+f3(PY[i])+'" r=".045" fill="#6e5638"/>');
+  // coordinates: letters under each column, numbers at the upper-left end of each diagonal
+  (function(){
+    function lab(x,y,t){h.push('<text x="'+f3(x)+'" y="'+f3(y)+'" font-size=".27" font-weight="700" text-anchor="middle" dominant-baseline="central" fill="#8a6f49" pointer-events="none">'+t+'</text>')}
+    var c,x,z,bot,lft;
+    for(x=-5;x<=5;x++){bot=-1;for(c=0;c<NC;c++)if(CX[c]===x&&(bot<0||PY[c]>PY[bot]))bot=c;lab(PX[bot],PY[bot]+.45,NAME[bot].charAt(0))}
+    for(z=-5;z<=5;z++){lft=-1;for(c=0;c<NC;c++)if(CZ[c]===z&&(lft<0||PX[c]<PX[lft]))lft=c;lab(PX[lft]-.42,PY[lft]-.24,6-z)}
+  })();
+  for(i=0;i<NC;i++)if(s.b[i])h.push(cellSvg(i,s.b[i]));
+  if(HL){
+    if(mv){
+      if(mv.from>=0&&mv.from!==undefined&&s.b[mv.from]&&s.b[mv.from]<3)h.push(hl(mv.from,.36,GOLD,.06));
+      if(mv.to!==undefined&&s.b[mv.to]>=3)h.push(hl(mv.to,.5,GOLD,.06));
+      (mv.fl||[]).forEach(function(c){if(s.b[c]&&s.b[c]<3)h.push(hl(c,.36,GOLD,.045,".12 .08"))});
+      (mv.rem||[]).forEach(function(c){if(!s.b[c])h.push('<circle cx="'+f3(PX[c])+'" cy="'+f3(PY[c])+'" r=".1" fill="'+GOLD+'" stroke="#6b5400" stroke-width=".02" pointer-events="none"/>')});
+    }
+    if(sel>=0&&canAct)h.push(hl(sel,.52,"#1d6fd6",.07));
+    rows.forEach(function(r,k){r.forEach(function(c){h.push(hl(c,.37,RMC,k===rsel?.09:.04))})});
+    if(rsel>=0)rows[rsel].forEach(function(c){var x=PX[c],y=PY[c],d=.13;
+      h.push('<path d="M'+f3(x-d)+' '+f3(y-d)+'L'+f3(x+d)+' '+f3(y+d)+'M'+f3(x+d)+' '+f3(y-d)+'L'+f3(x-d)+' '+f3(y+d)+'" stroke="'+RMC+'" stroke-width=".07" stroke-linecap="round" pointer-events="none"/>')});
+    own.forEach(function(c){h.push(hl(c,.5,RMC,.06))});
+  }
+  // click targets: every point; move targets carry a green dot and a hover preview of the result
+  for(i=0;i<NC;i++){var x=f3(PX[i]),y=f3(PY[i]),t=tg[i];
+    if(t){var pv='<g class="pv">';
+      if(t.pl)pv+=ringSvg(PX[i],PY[i],P);
+      else{pv+=markerSvg(PX[sel],PY[sel],P+1)+ringSvg(PX[i],PY[i],P);t.fl.forEach(function(c){pv+=markerSvg(PX[c],PY[c],3-s.b[c])})}
+      pv+='</g>';
+      h.push('<g class="sl" data-i="'+i+'">'+(HL?pv+'<circle cx="'+x+'" cy="'+y+'" r=".11" fill="'+GREEN+'" stroke="#fff" stroke-opacity=".7" stroke-width=".03" pointer-events="none"/>':'')+
+        '<circle cx="'+x+'" cy="'+y+'" r=".5" fill="#000" fill-opacity="0"/></g>')}
+    else h.push('<circle class="ck" data-i="'+i+'" cx="'+x+'" cy="'+y+'" r=".5" fill="#000" fill-opacity="0"/>');
+  }
+  h.push('</svg>');
+  $("board").innerHTML=h.join("");
+  var st;
+  for(i=0;i<2;i++){var tt=GAME.stats(s,i);$("s"+i).textContent=tt.big;$("d"+i).textContent=tt.text;
+    $("p"+i).className="pl"+(!over&&s.turn===i?" on":"")}
+  $("pool").textContent=s.ph===0?"Placing rings: "+s.placed+" of 10 on the board. Markers in the pool: "+s.pool+".":"Markers left in the pool: "+s.pool+" of "+POOL+".";
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)st="Game over: "+(s.w===2?"draw.":NM[s.w]+" wins.");
+  else if(!humanTurn())st=NM[P]+" to "+["place a ring","move","choose a row","give up a ring"][s.ph]+" (computer thinking…)";
+  else if(s.ph===0)st=NM[P]+": click a free point to place a ring.";
+  else if(s.ph===2)st=NM[P]+": your rows overlap. "+(rsel<0?"Click a marker of the row you want to remove.":"Press Remove row, or click another row.");
+  else if(s.ph===3)st=NM[P]+": click one of your rings to give it up for the row.";
+  else if(sel>=0)st=NM[P]+": click a green dot to move the ring from "+NAME[sel]+", or choose another ring.";
+  else st=NM[P]+" to move: click one of your rings.";
+  $("status").textContent=st;
+  $("rmbar").hidden=!(canAct&&s.ph===2);
+  $("rmgo").disabled=lock||rsel<0;
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT;
+}
+function play(ns){hist.push(ns);redo=[];note="";clearSel();render();maybeAI()}
+function click(i){
+  if(over||busy||sim||browsing()||!humanTurn())return;
+  var s=cur(),P=s.turn,k;note="";
+  if(s.ph===0){if(!s.b[i]){play(place(s,i));return}note="That point is taken: choose a free one.";render();return}
+  if(s.ph===2){
+    var rows=findRows(s.b,P),inr=[];
+    rows.forEach(function(r,n){if(r.indexOf(i)>=0)inr.push(n)});
+    if(!inr.length)note="Click a marker of one of the rows marked with orange rings.";
+    else{k=inr.indexOf(rsel);rsel=inr[(k+1)%inr.length]}
+    render();return;
+  }
+  if(s.ph===3){if(s.b[i]===P+3){play(applyRing(s,i));return}note="Click one of your own rings to remove it.";render();return}
+  if(s.b[i]===P+3){
+    if(sel===i){sel=-1;render();return}
+    if(!ringMoves(s.b,i).length){note="That ring is blocked: it has no legal move.";sel=-1;render();return}
+    sel=i;render();return;
+  }
+  if(sel>=0){var m=ringMoves(s.b,sel).filter(function(x){return x.to===i})[0];
+    if(m){play(move(s,sel,m.to,m.fl));return}
+    note="The ring on "+NAME[sel]+" cannot reach "+NAME[i]+". Click a green dot, or another of your rings."}
+  else note="Start by clicking one of your "+LN[P]+" rings.";
+  render();
+}
+function maybeAI(){
+  if(over||sim||$("mode").value!=="ai"||cur().w>=0||cur().turn===+$("side").value)return;
+  busy=true;render();
+  setTimeout(function(){
+    var c=cur(),m=aiMove(c,+$("level").value);busy=false;
+    if(m){m.seq.forEach(function(x){hist.push(x)});redo=[]}
+    render();maybeAI();
+  },60);
+}
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+function li(x){return"<li>"+(typeof x==="string"?x:x.t+"<ul>"+x.sub.map(li).join("")+"</ul>")+"</li>"}
+$("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+$("side").innerHTML=GAME.sides.map(function(x,i){return'<option value="'+i+'">You are '+x.name+(i?"":" (first)")+'</option>'}).join("");
+for(var i=0;i<2;i++)$("n"+i).textContent=GAME.sides[i].name;
+$("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
+$("new").onclick=start;$("sim").onclick=runSim;$("showHL").onchange=render;
+$("rmgo").onclick=function(){
+  if(busy||sim||browsing()||rsel<0)return;
+  var s=cur();if(s.ph!==2)return;var rows=findRows(s.b,s.turn);if(rows[rsel])play(applyRow(s,rows[rsel]));
+};
+$("mode").onchange=$("side").onchange=$("vr").onchange=start;
+function aiSide(){return $("mode").value==="ai"&&cur().turn!==+$("side").value}
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  hist.push(redo.pop());
+  while(redo.length&&aiSide())hist.push(redo.pop());
+  note="";clearSel();render();
+};
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;note="";clearSel();render();maybeAI();
+};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+start();
+})();
+</script>
+</body>
+</html>

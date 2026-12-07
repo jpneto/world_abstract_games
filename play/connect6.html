@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Connect6</title>
+<meta name="claude:search" content="Connect6, a two-player connection game on a 19×19 Go board with wooden board and glossy black and white stones. Each turn places two stones, Black’s first turn one, and six or more in a row wins. Play against a computer opponent at three levels or a friend, with undo, history navigation and a simulation tool. Similar to Gomoku and Five in a Row.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--cell:#dfe3cf;--edge:#b9bfa3;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1080px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:860px){.layout{grid-template-columns:minmax(0,600px) minmax(300px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:100%;max-width:600px;margin:0 auto;touch-action:manipulation}
+#board .sl{cursor:pointer}
+#board .sl .pv{opacity:0;transition:opacity .08s}
+#board .sl:hover .pv{opacity:1}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend">Click an intersection to place a stone; hovering shows where it would go. A turn is two stones (Black’s first turn is one): the first stone you click is shown dashed until you place the second, and clicking it again takes it back. Gold dots mark the stones of the last turn and a dashed line runs through a winning row. Letters name the columns (a–s), numbers the rows (1 at the bottom). Untick “Show highlights” to show only the board and stones.</p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <select id="side" aria-label="Your side"></select>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One turn back" title="One turn back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Turn 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One turn forward" title="One turn forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last turn" title="Go to the last turn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+  <label class="f"><input type="checkbox" id="showLast" checked> Show highlights</label>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="status" aria-live="polite"></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening turns <input id="simR" type="number" min="0" max="20" value="2"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - Connect6 rules (two stones per turn, Black's first turn one stone, six or more in a row wins)
+   2. ENGINE           - window-based evaluation with threat counting, alpha-beta over two-stone turns
+                         (iterative deepening on Hard), simulations
+   3. INTERFACE        - SVG Go board, two-click turns, controls
+   Board: 19×19 intersections stored in a padded 21×21 array (value 3 = off-board wall) so scans stop at the edge.
+   Cell values: 0 empty, 1 Black, 2 White. Index k = (y+1)*21 + (x+1), y = 0 is the top row.
+   A history step is one whole turn: {b:board, turn:colour to move (0 Black, 1 White), n:stones placed, t:turns played,
+               w:winner (-1 none, 0 Black, 1 White, 2 draw), mv:[stones of the last turn], ev:text, line:[end, end] of a winning row}.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var SZ=19,WW=SZ+2,NB=WW*WW,CEN,WIN=6,DIRS=[1,WW,WW+1,WW-1],CELLS=[],NC=SZ*SZ;
+function I(x,y){return (y+1)*WW+x+1}
+function XX(k){return k%WW-1}
+function YY(k){return Math.floor(k/WW)-1}
+for(var yy=0;yy<SZ;yy++)for(var xx=0;xx<SZ;xx++)CELLS.push(I(xx,yy));
+CEN=I(9,9);
+var GAME={
+  title:"Connect6",
+  subtitle:"I-Chen Wu (2003). Go board 19×19: each turn places two stones (Black’s first turn only one); six or more in a row wins.",
+  sides:[{name:"Black"},{name:"White"}],
+  rules:[
+  {h:"Board and turns",items:[
+    "Connect6 is played on a 19×19 Go board; stones go on the empty intersections. The board starts empty.",
+    "Black moves first and places just one stone on the first turn.",
+    "After that the players alternate, and every turn places two stones of the player’s own colour on any two empty intersections (they need not be next to each other). Passing is not allowed."]},
+  {h:"Winning",items:[
+    "The first player to have six or more of their stones in an unbroken row, horizontally, vertically or diagonally, wins at once (even if it happens with the first stone of a turn).",
+    "If the board fills up and neither player has six in a row, the game is a draw."]},
+  {h:"Why one stone first",items:[
+    "After every turn, the player who just moved has exactly one stone more than the opponent (Black 1–0, then White 2–1, Black 3–2, and so on), which keeps the game fair."]}],
+  stats:function(s,i){var n=0;for(var j=0;j<NC;j++)if(s.b[CELLS[j]]===i+1)n++;return{big:n,text:"· stones"}},
+  describe:function(s){return s.ev||""}
+};
+function cn(k){return String.fromCharCode(97+XX(k))+(SZ-YY(k))}
+function need(s){var e=NC-s.n;return Math.min(s.n===0?1:2,e)}   // stones to place this turn
+function run(b,k,d,c){var n=0;k+=d;while(b[k]===c){n++;k+=d}return n}
+function newState(){var b=new Int8Array(NB).fill(3);for(var j=0;j<NC;j++)b[CELLS[j]]=0;return{b:b,turn:0,n:0,t:0,w:-1,mv:[],ev:"",line:null}}
+// play a whole turn (a list of one or two empty points); stops early if the first stone wins
+function applyTurn(s,ks){
+  var P=s.turn,c=P+1,b=s.b.slice(),put=[],win=null,i,j,k,d,a,z;
+  for(i=0;i<ks.length;i++){k=ks[i];b[k]=c;put.push(k);
+    for(j=0;j<4;j++){d=DIRS[j];a=run(b,k,d,c);z=run(b,k,-d,c);if(1+a+z>=WIN){win=[k-z*d,k+a*d];break}}
+    if(win)break}
+  var nm=GAME.sides[P].name,txt=nm+" played "+put.map(cn).join(" and ")+".";
+  var ns={b:b,turn:1-P,n:s.n+put.length,t:s.t+1,w:-1,mv:put,ev:txt,line:null};
+  if(win){ns.w=P;ns.line=win;ns.ev=txt+" "+nm+" has six in a row and wins!"}
+  else if(ns.n>=NC){ns.w=2;ns.ev=txt+" The board is full: the game is a draw."}
+  return ns;
+}
+// would this single stone win at once?
+function winsAt(s,k){var b=s.b,c=s.turn+1,j,d;b[k]=c;var r=false;
+  for(j=0;j<4;j++){d=DIRS[j];if(1+run(b,k,d,c)+run(b,k,-d,c)>=WIN){r=true;break}}b[k]=0;return r}
+
+/* ================================ 2. ENGINE ================================ */
+// Every straight window of six points is listed once. The search keeps, per window, how many black and white stones it holds;
+// a window holding stones of only one colour is "live" and worth V[count] to that colour. A live window with four or five
+// stones is a threat: its owner can complete it with the two stones of one turn.
+var WINS,NW,CW,V=[0,2,9,34,90,110,0];
+(function(){
+  var L=[],x,y,j,dd=[[1,0],[0,1],[1,1],[-1,1]];CW=[];for(j=0;j<NB;j++)CW.push([]);
+  for(y=0;y<SZ;y++)for(x=0;x<SZ;x++)dd.forEach(function(v){
+    var ex=x+v[0]*(WIN-1),ey=y+v[1]*(WIN-1);if(ex<0||ex>SZ-1||ey>SZ-1)return;
+    var id=L.length/WIN;for(var t=0;t<WIN;t++){var k=I(x+v[0]*t,y+v[1]*t);L.push(k);CW[k].push(id)}});
+  WINS=Int16Array.from(L);NW=L.length/WIN;CW=CW.map(function(a){return Int16Array.from(a)});
+})();
+var B=new Int8Array(NB),CNT=[new Uint8Array(NW),new Uint8Array(NW)],SC=[0,0],N4=[0,0],EMP=0,ABORT=false,DL=0,NODES=0;
+function load(s){   // copy a position into the search arrays
+  B.set(s.b);CNT[0].fill(0);CNT[1].fill(0);SC[0]=SC[1]=0;N4[0]=N4[1]=0;EMP=NC-s.n;
+  for(var w=0;w<NW;w++){var m=0,n=0;for(var j=0;j<WIN;j++){var v=B[WINS[w*WIN+j]];if(v===1)m++;else if(v===2)n++}
+    CNT[0][w]=m;CNT[1][w]=n;
+    if(!n&&m){SC[0]+=V[m];if(m>=4)N4[0]++}else if(!m&&n){SC[1]+=V[n];if(n>=4)N4[1]++}}
+}
+function put(k,c){   // place a stone of colour c (0/1) during the search
+  var L=CW[k],A=CNT[c],O=CNT[1-c],i,w,a,o;B[k]=c+1;EMP--;
+  for(i=0;i<L.length;i++){w=L[i];a=A[w];o=O[w];
+    if(!o){SC[c]+=V[a+1]-V[a];if(a+1===4)N4[c]++}
+    else if(!a){SC[1-c]-=V[o];if(o>=4)N4[1-c]--}
+    A[w]=a+1}
+}
+function take(k,c){
+  var L=CW[k],A=CNT[c],O=CNT[1-c],i,w,a,o;B[k]=0;EMP++;
+  for(i=0;i<L.length;i++){w=L[i];a=--A[w];o=O[w];
+    if(!o){SC[c]-=V[a+1]-V[a];if(a+1===4)N4[c]--}
+    else if(!a){SC[1-c]+=V[o];if(o>=4)N4[1-c]++}}
+}
+function threats(c){   // the empty points of every live window of colour c holding four or more stones
+  var T=[],A=CNT[c],O=CNT[1-c],w,j,e;
+  for(w=0;w<NW;w++)if(A[w]>=4&&!O[w]){e=[];for(j=0;j<WIN;j++)if(!B[WINS[w*WIN+j]])e.push(WINS[w*WIN+j]);T.push(e)}
+  return T;
+}
+function blockNeed(T){   // fewest stones that hit every threat window (0, 1, 2, or 3 meaning "more than two")
+  if(!T.length)return 0;
+  function common(L){if(!L.length)return true;var c=L[0];for(var i=1;i<L.length;i++)c=c.filter(function(p){return L[i].indexOf(p)>=0});return c.length>0}
+  if(common(T))return 1;
+  for(var i=0;i<T[0].length;i++){var a=T[0][i];if(common(T.filter(function(e){return e.indexOf(a)<0})))return 2}
+  return 3;
+}
+var WINV=1e6;
+function evalP(P){   // value for player P, who is to move (no one has won yet)
+  var Q=1-P;
+  if(N4[P])return WINV;
+  var t=N4[Q]?blockNeed(threats(Q)):0;
+  if(t>=3)return -WINV;
+  return 1.35*SC[P]-SC[Q]-(t===2?260:t===1?90:0);
+}
+var CM=new Int32Array(NB),CST=0;
+function cands(){   // empty points within two steps of any stone
+  var out=[],i,k,dx,dy,p;CST++;
+  for(i=0;i<NC;i++){k=CELLS[i];if(B[k]!==1&&B[k]!==2)continue;
+    for(dy=-2;dy<=2;dy++)for(dx=-2;dx<=2;dx++){p=k+dy*WW+dx;
+      if(B[p]===0&&CM[p]!==CST){CM[p]=CST;out.push(p)}}}
+  if(!out.length&&B[CEN]===0)out.push(CEN);
+  if(!out.length)for(i=0;i<NC;i++)if(B[CELLS[i]]===0)out.push(CELLS[i]);
+  return out;
+}
+function qs(k,P){   // quick score of one stone for P at k: own windows grown plus enemy windows spoiled
+  var L=CW[k],A=CNT[P],O=CNT[1-P],g=0,i,w;
+  for(i=0;i<L.length;i++){w=L[i];if(!O[w])g+=V[A[w]+1]-V[A[w]];else if(!A[w])g+=V[O[w]]*.85+(O[w]>=4?400:0)}
+  return g;
+}
+// candidate turns for P: lists of one or two points, best first, with a static score
+function genTurns(P,ns,beam,top){
+  var i,j,a,b,out=[];
+  if(N4[P]){var T=threats(P),e=T[0];for(i=1;i<T.length;i++)if(T[i].length<e.length)e=T[i];return[{k:e.slice(0,2),v:WINV}]}
+  var L=cands();
+  if(!L.length)return[];
+  var forced=N4[1-P]?threats(1-P):null,fp=[];
+  if(forced)forced.forEach(function(e){e.forEach(function(p){if(fp.indexOf(p)<0)fp.push(p)})});
+  var sc=L.map(function(k){return{k:k,q:qs(k,P)}});sc.sort(function(x,y){return y.q-x.q});
+  var S=sc.slice(0,top).map(function(o){return o.k});
+  fp.forEach(function(p){if(S.indexOf(p)<0)S.push(p)});
+  if(ns===1||EMP<2){
+    for(i=0;i<S.length;i++){a=S[i];put(a,P);out.push({k:[a],v:-evalP(1-P)});take(a,P)}
+  }else{
+    for(i=0;i<S.length;i++){a=S[i];put(a,P);
+      for(j=i+1;j<S.length;j++){b=S[j];put(b,P);out.push({k:[a,b],v:-evalP(1-P)});take(b,P)}
+      take(a,P)}
+  }
+  out.sort(function(x,y){return y.v-x.v});
+  return beam?out.slice(0,beam):out;
+}
+var BEAM=[0,0,9,10],TOP=[0,9,11,12],DEPTH=0;
+function nega(P,d,al,be){
+  if((++NODES&63)===0&&DL&&Date.now()>DL)ABORT=true;
+  if(ABORT)return 0;
+  if(N4[P])return WINV+d;
+  if(!EMP)return 0;
+  if(d===0)return evalP(P);
+  var ms=genTurns(P,2,BEAM[3],TOP[3]),best=-1e9,i,j,v,m;
+  if(!ms.length)return 0;
+  if(ms[0].v<=-WINV)return -WINV-d;   // every turn loses
+  for(i=0;i<ms.length;i++){m=ms[i].k;if(ms[i].v<=-WINV&&best>-1e9)break;
+    for(j=0;j<m.length;j++)put(m[j],P);
+    v=EMP?-nega(1-P,d-1,-be,-al):0;
+    for(j=m.length-1;j>=0;j--)take(m[j],P);
+    if(v>best)best=v;if(best>al)al=best;if(al>=be)break}
+  return best;
+}
+function rndPick(L){return L[Math.floor(Math.random()*L.length)]}
+function nearCentre(s,r){var L=CELLS.filter(function(k){return s.b[k]===0&&Math.abs(XX(k)-9)<=r&&Math.abs(YY(k)-9)<=r});return rndPick(L)}
+// the computer's turn: a list of points
+function aiTurn(s,lv,budget){
+  var P=s.turn,ns=need(s),t0=Date.now(),ms,i,d,pick;
+  if(s.n===0)return[lv===1?nearCentre(s,2):CEN];
+  load(s);
+  ms=genTurns(P,ns,0,TOP[lv]);
+  if(!ms.length)return null;
+  if(ms[0].v>=WINV||ms.length===1)return ms[0].k;
+  if(lv===1){   // Easy: the best-looking turn after some noise, but never ignores a win or a forced block
+    var best=-1e18;pick=ms[0];
+    for(i=0;i<Math.min(ms.length,30);i++){var v=ms[i].v+(Math.abs(ms[i].v)<WINV/2?Math.random()*120:0);if(v>best){best=v;pick=ms[i]}}
+    return pick.k;
+  }
+  ms=ms.slice(0,lv===2?BEAM[2]+3:16);
+  var lim=lv===2?Math.min(budget||1500,1500):(budget||3800);
+  ABORT=false;DL=t0+lim;NODES=0;pick=ms[0];DEPTH=0;
+  for(d=1;d<=(lv===2?3:8);d++){
+    var al=-1e9,sc=[];
+    for(i=0;i<ms.length;i++){var m=ms[i].k,j,v;
+      for(j=0;j<m.length;j++)put(m[j],P);
+      v=EMP?-nega(1-P,d-1,-1e9,-al):0;
+      for(j=m.length-1;j>=0;j--)take(m[j],P);
+      if(ABORT)break;sc.push(v);if(v>al)al=v}
+    if(ABORT)break;
+    var idx=ms.map(function(m,j){return j});idx.sort(function(a,b){return sc[b]-sc[a]});
+    ms=idx.map(function(j){return ms[j]});sc=idx.map(function(j){return sc[j]});pick=ms[0];DEPTH=d;
+    if(lv===2){var nb=0;while(nb+1<ms.length&&sc[nb+1]>=sc[0]-8&&Math.abs(sc[nb+1])<WINV/2)nb++;pick=ms[Math.floor(Math.random()*(nb+1))]}
+    if(sc[0]>=WINV/2||sc[0]<=-WINV/2&&d>1)break;
+    if(Date.now()-t0>lim*.3)break;   // the next depth would not finish in time
+  }
+  DL=0;ABORT=false;return pick.k;
+}
+function randTurn(s){   // a random turn near the other stones (used for simulation openings)
+  if(s.n===0)return[nearCentre(s,3)];
+  load(s);var L=cands(),out=[],n=need(s);
+  while(out.length<n&&L.length){var i=Math.floor(Math.random()*L.length);out.push(L[i]);L.splice(i,1)}
+  return out;
+}
+var sim=null,LOCK=["mode","side","level","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast"];
+function runSim(){   // computer vs computer, to look for first/second-player advantage
+  if(sim){sim.stop=true;return}
+  pend=[];
+  var me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?2:+$("simR").value)),
+      lv=+$("level").value,done=0,w=[0,0,0],len=0,g=newState(),lvName=$("level").options[$("level").selectedIndex].text;
+  LOCK.forEach(function(i){$(i).disabled=true});
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function finish(stopped){
+    sim=null;$("sim").textContent="Simulation";
+    ["mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("side").disabled=$("mode").value==="2p";
+    var mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games at "+lvName+" level (computer vs computer), first "+RND+" turns random"+(lv>1?" (the computer thinks at most 0.3 s per turn here)":"")+".\n"+
+      "Black won "+pc(w[0])+" ("+w[0]+" games, margin ±"+mg+" points at 95% confidence). White won "+pc(w[1])+" ("+w[1]+" games)."+(w[2]?" Draws: "+w[2]+".":"")+
+      (done?"\nAverage length: "+(len/done).toFixed(0)+" stones.":"");
+    render();
+  }
+  function stepSim(){
+    if(me.stop){finish(true);return}
+    var t0=Date.now(),m;
+    while(Date.now()-t0<40){
+      if(g.w>=0){w[g.w]++;len+=g.n;done++;g=newState();if(done>=TOTALG){finish(false);return}continue}
+      m=g.t<RND?randTurn(g):aiTurn(g,lv,300);
+      if(!m||!m.length){g.w=2;continue}
+      g=applyTurn(g,m);
+    }
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG;
+    setTimeout(stepSim,0);
+  }
+  stepSim();
+}
+
+/* =============================== 3. INTERFACE =============================== */
+var hist,redo=[],view=null,over,busy,note="",pend=[];   // view: null = live position; pend: stones clicked so far this turn
+var GOLD="#e0a800",R=.47,M=1.25;
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  pend=[];view=k===hist.length-1?null:k;note="";render();
+}
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if($("mode").value==="ai"){
+    j=k;while(j>=0&&j<Ln.length&&Ln[j].w<0&&Ln[j].turn!==+$("side").value)j+=dir;
+    if(j>=0&&j<Ln.length)k=j;
+  }
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";pend=[];over=false;render();maybeAI();
+}
+function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").value}
+function start(){
+  $("gsub").textContent=GAME.subtitle;
+  hist=[newState()];redo=[];view=null;note="";pend=[];$("level").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI();
+}
+function stone(x,y,P,pv){
+  return'<circle cx="'+x+'" cy="'+y+'" r="'+(pv?.44:R)+'" fill="url(#g'+(P?"W":"B")+')"'+(pv?' fill-opacity=".7" stroke="'+GOLD+'" stroke-width=".06" stroke-dasharray=".12 .08"':' stroke="'+(P?"#9aa0aa":"#000")+'" stroke-width=".02" filter="url(#fSh)"')+' pointer-events="none"/>';
+}
+function render(){
+  var br=browsing(),s=shown(),sd=GAME.sides,h=[],P=s.turn,i,k,x,y,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,HL=$("showLast").checked,L=SZ-1,W=L+2*M;
+  over=s.w>=0;
+  h.push('<svg viewBox="'+(-M)+' '+(-M)+' '+W+' '+W+'" role="img" aria-label="Connect6 board">');
+  h.push('<defs><radialGradient id="gB" cx=".35" cy=".3" r=".75"><stop offset="0" stop-color="#6a6a6a"/><stop offset=".35" stop-color="#2a2a2a"/><stop offset="1" stop-color="#0a0a0a"/></radialGradient>'+
+    '<radialGradient id="gW" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#ffffff"/><stop offset=".55" stop-color="#eef0f4"/><stop offset="1" stop-color="#b9bec8"/></radialGradient>'+
+    '<linearGradient id="gWood" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#EDBE78"/><stop offset=".5" stop-color="#E6B26A"/><stop offset="1" stop-color="#DDA65C"/></linearGradient>'+
+    '<filter id="fGrain" x="0" y="0" width="1" height="1"><feTurbulence type="fractalNoise" baseFrequency=".9 .035" numOctaves="2" seed="7"/><feColorMatrix values="0 0 0 0 .45  0 0 0 0 .28  0 0 0 0 .1  0 0 0 .55 -.18"/><feComposite in2="SourceGraphic" operator="in"/></filter>'+
+    '<filter id="fSh" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx=".05" dy=".07" stdDeviation=".05" flood-color="#000" flood-opacity=".4"/></filter></defs>');
+  h.push('<rect x="'+(-M)+'" y="'+(-M)+'" width="'+W+'" height="'+W+'" rx=".2" fill="url(#gWood)" pointer-events="none"/>');
+  h.push('<rect x="'+(-M)+'" y="'+(-M)+'" width="'+W+'" height="'+W+'" rx=".2" fill="#fff" filter="url(#fGrain)" pointer-events="none"/>');
+  for(i=0;i<SZ;i++){
+    h.push('<line x1="0" y1="'+i+'" x2="'+L+'" y2="'+i+'" stroke="#6b4a22" stroke-width=".035" pointer-events="none"/>');
+    h.push('<line x1="'+i+'" y1="0" x2="'+i+'" y2="'+L+'" stroke="#6b4a22" stroke-width=".035" pointer-events="none"/>');}
+  [3,9,15].forEach(function(a){[3,9,15].forEach(function(c){h.push('<circle cx="'+a+'" cy="'+c+'" r=".08" fill="#6b4a22" pointer-events="none"/>')})});
+  (function(){   // coordinates: letters = columns (top and bottom), numbers = rows (left and right), row 1 at the bottom
+    function lab(x,y,t){h.push('<text x="'+x+'" y="'+y+'" font-size=".34" text-anchor="middle" dominant-baseline="central" fill="#6b4a22" pointer-events="none">'+t+'</text>')}
+    for(var c=0;c<SZ;c++){var Lt=String.fromCharCode(97+c);lab(c,-.9,Lt);lab(c,L+.9,Lt)}
+    for(var r=0;r<SZ;r++){lab(-.9,r,SZ-r);lab(L+.9,r,SZ-r)}
+  })();
+  var canAct=!br&&!over&&humanTurn()&&!busy&&!sim,pd=br?[]:pend;
+  for(i=0;i<NC;i++){k=CELLS[i];if(s.b[k]===1||s.b[k]===2)h.push(stone(XX(k),YY(k),s.b[k]-1))}
+  // the first stone of an unfinished turn: drawn solid, with a dashed gold ring while highlights are on
+  pd.forEach(function(k){h.push(stone(XX(k),YY(k),P));if(HL)h.push('<circle cx="'+XX(k)+'" cy="'+YY(k)+'" r=".44" fill="none" stroke="'+GOLD+'" stroke-width=".06" stroke-dasharray=".12 .08" pointer-events="none"/>')});
+  if(HL){
+    s.mv.forEach(function(k){h.push('<circle cx="'+XX(k)+'" cy="'+YY(k)+'" r=".13" fill="'+GOLD+'" stroke="#000" stroke-opacity=".45" stroke-width=".025" pointer-events="none"/>')});
+    if(s.line)h.push('<line x1="'+XX(s.line[0])+'" y1="'+YY(s.line[0])+'" x2="'+XX(s.line[1])+'" y2="'+YY(s.line[1])+'" stroke="#e0491b" stroke-opacity=".9" stroke-width=".12" stroke-dasharray=".25 .15" stroke-linecap="round" pointer-events="none"/>');
+  }
+  // click targets with a hover preview of the stone
+  for(i=0;i<NC;i++){k=CELLS[i];x=XX(k);y=YY(k);
+    var ok=canAct&&HL&&s.b[k]===0&&pd.indexOf(k)<0;
+    h.push('<g class="sl" data-i="'+k+'">'+(ok?'<g class="pv">'+stone(x,y,P,true)+'</g>':'')+'<rect x="'+(x-.5)+'" y="'+(y-.5)+'" width="1" height="1" fill="#000" fill-opacity="0"/></g>');
+  }
+  h.push('</svg>');
+  $("board").innerHTML=h.join("");
+  var ai=$("mode").value==="ai",side=+$("side").value,st;
+  function owner(p){return ai?(p===side?"you":"computer"):"player "+(p+1)}
+  for(i=0;i<2;i++){var t=GAME.stats(s,i);$("s"+i).textContent=t.big+(i===P?pd.length:0);$("n"+i).textContent=sd[i].name;$("d"+i).textContent=owner(i)+" "+t.text;
+    $("p"+i).className="pl"+(!over&&P===i?" on":"")}
+  var nd=need(s);
+  if(br)st="Reviewing history (turn "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)st=s.w===2?"Game over: draw.":"Game over: "+sd[s.w].name+" ("+owner(s.w)+") wins.";
+  else if(!humanTurn())st=sd[P].name+" to move (computer thinking…)";
+  else if(nd===1)st=sd[P].name+" ("+owner(P)+") to move: place "+(s.n===0?"one stone (the first turn is a single stone).":"your last stone.");
+  else st=sd[P].name+" ("+owner(P)+") to move: place "+(pd.length?"your second stone (click the first one again to take it back).":"two stones.");
+  $("status").textContent=st;
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("undo").disabled=lock||!(br||hist.length>=2||pend.length);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Turn "+kk+" of "+nT;
+}
+function play(ns){hist.push(ns);redo=[];note="";pend=[];render();maybeAI()}
+function click(k){
+  if(over||busy||sim||browsing()||!humanTurn())return;
+  var s=cur();note="";
+  var j=pend.indexOf(k);
+  if(j>=0){pend.splice(j,1);render();return}
+  if(s.b[k]!==0){note="That point is already taken.";render();return}
+  pend.push(k);
+  var b=s.b;for(var i=0;i<pend.length-1;i++)b[pend[i]]=s.turn+1;   // test the new stone with the earlier one in place
+  var w=winsAt(s,k);for(i=0;i<pend.length-1;i++)b[pend[i]]=0;
+  if(w||pend.length>=need(s)){play(applyTurn(s,pend));return}
+  render();
+}
+function maybeAI(){
+  if(over||sim||$("mode").value!=="ai"||cur().turn===+$("side").value)return;
+  busy=true;render();
+  setTimeout(function(){
+    var c=cur(),lv=+$("level").value,m=aiTurn(c,lv,lv===3?3800:1500);busy=false;
+    if(m&&m.length){hist.push(applyTurn(c,m));redo=[]}else{c.w=2;c.ev="No empty point left: the game is a draw."}
+    render();maybeAI();
+  },60);
+}
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+$("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(function(x){return"<li>"+x+"</li>"}).join("")+"</ul></li>"}).join("");
+$("side").innerHTML='<option value="0">You play first (Black)</option><option value="1">You play second (White)</option>';
+$("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
+$("new").onclick=start;$("sim").onclick=runSim;$("showLast").onchange=function(){render()};
+$("mode").onchange=$("side").onchange=start;
+function aiSide(){return $("mode").value==="ai"&&cur().turn!==+$("side").value}
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  pend=[];hist.push(redo.pop());
+  while(redo.length&&aiSide())hist.push(redo.pop());
+  note="";render();
+};
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(pend.length){pend=[];note="";render();return}   // first take back a half-placed turn
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;note="";render();maybeAI();
+};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+if(typeof window!=="undefined")window.__C6={newState:newState,applyTurn:applyTurn,aiTurn:aiTurn,need:need,cn:cn,I:I,depth:function(){return DEPTH}};
+start();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Akron</title>
+<meta name="claude:search" content="Akron, a two-player abstract connection board game where glossy white and red marbles are stacked into pyramids on an 8x8 board of holes. Players add balls or move them along chains of their own colour, and higher overpasses cut connections below. Play against a computer opponent at three levels or with two players, with undo, history review and simulations.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--cell:#dfe3cf;--edge:#b9bfa3;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1080px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:860px){.layout{grid-template-columns:minmax(0,600px) minmax(300px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:100%;max-width:600px;margin:0 auto;touch-action:manipulation}
+#board .sl{cursor:pointer}
+#board .sl .pv{opacity:0;transition:opacity .08s}
+#board .sl:hover .pv{opacity:.6}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend">Click an empty hole to add a ball there (hovering shows it). To move a ball, click it: green dots mark where it can go, on the board or on top of any square of four balls; click one, or click the ball again to cancel. Higher balls are drawn larger, with a shadow, and carry their level number (the board is level 1). The gold outline marks the ball placed or moved in the last turn, a gold dot where it came from, and gold dashed rings the balls that dropped. White bars mark North and South (White’s sides), red bars West and East (Red’s sides). Untick “Show highlights” to show only the board and the balls.</p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <select id="side" aria-label="Your side"></select>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+  <label class="f"><input type="checkbox" id="showHL" checked> Show highlights</label>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="status" aria-live="polite"></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening moves <input id="simR" type="number" min="0" max="20" value="4"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - Akron rules, square-pyramid stacking geometry, visible connections, drops, move generation
+   2. ENGINE           - iterative-deepening alpha-beta on connection distance, simulations
+   3. INTERFACE        - SVG board with stacked marbles, click handling, controls
+   Points: level L = 0..7 (level 0 = the 8x8 board holes), (x,y) with 0 <= x,y <= 7-L, y=0 is North.
+   A level-L point rests on the four level-(L-1) points (x,y),(x+1,y),(x,y+1),(x+1,y+1); its centre is drawn at (x+L/2, y+L/2).
+   Balls touch: orthogonal neighbours on the same level, and a ball and the four balls it rests on.
+   Overpasses cut underpasses: the contact between two orthogonal neighbours on level L is cut when both balls of the
+   crossing pair on level L+1 are present (the two level-(L+1) balls resting on both of them).
+   A state is {b:per point (0 empty, 1 White, 2 Red), turn, res:[balls in hand White, Red], w:winner (-1 none, 0 White, 1 Red, 2 draw),
+               mv:last move, prev:previous state, end:text}.
+   A move is {t:"p" place (to) | "m" move (from, to, drops:[landing points], orig:[points the dropped balls came from]) | "x" pass, ns}.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var N=8,BALLS=32,NP=0,LV=[],PX=[],PY=[],CX=[],CY=[],SUP=[],ABV=[],ADJ=[],EA=[],EB=[],EC1=[],EC2=[],NAME=[],IDX=[],SRC=[[],[]],SNK=[[],[]];
+var GAME={
+  title:"Akron",
+  subtitle:function(){return "Cameron Browne’s ball-stacking connection game (2002). 8×8 board, 32 balls each. White links North and South, Red links West and East."},
+  sides:[{name:"White",goal:"North–South"},{name:"Red",goal:"West–East"}],
+  rules:[
+  {h:"Board and balls",items:[
+    "An 8×8 board of holes, 32 white and 32 red balls. The board starts empty. White moves first.",
+    "A playable point is an empty board hole, or the dip on top of any 2×2 square of four balls (of any colours). Balls stack into pyramids this way, up to level 8.",
+    "Balls touch their orthogonal neighbours on the same level, and a ball touches the four balls it rests on."]},
+  {h:"Moves",items:[
+    "On your turn, either add a ball of your colour to any empty board hole, or move one of your balls to any playable point connected to it by a visibly touching chain of your own balls (the point must touch a ball of that chain).",
+    "A ball can be moved even if one ball rests on it: that ball drops down into its place (clunk!), and a ball resting on the dropped one drops in turn, and so on.",
+    "Pinned balls: a ball with two or more balls resting on it cannot be moved (nor can a move that would make a dropping ball leave two or more balls without support).",
+    "Drop rules: a ball cannot move onto a ball that just dropped in that move, so balls cannot simply swap places with the ball resting on them. Dropping balls do not count as part of the connection for that move: the moved ball must be connected to its destination without them.",
+    "If you have no ball in hand and no ball that can move, you pass (this practically never happens)."]},
+  {h:"Connections and winning",items:[
+    "White wins by connecting the North and South sides, Red by connecting West and East, with a visibly connected chain of touching balls of their colour (the chain starts and ends with balls in board holes on those sides).",
+    "Overpasses cut underpasses: when two touching balls on the same level are crossed by two touching balls on the level above (the pair resting on both of them), the lower contact is hidden and cut.",
+    "The winning connection must exist at the start of the winning player’s turn. So a connection you make on your move only wins if your opponent cannot cut it on their move; and a move that completes your opponent’s connection (for instance through a drop) loses at once."
+    ]}],
+  stats:function(s,i){var n=0;for(var k=0;k<NP;k++)if(s.b[k]===i+1)n++;
+    return{big:s.res[i],text:"· "+GAME.sides[i].goal+" · "+n+" on board, in hand:"}},
+  describe:function(s){var m=s.mv,t="";
+    if(m){var nm=GAME.sides[m.by].name;
+      if(m.t==="x")t=nm+" had no move and passed.";
+      else if(m.t==="p")t=nm+" added a ball on "+NAME[m.to]+".";
+      else{t=nm+" moved "+NAME[m.from]+" to "+NAME[m.to]+".";
+        if(m.drops.length)t+=" "+(m.drops.length===1?"The ball on top dropped to "+NAME[m.drops[0]]+".":m.drops.length+" balls dropped down ("+m.orig.map(function(o,k){return NAME[o]+" → "+NAME[m.drops[k]]}).join(", ")+").")}}
+    return (t+(s.end?" "+s.end:"")).trim()}
+};
+function cn(x,y){return String.fromCharCode(97+x)+(N-y)}
+function build(){
+  var L,x,y,i,n;NP=0;
+  for(L=0;L<N;L++){n=N-L;IDX[L]=[];for(y=0;y<n;y++){IDX[L][y]=[];for(x=0;x<n;x++){
+    i=NP++;IDX[L][y][x]=i;LV[i]=L;PX[i]=x;PY[i]=y;CX[i]=x+L/2;CY[i]=y+L/2;
+    NAME[i]=L?cn(x,y+L)+"–"+cn(x+L,y)+" (level "+(L+1)+")":cn(x,y);
+    SUP[i]=[];ABV[i]=[];ADJ[i]=[];}}}
+  function id(L,x,y){var n=N-L;return L<N&&x>=0&&y>=0&&x<n&&y<n?IDX[L][y][x]:-1}
+  for(i=0;i<NP;i++){L=LV[i];x=PX[i];y=PY[i];
+    if(L>0){SUP[i]=[id(L-1,x,y),id(L-1,x+1,y),id(L-1,x,y+1),id(L-1,x+1,y+1)];
+      SUP[i].forEach(function(j){ABV[j].push(i);ADJ[j].push(i,-1);ADJ[i].push(j,-1)})}
+    if(L===0){if(y===0)SRC[0].push(i);if(y===N-1)SNK[0].push(i);if(x===0)SRC[1].push(i);if(x===N-1)SNK[1].push(i)}
+    var r=id(L,x+1,y),d=id(L,x,y+1),e;
+    if(r>=0){e=EA.length;EA.push(i);EB.push(r);EC1.push(id(L+1,x,y-1));EC2.push(id(L+1,x,y));ADJ[i].push(r,e);ADJ[r].push(i,e)}
+    if(d>=0){e=EA.length;EA.push(i);EB.push(d);EC1.push(id(L+1,x-1,y));EC2.push(id(L+1,x,y));ADJ[i].push(d,e);ADJ[d].push(i,e)}
+  }
+}
+function cut(b,e){var a=EC1[e],c=EC2[e];return a>=0&&c>=0&&b[a]!==0&&b[c]!==0}
+function playable(b,i){if(b[i])return false;var S=SUP[i];return !S.length||(b[S[0]]&&b[S[1]]&&b[S[2]]&&b[S[3]])?true:false}
+// does player P have a visible chain between their two sides?
+var QB=new Int16Array(256),SEEN=new Uint8Array(256);
+function connected(b,P){
+  var p=P+1,h=0,t=0,i,k,A,j,S=SRC[P];SEEN.fill(0);
+  for(k=0;k<S.length;k++)if(b[S[k]]===p){SEEN[S[k]]=1;QB[t++]=S[k]}
+  while(h<t){i=QB[h++];if(LV[i]===0&&(P===0?PY[i]===N-1:PX[i]===N-1))return true;
+    A=ADJ[i];for(k=0;k<A.length;k+=2){j=A[k];if(b[j]===p&&!SEEN[j]&&(A[k+1]<0||!cut(b,A[k+1]))){SEEN[j]=1;QB[t++]=j}}}
+  return false;
+}
+// take ball i off the board and let the balls above drop; null if pinned
+function lift(b,i){
+  var nb=b.slice(),cur=i,drops=[],orig=[],A,k,q,n;nb[i]=0;
+  for(;;){A=ABV[cur];n=0;q=-1;for(k=0;k<A.length;k++)if(nb[A[k]]){n++;q=A[k]}
+    if(!n)break;if(n>1)return null;
+    nb[cur]=nb[q];nb[q]=0;drops.push(cur);orig.push(q);cur=q}
+  return{nb:nb,drops:drops,orig:orig};
+}
+var COMP=new Uint8Array(256);
+// destinations of ball i (of player P); returns {lf, to:[points]} or null
+function destinations(b,i){
+  var lf=lift(b,i);if(!lf)return null;
+  var p=b[i],C=b.slice(),k,h=0,t=0,j,A,c,nb=lf.nb,out=[],bad=new Uint8Array(NP);
+  for(k=0;k<lf.orig.length;k++)C[lf.orig[k]]=0;
+  for(k=0;k<lf.drops.length;k++)bad[lf.drops[k]]=1;
+  COMP.fill(0);COMP[i]=1;QB[t++]=i;
+  while(h<t){c=QB[h++];A=ADJ[c];for(k=0;k<A.length;k+=2){j=A[k];if(C[j]===p&&!COMP[j]&&(A[k+1]<0||!cut(C,A[k+1]))){COMP[j]=1;QB[t++]=j}}}
+  COMP[i]=0;
+  for(c=0;c<NP;c++){if(c===i||nb[c]||!playable(nb,c))continue;
+    var S=SUP[c],ok=true;for(k=0;k<S.length;k++)if(bad[S[k]]){ok=false;break}
+    if(!ok)continue;ok=false;A=ADJ[c];
+    for(k=0;k<A.length;k+=2){j=A[k];if(COMP[j]&&nb[j]===p&&!bad[j]){ok=true;break}}
+    if(ok)out.push(c)}
+  return{lf:lf,to:out};
+}
+function mk(b,turn,res,mv,prev){
+  var s={b:b,turn:turn,res:res,w:-1,mv:mv,prev:prev,end:""};
+  if(connected(b,turn)){s.w=turn;s.end=GAME.sides[turn].name+" is connected at the start of their turn and wins!"}
+  return s;
+}
+function newState(){return{b:new Int8Array(NP),turn:0,res:[BALLS,BALLS],w:-1,mv:null,prev:null,end:""}}
+// all legal moves (with resulting states) for the player to move
+function legal(s){
+  var out=[],P=s.turn,p=P+1,Q=1-P,b=s.b,i,k,r,nb;
+  if(s.w>=0)return out;
+  if(s.res[P]>0){r=s.res.slice();r[P]--;
+    for(i=0;i<64;i++)if(!b[i]){nb=b.slice();nb[i]=p;out.push({t:"p",to:i,ns:mk(nb,Q,r,{t:"p",to:i,by:P},s)})}}
+  for(i=0;i<NP;i++)if(b[i]===p){var D=destinations(b,i);if(!D)continue;
+    for(k=0;k<D.to.length;k++){nb=D.lf.nb.slice();nb[D.to[k]]=p;
+      var mv={t:"m",from:i,to:D.to[k],drops:D.lf.drops,orig:D.lf.orig,by:P};
+      out.push({t:"m",from:i,to:D.to[k],drops:D.lf.drops,orig:D.lf.orig,ns:mk(nb,Q,s.res,mv,s)})}}
+  if(!out.length)out.push({t:"x",ns:mk(b,Q,s.res,{t:"x",by:P},s)});
+  return out;
+}
+// no draw rule: the game always ends in a connection (positions can repeat; the game simply goes on)
+function settle(ns){return ns}
+
+/* ================================ 2. ENGINE ================================ */
+// fewest balls player P still needs to connect, by 0-1 BFS: own balls cost 0, empty playable points cost 1, cut contacts are closed
+var DQ=new Int16Array(1024),DD=new Int16Array(256);
+function dist(b,P){
+  var p=P+1,h=512,t=512,i,k,A,j,c,nd,S=SRC[P];DD.fill(999);
+  for(k=0;k<S.length;k++){i=S[k];c=b[i]===p?0:b[i]?-1:1;if(c<0)continue;DD[i]=c;if(c)DQ[t++]=i;else DQ[--h]=i}
+  var best=999;
+  while(h<t){i=DQ[h++];var di=DD[i];if(di>=best)continue;
+    if(LV[i]===0&&(P===0?PY[i]===N-1:PX[i]===N-1)){if(di<best)best=di;continue}
+    A=ADJ[i];for(k=0;k<A.length;k+=2){j=A[k];
+      if(b[j]===p)c=0;else if(!b[j]&&playable(b,j))c=1;else continue;
+      if(A[k+1]>=0&&b[i]&&b[j]&&cut(b,A[k+1]))continue;
+      nd=di+c;if(nd<DD[j]){DD[j]=nd;if(c)DQ[t++]=j;else DQ[--h]=j}}}
+  return best;
+}
+var WIN=100000;
+function ev(s){   // value for the player to move
+  var M=s.turn,dm=dist(s.b,M),dop=dist(s.b,1-M);
+  if(dop===0)return -400+10*(8-dm);           // the opponent is connected: we must cut now
+  if(dm>=999&&dop>=999)return 0;
+  if(dm>=999)return -300;if(dop>=999)return 300;
+  return 12*(dop-dm)+4+.3*(s.res[M]-s.res[1-M]);
+}
+function term(s,ply){return s.w===2?0:s.w===s.turn?WIN-ply:-(WIN-ply)}
+var deadline=0,ABORT={},nodes=0,BEAMS=[0,0,8,6,5,4,4,4];
+function order(s,ms){
+  for(var i=0;i<ms.length;i++){var ns=ms[i].ns;ms[i].v=ns.w>=0?(ns.w===s.turn?WIN:ns.w===2?0:-WIN):-ev(ns)}
+  ms.sort(function(a,b){return b.v-a.v});return ms;
+}
+function search(s,d,al,be,ply){
+  if((++nodes&31)===0&&deadline&&Date.now()>deadline)throw ABORT;
+  if(s.w>=0)return term(s,ply);
+  if(d<=0)return ev(s);
+  var ms=legal(s),i,v,best=-Infinity;
+  if(d===1){for(i=0;i<ms.length;i++){var ns=ms[i].ns;v=ns.w>=0?-term(ns,ply+1):-ev(ns);if(v>best)best=v;if(v>al)al=v;if(al>=be)break}return best}
+  order(s,ms);ms=ms.slice(0,BEAMS[Math.min(d,7)]);
+  for(i=0;i<ms.length;i++){v=-search(ms[i].ns,d-1,-be,-al,ply+1);if(v>best)best=v;if(v>al)al=v;if(al>=be)break}
+  return best;
+}
+var NOISE=[0,10,1.5,.2],TIME=[0,0,2600,4500],ROOT=[0,0,10,16];
+function aiMove(s,budget){
+  var ms=legal(s),lv=+$("level").value,P=s.turn,i,v,pick,d,T=budget||TIME[lv];
+  if(!ms.length)return null;
+  if(ms.length===1)return ms[0];
+  deadline=0;
+  order(s,ms);
+  ms.forEach(function(m){m.v+=Math.random()*NOISE[lv]});
+  ms.sort(function(a,b){return b.v-a.v});pick=ms[0];
+  if(lv===1||pick.v>=WIN/2)return pick;
+  var t0=Date.now();
+  try{
+    for(d=2;d<=8;d++){
+      deadline=t0+T;
+      var cand=ms.slice(0,ROOT[lv]),bv=-Infinity,bm=null,al=-Infinity;
+      for(i=0;i<cand.length;i++){var nz=Math.random()*NOISE[lv];
+        v=-search(cand[i].ns,d-1,-Infinity,-(al-nz),1)+nz;cand[i].v=v;if(v>bv){bv=v;bm=cand[i]}if(v>al)al=v}
+      pick=bm;cand.sort(function(a,b){return b.v-a.v});ms=cand.concat(ms.slice(ROOT[lv]));
+      if(bv>WIN/2||bv<-WIN/2)break;
+      if(Date.now()-t0>T/5)break;   // the next depth would not finish in time
+    }
+  }catch(e){if(e!==ABORT)throw e}
+  deadline=0;
+  return pick;
+}
+var sim=null,LOCK=["mode","side","level","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast"];
+function runSim(){   // computer vs computer, to look for first/second-player advantage
+  if(sim){sim.stop=true;return}
+  var CAP=300,me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
+      done=0,w=[0,0,0],un=0,g=newState(),plies=0,lvName=$("level").options[$("level").selectedIndex].text,nm=GAME.sides.map(function(x){return x.name}),
+      lv=+$("level").value,BUD=lv===3?400:200;
+  LOCK.forEach(function(i){$(i).disabled=true});
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function finish(stopped){
+    sim=null;$("sim").textContent="Simulation";
+    ["mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("side").disabled=$("mode").value==="2p";
+    var mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games at "+lvName+" level (computer vs computer, "+BUD/1000+" s per move), first "+RND+" moves random.\n"+
+      "First player ("+nm[0]+") won "+pc(w[0])+" ("+w[0]+" games, margin ±"+mg+" points at 95% confidence). Second player ("+nm[1]+") won "+pc(w[1])+" ("+w[1]+" games)."+(w[2]?" Draws: "+w[2]+".":"")+(un?" Unfinished after "+CAP+" moves: "+un+".":"");
+    render();
+  }
+  function stepSim(){
+    if(me.stop){finish(true);return}
+    var t0=Date.now(),m,ms;
+    while(Date.now()-t0<40){
+      if(g.w>=0||plies>=CAP){
+        if(g.w>=0)w[g.w]++;else un++;
+        done++;g=newState();plies=0;
+        if(done>=TOTALG){finish(false);return}
+        continue;
+      }
+      if(plies<RND){ms=legal(g);m=ms[Math.floor(Math.random()*ms.length)]}
+      else m=aiMove(g,BUD);
+      if(!m){g.w=2;continue}
+      g=settle(m.ns);plies++;
+    }
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG;
+    setTimeout(stepSim,0);
+  }
+  stepSim();
+}
+
+/* =============================== 3. INTERFACE =============================== */
+var hist,redo=[],view=null,over,busy,note="",sel=-1,mcache=null;
+var GREEN="#3ad07a",GOLD="#ffc61a",SELC="#ff8a3d",DEFS="";
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function movesOf(s){if(!mcache||mcache.s!==s)mcache={s:s,ms:legal(s)};return mcache.ms}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";sel=-1;render();
+}
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if($("mode").value==="ai"){
+    j=k;while(j>=0&&j<Ln.length&&Ln[j].w<0&&Ln[j].turn!==+$("side").value)j+=dir;
+    if(j>=0&&j<Ln.length)k=j;
+  }
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";sel=-1;over=false;render();maybeAI();
+}
+function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").value}
+function start(){
+  if(sim)return;
+  $("gsub").textContent=GAME.subtitle();
+  hist=[newState()];redo=[];view=null;note="";sel=-1;$("level").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI();
+}
+// ---- drawing: dark board with holes, glossy glass marbles; higher levels are drawn larger and cast shadows ----
+function makeDefs(){
+  var t=['<defs>'];
+  t.push('<filter id="bl1" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation=".05"/></filter>');
+  t.push('<filter id="bl2" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation=".018"/></filter>');
+  t.push('<linearGradient id="wood" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2b2b2e"/><stop offset=".5" stop-color="#1c1c1f"/><stop offset="1" stop-color="#121214"/></linearGradient>');
+  t.push('<radialGradient id="hole" cx=".5" cy=".45" r=".55"><stop offset="0" stop-color="#3a3a3e"/><stop offset=".7" stop-color="#2a2a2d"/><stop offset="1" stop-color="#0a0a0b"/></radialGradient>');
+  t.push('<linearGradient id="holeRim" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000" stop-opacity=".9"/><stop offset=".55" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#6b6b70" stop-opacity=".7"/></linearGradient>');
+  // body colours: light from the upper left, dark lower right, glow of light passing through the glass on the lower right
+  t.push('<radialGradient id="g1" cx=".4" cy=".36" r=".72"><stop offset="0" stop-color="#ffffff"/><stop offset=".45" stop-color="#f1f2f4"/><stop offset=".78" stop-color="#c9ced6"/><stop offset="1" stop-color="#8d939d"/></radialGradient>');
+  t.push('<radialGradient id="g2" cx=".4" cy=".36" r=".72"><stop offset="0" stop-color="#ff6a5c"/><stop offset=".42" stop-color="#e02418"/><stop offset=".78" stop-color="#a50f08"/><stop offset="1" stop-color="#5c0603"/></radialGradient>');
+  t.push('<radialGradient id="gl1" cx=".68" cy=".72" r=".38"><stop offset="0" stop-color="#ffffff" stop-opacity=".75"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></radialGradient>');
+  t.push('<radialGradient id="gl2" cx=".68" cy=".72" r=".4"><stop offset="0" stop-color="#ff9a80" stop-opacity=".75"/><stop offset="1" stop-color="#ff5a40" stop-opacity="0"/></radialGradient>');
+  t.push('<clipPath id="mc"><circle r=".5"/></clipPath>');
+  // swirl ribbons inside the glass (rotated per ball)
+  var sw='<path d="M-.42 .12C-.2 -.25 .1 .3 .42 -.1" fill="none" stroke-width=".07" stroke-linecap="round"/><path d="M-.3 -.3C-.05 -.05 .05 -.38 .3 .32" fill="none" stroke-width=".04" stroke-linecap="round"/>';
+  t.push('<g id="sw1" clip-path="url(#mc)" stroke="#b9c7dc" stroke-opacity=".35" filter="url(#bl2)">'+sw+'</g>');
+  t.push('<g id="sw2" clip-path="url(#mc)" stroke="#ffd0b8" stroke-opacity=".28" filter="url(#bl2)">'+sw+'</g>');
+  // specular highlights and a reflected rim of light
+  t.push('<g id="gloss"><ellipse cx="-.17" cy="-.2" rx=".17" ry=".11" transform="rotate(-35 -.17 -.2)" fill="#fff" fill-opacity=".78" filter="url(#bl2)"/>'+
+    '<circle cx="-.2" cy="-.23" r=".045" fill="#fff"/>'+
+    '<path d="M.36 .2A.42 .42 0 0 1 .05 .42" fill="none" stroke="#fff" stroke-opacity=".35" stroke-width=".035" stroke-linecap="round" filter="url(#bl2)"/></g>');
+  t.push('<g id="m1"><circle r=".5" fill="url(#g1)"/><circle r=".5" fill="url(#gl1)"/><circle r=".495" fill="none" stroke="#6d7480" stroke-opacity=".55" stroke-width=".012"/></g>');
+  t.push('<g id="m2"><circle r=".5" fill="url(#g2)"/><circle r=".5" fill="url(#gl2)"/><circle r=".495" fill="none" stroke="#3b0402" stroke-opacity=".6" stroke-width=".012"/></g>');
+  t.push('<g id="shd"><ellipse cx=".09" cy=".13" rx=".5" ry=".47" fill="#000" fill-opacity=".55" filter="url(#bl1)"/></g>');
+  t.push('</defs>');
+  return t.join("");
+}
+function scl(L){return .49*(1+.05*L)}
+function marble(i,c,op){var x=CX[i],y=CY[i],r=scl(LV[i])/.5,rot=(i*137)%360;
+  return'<g transform="translate('+x+' '+y+') scale('+r.toFixed(3)+')"'+(op?' opacity="'+op+'"':'')+'><use href="#m'+c+'"/><use href="#sw'+c+'" transform="rotate('+rot+')"/><use href="#gloss"/></g>'}
+function shadow(i){var r=scl(LV[i])/.5*(1+.05*LV[i]);return'<use href="#shd" transform="translate('+CX[i]+' '+CY[i]+') scale('+r.toFixed(3)+')"/>'}
+function render(){
+  var br=browsing(),s=shown(),sd=GAME.sides,h=[],P=s.turn,i,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,HL=$("showHL").checked;
+  over=s.w>=0;
+  var canAct=!br&&!over&&humanTurn()&&!busy&&!sim,ms=canAct?movesOf(s):[],tg={},b=s.b,pb=null;
+  if(canAct){
+    if(sel>=0)ms.forEach(function(m){if(m.t==="m"&&m.from===sel)tg[m.to]=m});
+    else ms.forEach(function(m){if(m.t==="p")tg[m.to]=m});
+    // while a ball is selected, show the board as it is with that ball lifted (balls above have dropped)
+    if(sel>=0){var lf=lift(s.b,sel);if(lf){pb=lf.nb}}
+  }
+  var view0=pb||b,M=1.5,W=N-1+2*M;
+  h.push('<svg viewBox="'+(-M)+' '+(-M)+' '+W+' '+W+'" role="img" aria-label="Akron board">');
+  if(!DEFS)DEFS=makeDefs();h.push(DEFS);
+  h.push('<rect x="-.82" y="-.82" width="'+(N-1+1.64)+'" height="'+(N-1+1.64)+'" rx=".42" fill="url(#wood)" stroke="#000" stroke-width=".04"/>');
+  // goal bars: White North and South, Red West and East
+  [[.2,-.66,N-1.2,-.66,"#f4f4f2"],[.2,N-1+.66,N-1.2,N-1+.66,"#f4f4f2"],[-.66,.2,-.66,N-1.2,"#e02418"],[N-1+.66,.2,N-1+.66,N-1.2,"#e02418"]].forEach(function(q){
+    h.push('<line x1="'+q[0]+'" y1="'+q[1]+'" x2="'+q[2]+'" y2="'+q[3]+'" stroke="'+q[4]+'" stroke-width=".1" stroke-linecap="round"/>')});
+  (function(){   // coordinates: letters = columns, numbers = rows, row 1 at the bottom
+    function lab(x,y,t){h.push('<text x="'+x+'" y="'+y+'" font-size=".36" text-anchor="middle" dominant-baseline="central" fill="var(--mute)" pointer-events="none">'+t+'</text>')}
+    for(var c=0;c<N;c++){var Lt=String.fromCharCode(97+c);lab(c,-1.15,Lt);lab(c,N-1+1.15,Lt)}
+    for(var r=0;r<N;r++){lab(-1.15,r,N-r);lab(N-1+1.15,r,N-r)}
+  })();
+  for(i=0;i<64;i++){h.push('<circle cx="'+CX[i]+'" cy="'+CY[i]+'" r=".4" fill="url(#hole)"/><circle cx="'+CX[i]+'" cy="'+CY[i]+'" r=".4" fill="none" stroke="url(#holeRim)" stroke-width=".05"/>')}
+  var mv=HL&&s.mv&&!pb?s.mv:null,dropped={},lastTo=mv&&mv.t!=="x"?mv.to:-1;
+  if(mv&&mv.t==="m")mv.drops.forEach(function(j){dropped[j]=1});
+  // balls, level by level: shadows on the level below, then the balls
+  for(var L=0;L<N;L++){
+    for(i=0;i<NP;i++)if(LV[i]===L&&view0[i]&&L>0)h.push(shadow(i));
+    for(i=0;i<NP;i++)if(LV[i]===L&&view0[i]){
+      var r=scl(L);
+      if(i===lastTo)h.push('<circle cx="'+CX[i]+'" cy="'+CY[i]+'" r="'+(r+.035)+'" fill="none" stroke="'+GOLD+'" stroke-width=".09"/>');
+      h.push(marble(i,view0[i]));
+      if(dropped[i])h.push('<circle cx="'+CX[i]+'" cy="'+CY[i]+'" r="'+(r-.05)+'" fill="none" stroke="'+GOLD+'" stroke-width=".05" stroke-dasharray=".1 .07"/>');
+      if(HL&&L>0)h.push('<text x="'+CX[i]+'" y="'+(CY[i]+.2)+'" font-size=".24" font-weight="700" text-anchor="middle" dominant-baseline="central" fill="'+(view0[i]===1?"#5b626c":"#ffd9d2")+'" fill-opacity=".85" pointer-events="none">'+(L+1)+'</text>');
+    }
+  }
+  if(mv&&mv.t==="m"&&!view0[mv.from]||mv&&mv.t==="m"&&mv.from!==mv.to)h.push('<circle cx="'+CX[mv.from]+'" cy="'+CY[mv.from]+'" r=".1" fill="'+GOLD+'" stroke="#000" stroke-opacity=".4" stroke-width=".02"/>');
+  if(sel>=0&&canAct){
+    // the lifted ball, hovering where it was
+    if(!pb||!pb[sel])h.push(marble(sel,s.b[sel],.45));
+    if(HL)h.push('<circle cx="'+CX[sel]+'" cy="'+CY[sel]+'" r="'+(scl(LV[sel])+.03)+'" fill="none" stroke="'+SELC+'" stroke-width=".07"/>');
+    if(HL&&pb)lift(s.b,sel).drops.forEach(function(j){h.push('<circle cx="'+CX[j]+'" cy="'+CY[j]+'" r="'+(scl(LV[j])-.05)+'" fill="none" stroke="'+SELC+'" stroke-width=".04" stroke-dasharray=".1 .07"/>')});
+  }
+  // click targets: balls (to select), then holes / destinations on top, with hover previews
+  for(i=0;i<NP;i++)if(b[i]&&!tg[i]&&(sel<0||i===sel||!pb||pb[i]))h.push('<g class="sl" data-i="'+i+'"><circle cx="'+CX[i]+'" cy="'+CY[i]+'" r="'+scl(LV[i])*.62+'" fill="#000" fill-opacity="0"/></g>');
+  for(i in tg){i=+i;
+    if(HL&&sel>=0)h.push('<circle cx="'+CX[i]+'" cy="'+CY[i]+'" r=".12" fill="'+GREEN+'" stroke="#fff" stroke-opacity=".75" stroke-width=".03" pointer-events="none"/>');
+    h.push('<g class="sl" data-i="'+i+'">'+(HL?'<g class="pv" pointer-events="none">'+marble(i,P+1)+'</g>':'')+'<circle cx="'+CX[i]+'" cy="'+CY[i]+'" r="'+(LV[i]?.3:.45)+'" fill="#000" fill-opacity="0"/></g>');
+  }
+  h.push('</svg>');
+  $("board").innerHTML=h.join("");
+  var names=sd.map(function(x){return x.name}),st;
+  for(i=0;i<2;i++){var t=GAME.stats(s,i);$("s"+i).textContent=t.big;$("d"+i).textContent=t.text;
+    $("p"+i).className="pl"+(!over&&s.turn===i?" on":"")}
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)st=s.w===2?"Game over: draw.":"Game over: "+names[s.w]+" wins.";
+  else if(!humanTurn())st=names[P]+" to move (computer thinking…)";
+  else if(ms.length===1&&ms[0].t==="x")st=names[P]+" has no move and must pass.";
+  else if(sel>=0)st=names[P]+": click a green dot to move the ball from "+NAME[sel]+", or click it again to cancel.";
+  else st=names[P]+" to move ("+sd[P].goal+"): "+(s.res[P]>0?"add a ball on an empty hole, or click one of your balls to move it.":"no balls left in hand, click one of your balls to move it.");
+  $("status").textContent=st;
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT;
+}
+function play(m){hist.push(settle(m.ns));redo=[];note="";sel=-1;render();maybeAI()}
+function click(i){
+  if(over||busy||sim||browsing()||!humanTurn())return;
+  var s=cur(),ms=movesOf(s),P=s.turn,k;note="";
+  if(sel>=0){
+    if(i===sel){sel=-1;render();return}
+    for(k=0;k<ms.length;k++)if(ms[k].t==="m"&&ms[k].from===sel&&ms[k].to===i){play(ms[k]);return}
+    sel=-1;
+  }
+  if(!s.b[i]){
+    for(k=0;k<ms.length;k++)if(ms[k].t==="p"&&ms[k].to===i){play(ms[k]);return}
+    note=s.res[P]>0?(i<64?"":"Balls in hand can only be added to empty board holes."):"You have no ball left in hand: move one of your balls instead.";render();return;
+  }
+  if(s.b[i]!==P+1){note="That is a "+GAME.sides[s.b[i]-1].name+" ball.";render();return}
+  if(ms.some(function(m){return m.t==="m"&&m.from===i})){sel=i;render();return}
+  var lf=lift(s.b,i);
+  note=lf?"That ball has no playable point it is connected to.":"That ball is pinned: two or more balls rest on it.";render();
+}
+function maybeAI(){
+  if(over||sim)return;
+  if($("mode").value!=="ai"||cur().turn===+$("side").value){
+    var c=cur(),ms=movesOf(c);if(ms.length===1&&ms[0].t==="x")setTimeout(function(){if(cur()===c)play(ms[0])},700);
+    return}
+  busy=true;render();
+  setTimeout(function(){
+    var c=cur(),m=aiMove(c);busy=false;
+    if(m){hist.push(settle(m.ns));redo=[]}else{c.w=2;c.end="No legal move: the game is a draw."}
+    render();maybeAI();
+  },60);
+}
+build();
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+function li(x){return"<li>"+(typeof x==="string"?x:x.t+"<ul>"+x.sub.map(li).join("")+"</ul>")+"</li>"}
+$("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+$("side").innerHTML=GAME.sides.map(function(x,i){return'<option value="'+i+'">You are '+x.name+(i?"":" (first)")+'</option>'}).join("");
+for(var i=0;i<2;i++)$("n"+i).textContent=GAME.sides[i].name;
+$("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
+$("new").onclick=start;$("sim").onclick=runSim;$("showHL").onchange=render;
+$("mode").onchange=$("side").onchange=start;
+function aiSide(){return $("mode").value==="ai"&&cur().turn!==+$("side").value}
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  hist.push(redo.pop());
+  while(redo.length&&aiSide())hist.push(redo.pop());
+  note="";sel=-1;render();
+};
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;note="";sel=-1;render();maybeAI();
+};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+start();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,514 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Unlur</title>
+<meta name="claude:search" content="Unlur, a two-player abstract connection game of unequal goals on a hexagonal board of hex cells. Players first place shared red stones and either may pass to take Red; Red then aims to join three non-adjacent sides in a Y while Blue aims to join two opposite sides. Red and blue checker-like stones on a light wood board, with a computer opponent at three levels, undo, history review and a simulation tool. Similar to Hex, Y and Havannah.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--panel:#1f271c;--line:#37422f}
+[hidden]{display:none!important}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1140px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:880px){.layout{grid-template-columns:minmax(0,720px) minmax(290px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:92%;max-width:660px;margin:0 auto;touch-action:manipulation}
+#board .sl{cursor:pointer}
+#board .sl .pv{opacity:0;transition:opacity .08s}
+#board .sl:hover .pv{opacity:.6}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend">Click an empty hex to place a stone; hovering shows where it would go. The frame shows the six sides in two shades: Red’s Y joins three sides of the same shade, Blue joins two opposite sides (always one dark and one light). A corner hex belongs to both of its sides. Letters name the slanting rows (read along the bottom edges), numbers the horizontal rows (left edges). The gold ring marks the last stone placed; when the game ends, gold dots mark the deciding chain. Untick “Show highlights” to show only the board and stones.</p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="size" aria-label="Board size"><option value="6">Size 6 · 91 hexes</option><option value="7">Size 7 · 127 hexes</option><option value="8" selected>Size 8 · 169 hexes</option></select>
+  <select id="vr" aria-label="Variant"><option value="0" selected>Contract stones anywhere</option><option value="1">Contract stones off the edge</option></select>
+</div>
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <select id="side" aria-label="Your side"></select>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+  <button class="ctl" id="swap" hidden>Pass (become Red)</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+  <label class="f"><input type="checkbox" id="showHL" checked> Show highlights</label>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="status" aria-live="polite"></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening moves <input id="simR" type="number" min="0" max="20" value="2"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - Unlur rules, hexhex geometry, Y / opposite-sides detection, contract phase, moves
+   2. ENGINE           - side-distance evaluation with virtual connections, threat scan, timed beam negamax,
+                         contract-phase pass decision, simulations
+   3. INTERFACE        - SVG board, click handling, controls
+   Board: hexhex of size B (6..8) in axial coordinates (q,r), s=-q-r, |q|,|r|,|s| <= B-1; cell c indexes Q[c],R[c].
+   Sides are numbered in cyclic order 0..5 around the board (SM[c] = bitmask of the sides a cell lies on; a corner
+   lies on two). Opposite sides: k and k+3. Non-adjacent triples (a Y): {0,2,4} and {1,3,5}.
+   Stones: 1 Red (plays the rules' Black role: wants a Y), 2 Blue (the White role: wants two opposite sides).
+   A state is {b: cells, turn: player to move (0 = Player 1, 1 = Player 2), ph: 0 contract / 1 play,
+               red: player who became Red (-1 while undecided), n: plies, w: winning player (-1 none, 2 draw),
+               win: {type, cells, self}, mv, ev}. Every stone and the pass are one history step each.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var B=8,M=7,NN,Q,R,NB6,NBL,SM,EDGEF,LINE,BRG,ETP,CORNERS,IDX,VAR=0,INF=1e6,GID,
+    DQ=[1,0,-1,-1,0,1],DR=[0,1,1,0,-1,-1],YM=[21,42];
+var GAME={
+  title:"Unlur",
+  subtitle:function(){return "Jorge Gómez Arrausi’s connection game of unequal forces (2002). Size-"+B+" hexhex board, "+NN+" hexes. Red wants a Y, Blue wants two opposite sides."},
+  players:["Player 1","Player 2"],
+  sides:[{name:"Red",role:"Black",color:"#c8302c",light:"#ec6a5c",dark:"#7d1512",goal:"a Y (three non-adjacent sides)"},
+         {name:"Blue",role:"White",color:"#2a62c4",light:"#6d9ae8",dark:"#123a80",goal:"two opposite sides"}],
+  rules:[
+  {h:"Board and colours",items:[
+    "A hexagonal board of hexagonal cells, 8 hexes per side (169 hexes); sizes 6 and 7 are offered for quicker games. It starts empty.",
+    "The board has six sides. A corner hex belongs to both sides that meet there. The frame shows the sides in two alternating shades.",
+    "The original rules call the colours Black and White. Here Red plays the Black role and Blue plays the White role."]},
+  {h:"Unequal goals",items:[
+    "Red wins by forming a Y: one chain of red stones touching three non-adjacent sides (three sides of the same shade in the frame).",
+    "Blue wins by connecting two opposite sides with one chain of blue stones.",
+    "Red’s goal is harder, so Red starts with some stones already on the board, chosen in the contract phase."]},
+  {h:"Contract phase",items:[
+    "At the start nobody owns a colour. Player 1 begins, and the players take turns placing a red stone on any empty hex.",
+    "Instead of placing a red stone, the player to move may pass (press “Pass (become Red)”) when they feel Red has enough stones. The passer becomes Red; the other player becomes Blue and at once places the first blue stone.",
+    "A contract stone may not complete a Y or join two opposite sides. In the “Contract stones off the edge” variant (as played on Ludoteka), contract stones may not go on the outer ring of hexes either."]},
+  {h:"Main phase",items:[
+    "From then on the players alternate, each placing one stone of their own colour on any empty hex. Stones never move and are never captured.",
+    "Your move wins if it completes your own goal. Your move loses if it completes your opponent’s goal without completing yours: Red loses by joining two opposite sides without a Y, and Blue loses by forming a Y without joining two opposite sides. If one stone does both, the mover wins.",
+    "A draw is not possible in practice; a full board without a result would be called a draw."]},
+  {h:"Strategy hints",items:[
+    "Deciding when to pass is the heart of the game: pass as soon as the red stones are worth more than Blue’s first move.",
+    "Blue must sometimes avoid a hex because a blue stone there would form a Y, and Red must avoid hexes that would join two opposite sides. Forcing the opponent into such a corner is a strong weapon.",
+    "A two-hex bridge (two stones with two empty common neighbours) cannot be cut: if the opponent takes one hex, take the other."]}],
+  stats:function(s,i){
+    if(s.red<0){var n=0;for(var c=0;c<NN;c++)if(s.b[c])n++;return{big:"–",text:"contract stones: "+n}}
+    var col=s.red===i?1:2,k=0;for(var c2=0;c2<NN;c2++)if(s.b[c2]===col)k++;
+    return{big:k,text:"stones"}},
+  describe:function(s){return s.ev||""}
+};
+function build(b){
+  B=b;M=b-1;Q=[];R=[];IDX={};var q,r,c,i,k,s,a,l,n,m;
+  for(r=-M;r<=M;r++)for(q=Math.max(-M,-M-r);q<=Math.min(M,M-r);q++){IDX[q+","+r]=Q.length;Q.push(q);R.push(r)}
+  NN=Q.length;
+  NB6=[];NBL=[];SM=new Uint8Array(NN);EDGEF=new Uint8Array(NN);LINE=new Uint8Array(NN);BRG=[];ETP=[];CORNERS=[];
+  for(c=0;c<NN;c++){q=Q[c];r=R[c];s=-q-r;a=[];l=[];
+    for(i=0;i<6;i++){n=id(q+DQ[i],r+DR[i]);a.push(n);if(n>=0)l.push(n)}
+    NB6[c]=a;NBL[c]=l;m=Math.max(Math.abs(q),Math.abs(r),Math.abs(s));LINE[c]=B-m;
+    if(m===M){EDGEF[c]=1;
+      // sides in cyclic order: q=M, r=-M, s=M, q=-M, r=M, s=-M
+      SM[c]=(q===M?1:0)|(r===-M?2:0)|(s===M?4:0)|(q===-M?8:0)|(r===M?16:0)|(s===-M?32:0);
+      if(bits(SM[c])===2)CORNERS.push(c)}}
+  for(c=0;c<NN;c++){q=Q[c];r=R[c];a=[];
+    for(i=0;i<6;i++){var n1=NB6[c][i],n2=NB6[c][(i+1)%6],t=id(q+DQ[i]+DQ[(i+1)%6],r+DR[i]+DR[(i+1)%6]);
+      if(n1>=0&&n2>=0&&t>=0)a.push(t,n1,n2)}
+    BRG[c]=a;a=[];
+    if(!EDGEF[c])for(k=0;k<6;k++){l=NBL[c].filter(function(x){return SM[x]>>k&1});if(l.length===2)a.push(k,l[0],l[1])}
+    ETP[c]=a}
+  GID=new Int32Array(NN);
+}
+function id(q,r){var v=IDX[q+","+r];return v===undefined?-1:v}
+function cn(c){return String.fromCharCode(97+Q[c]+M)+(M-R[c]+1)}
+function bits(m){var n=0;while(m){n+=m&1;m>>=1}return n}
+function isY(m){return(m&21)===21||(m&42)===42}
+function isO(m){return!!(m&(m>>3)&7)}
+// the chain through c (b[c] already set) and its side mask
+function chain(b,c){
+  var p=b[c],q=[c],seen=new Uint8Array(NN),h,x,L,i,m=0;seen[c]=1;
+  for(h=0;h<q.length;h++){x=q[h];m|=SM[x];L=NBL[x];for(i=0;i<L.length;i++)if(b[L[i]]===p&&!seen[L[i]]){seen[L[i]]=1;q.push(L[i])}}
+  return{cells:q,m:m}}
+function colOf(s,P){return s.red<0?1:(s.red===P?1:2)}
+function mk(b,turn,n,ph,red,mv,ev){return{b:b,turn:turn,n:n,ph:ph,red:red,w:-1,win:null,mv:mv,ev:ev||"",K:null}}
+function newState(){return mk(new Uint8Array(NN),0,0,0,-1,null,"")}
+function pname(s,P){return s.red<0?GAME.players[P]:GAME.sides[colOf(s,P)-1].name+" ("+GAME.players[P]+")"}
+// legality of a red contract stone on c
+function contractOK(s,c){
+  if(s.b[c]||(VAR===1&&EDGEF[c]))return false;
+  if(!EDGEF[c]&&!adjEdgeGroup(s,c))return true;
+  s.b[c]=1;var m=chain(s.b,c).m;s.b[c]=0;return!isY(m)&&!isO(m)}
+function adjEdgeGroup(s,c){var L=NBL[c],i;for(i=0;i<L.length;i++)if(s.b[L[i]])return true;return false}
+function canPass(s){return s.w<0&&s.ph===0}
+function legal(s,c){return s.w<0&&!s.b[c]&&(s.ph===1||contractOK(s,c))}
+function place(s,c){
+  var P=s.turn,col=colOf(s,P),b=s.b.slice(),mv={t:"p",to:[c],by:P,col:col},ns,ch,y,o,full=true,i,
+      txt=pname(s,P)+" placed a "+GAME.sides[col-1].name.toLowerCase()+(s.ph===0?" contract":"")+" stone on "+cn(c)+".";
+  b[c]=col;ns=mk(b,1-P,s.n+1,s.ph,s.red,mv,txt);
+  if(s.ph===0)return ns;
+  ch=chain(b,c);y=isY(ch.m);o=isO(ch.m);
+  if(col===1&&y){ns.w=P;ns.win={type:"Y",cells:ch.cells,self:false};ns.ev=txt+" Red completes a Y and wins!";return ns}
+  if(col===2&&o){ns.w=P;ns.win={type:"opposite sides",cells:ch.cells,self:false};ns.ev=txt+" Blue joins two opposite sides and wins!";return ns}
+  if(col===1&&o){ns.w=1-P;ns.win={type:"opposite sides",cells:ch.cells,self:true};ns.ev=txt+" Red joined two opposite sides without a Y, so Blue wins!";return ns}
+  if(col===2&&y){ns.w=1-P;ns.win={type:"Y",cells:ch.cells,self:true};ns.ev=txt+" Blue formed a Y without joining opposite sides, so Red wins!";return ns}
+  for(i=0;i<NN;i++)if(!b[i]){full=false;break}
+  if(full){ns.w=2;ns.ev=txt+" The board is full without a result: draw."}
+  return ns}
+function passIt(s){
+  var P=s.turn,n=0,c;for(c=0;c<NN;c++)if(s.b[c])n++;
+  return mk(s.b.slice(),1-P,s.n+1,1,P,{t:"pass",to:[],by:P},GAME.players[P]+" passed after "+n+" contract stone"+(n===1?"":"s")+" and becomes Red. "+GAME.players[1-P]+" is Blue and moves next.")}
+function randMove(s){var E=[],c;for(c=0;c<NN;c++)if(legal(s,c))E.push(c);return E.length?place(s,E[Math.floor(Math.random()*E.length)]):(s.ph===0?passIt(s):null)}
+
+/* ================================ 2. ENGINE ================================ */
+/* Distances in half-stones: an empty hex costs 2, an own stone 0, an enemy stone is a wall. Besides the six
+   neighbours, a hex links to each bridge partner (two empty common neighbours) at its cost + 1. A hex on the second
+   ring with two empty edge hexes of a side in front of it is virtually on that side. From the six side distances:
+   Red's cost  = min over hexes and both side triples of the three side distances (minus the hex counted twice),
+   Blue's cost = min over hexes and the three axes of the two opposite side distances (minus the hex counted once).
+   The evaluation is the difference of the two costs in stones; a threat scan finds immediate wins for both.
+   Contract phase: the value of passing now is Red's advantage with Blue to move. A player passes when that value
+   is positive enough, and otherwise places the red stone that leaves the position closest to "just short of good
+   for Red", so the opponent has no reason to pass. */
+var BK=[[],[],[],[]],DS=[],SOFT=1.5;
+function dial(b,p,D,src,sd){
+  var op=3-p,i,j,k,x,n,nd,L,bk,cur=0,pend=0;
+  D.fill(INF);for(i=0;i<4;i++)BK[i].length=0;
+  for(i=0;i<src.length;i++){x=src[i];if(sd[i]<D[x]){D[x]=sd[i];BK[sd[i]&3].push(x);pend++}}
+  while(pend>0){bk=BK[cur&3];
+    for(j=0;j<bk.length;j++){x=bk[j];pend--;if(D[x]!==cur)continue;
+      L=NBL[x];for(k=0;k<L.length;k++){n=L[k];if(b[n]===op)continue;nd=cur+(b[n]?0:2);if(nd<D[n]){D[n]=nd;BK[nd&3].push(n);pend++}}
+      L=BRG[x];for(k=0;k<L.length;k+=3){n=L[k];if(b[n]===op||b[L[k+1]]||b[L[k+2]])continue;nd=cur+(b[n]?0:2)+1;if(nd<D[n]){D[n]=nd;BK[nd&3].push(n);pend++}}}
+    bk.length=0;cur++}}
+function pot(b,p){   // p: 1 Red (Y), 2 Blue (opposite sides)
+  var op=3-p,k,c,src,sd,x,e,V=new Int32Array(NN),best=INF,v,cx,t,a;
+  if(DS.length!==6||DS[0].length!==NN){DS=[];for(k=0;k<6;k++)DS.push(new Int32Array(NN))}
+  for(k=0;k<6;k++){src=[];sd=[];
+    for(c=0;c<NN;c++){if(b[c]===op)continue;
+      if(SM[c]>>k&1){src.push(c);sd.push(b[c]?0:2)}
+      e=ETP[c];for(x=0;x<e.length;x+=3)if(e[x]===k&&!b[e[x+1]]&&!b[e[x+2]]){src.push(c);sd.push((b[c]?0:2)+1)}}
+    dial(b,p,DS[k],src,sd)}
+  for(c=0;c<NN;c++){if(b[c]===op){V[c]=INF;continue}cx=b[c]?0:2;v=INF;
+    if(p===1){for(t=0;t<2;t++){a=DS[t][c]+DS[t+2][c]+DS[t+4][c]-2*cx;if(a<v)v=a}}
+    else{for(t=0;t<3;t++){a=DS[t][c]+DS[t+3][c]-cx;if(a<v)v=a}}
+    V[c]=v>=INF?INF:v;if(v<best)best=v}
+  // soft minimum over all hexes: more alternative routes of the same length make a position cheaper
+  var sum=0;if(best<INF){for(c=0;c<NN;c++)if(V[c]<best+12)sum+=Math.exp((best-V[c])/SOFT);best=best-SOFT*Math.log(sum)}
+  return{F:best,V:V}}
+// empty hexes where colour p would complete its own goal at once (stops after lim)
+function wins1(b,p,lim){
+  var out=[],gm=[],n=0,c,q,h,x,L,i,m,pn,y;
+  GID.fill(-1);
+  for(c=0;c<NN;c++)if(b[c]===p&&GID[c]<0){q=[c];GID[c]=n;m=0;
+    for(h=0;h<q.length;h++){x=q[h];m|=SM[x];L=NBL[x];for(i=0;i<L.length;i++){y=L[i];if(b[y]===p&&GID[y]<0){GID[y]=n;q.push(y)}}}
+    gm.push(m);n++}
+  for(c=0;c<NN;c++){if(b[c])continue;m=SM[c];pn=0;L=NBL[c];
+    for(i=0;i<L.length;i++)if(b[L[i]]===p){pn++;m|=gm[GID[L[i]]]}
+    if(!pn&&!m)continue;
+    if(p===1?isY(m):isO(m)){out.push(c);if(out.length>=lim)break}}
+  return out}
+function cache(s){if(!s.K)s.K={p:[null,null,null],w:[null,null,null]};return s.K}
+function P_(s,p){var K=cache(s);if(!K.p[p])K.p[p]=pot(s.b,p);return K.p[p]}
+function W_(s,p){var K=cache(s);if(!K.w[p])K.w[p]=wins1(s.b,p,2);return K.w[p]}
+function cost(A){return A.F>=INF?300:A.F}
+function ev(s){   // value for the player to move (main phase)
+  var me=colOf(s,s.turn),op=3-me;
+  if(W_(s,me).length)return 900;
+  if(W_(s,op).length>=2)return -900;
+  return(cost(P_(s,op))-cost(P_(s,me)))/2}
+function val1(ns,P){return ns.w>=0?(ns.w===2?0:ns.w===P?1000:-1000):ns.turn===P?ev(ns):-ev(ns)}
+// best candidate moves for the player to move (main phase), sorted, each {ns, v}
+function cands(s,k,nz){
+  var P=s.turn,me=colOf(s,P),op=3-me,b=s.b,wm=W_(s,me),wo,A,Bp,pre=[],out=[],c,i,ns,ka,kb,sc;
+  if(wm.length)return[{ns:place(s,wm[0]),v:1000}];
+  wo=W_(s,op);
+  if(wo.length)return wo.map(function(c){var ns=place(s,c);return{ns:ns,v:val1(ns,P)}}).sort(function(a,b){return b.v-a.v});
+  A=P_(s,me);Bp=P_(s,op);
+  for(c=0;c<NN;c++)if(!b[c]){
+    ka=A.V[c]-A.F;kb=Bp.V[c]-Bp.F;
+    sc=Math.min(ka,kb)+.35*Math.min(Math.max(ka,kb),12);
+    pre.push({c:c,k:sc+Math.random()*.01})}
+  pre.sort(function(a,b){return a.k-b.k});pre=pre.slice(0,k+6);
+  for(i=0;i<pre.length;i++){ns=place(s,pre[i].c);out.push({ns:ns,v:val1(ns,P)+(nz?Math.random()*nz:0)})}
+  out.sort(function(a,b){return b.v-a.v});
+  return out.slice(0,k)}
+var LV=[null,{root:10,beam:[0,8,8,8,8],d:1,ms:0,nz:1.6},{root:10,beam:[0,9,7,6,5],d:4,ms:2600,nz:.3},{root:12,beam:[0,10,8,7,6,5,5],d:6,ms:4500,nz:.06}],
+    DL=0,ABORT={},SIMF=1;
+function term(ns,d,P){return ns.w===2?0:(ns.w===P?1:-1)*(1000+d)}
+function nega(s,d,al,be,L){
+  if(Date.now()>DL)throw ABORT;
+  if(d===0)return ev(s);
+  var ms=cands(s,L.beam[d]||5,0),best=-1e9,P=s.turn,i,v;
+  if(!ms.length)return 0;
+  if(d===1)return ms[0].v;
+  for(i=0;i<ms.length;i++){v=child(ms[i].ns,d-1,al,be,P,L);if(v>best)best=v;if(best>al)al=best;if(al>=be)break}
+  return best}
+function child(ns,d,al,be,P,L){return ns.w>=0?term(ns,d,P):-nega(ns,d,-be,-al,L)}
+// contract phase: Red's advantage (in stones) if the player to move passed now
+// The distance evaluation sees one best route and undervalues extra stones, so every contract stone also counts
+// CW stones' worth of flexibility (calibrated with computer-vs-computer games to give Red about half the wins).
+function passValue(s){var t=mk(s.b,0,s.n,1,1,null,""),n=0,c;for(c=0;c<NN;c++)if(s.b[c])n++;return-ev(t)+CW*n}
+var PASS_AT=[0,0,0,0],PT=null,CW=.38;
+function contractMove(s,lv){
+  var th=(PT!==null?PT:PASS_AT[lv])+(lv===1?(Math.random()-.5)*2:0),v0=passValue(s),c,ns,v,best=1e9,pick=null,tgt=th-1,cand=[];
+  if(v0>=th)return passIt(s);
+  for(c=0;c<NN;c++)if(LINE[c]>=3&&contractOK(s,c))cand.push(c);   // no weak edge stones: they only drag the contract out
+  if(!cand.length)return passIt(s);
+  cand.forEach(function(c){ns=place(s,c);v=passValue(ns);
+    var d=Math.abs(v-tgt)+(v>=th?3:0)+Math.random()*(lv===1?2:.25);
+    if(d<best){best=d;pick=ns}});
+  return pick}
+// returns the next state chosen by the computer, or null
+function aiMove(s){
+  var lv=+$("level").value,L=LV[lv],P=s.turn,ms,i,v,best,pick,d,vals,res,order;
+  if(s.w>=0)return null;
+  if(s.ph===0)return contractMove(s,lv);
+  ms=cands(s,L.root,L.nz);
+  if(!ms.length)return null;
+  if(ms[0].ns.w===P||ms.length===1||L.d===1)return ms[0].ns;
+  DL=Date.now()+L.ms*SIMF;pick=ms[0];order=ms.slice();
+  for(d=2;d<=L.d;d++){
+    vals=[];best=-1e9;res=null;
+    try{
+      for(i=0;i<order.length;i++){
+        v=child(order[i].ns,d-1,-1e9,1e9,P,L)+Math.random()*L.nz;vals.push({m:order[i],v:v});
+        if(v>best){best=v;res=order[i]}}
+    }catch(e){if(e!==ABORT)throw e;
+      if(res&&best>-900&&vals.length>order.length/2)pick=res;   // keep a partial result only when it looked at most moves
+      break}
+    pick=res;
+    if(best>=1000||best<=-1000)break;
+    vals.sort(function(a,b){return b.v-a.v});order=vals.map(function(x){return x.m})}
+  return pick.ns}
+var sim=null,LOCK=["size","vr","mode","side","level","new","undo","redo","swap","simN","simR","nFirst","nPrev","nNext","nLast"];
+function runSim(){   // computer vs computer
+  if(sim){sim.stop=true;return}
+  var CAP=NN+5,me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?2:+$("simR").value)),
+      done=0,w=[0,0,0],col=[0,0],p1red=0,cs=0,un=0,ty={Y:0,O:0,sY:0,sO:0},g=newState(),plies=0,len=0,lvName=$("level").options[$("level").selectedIndex].text;
+  LOCK.forEach(function(i){$(i).disabled=true});
+  $("sim").textContent="Stop simulation";SIMF=.2;
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function finish(stopped){
+    sim=null;SIMF=1;$("sim").textContent="Simulation";
+    ["size","vr","mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("side").disabled=$("mode").value==="2p";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"},
+        mg=done?(196*Math.sqrt((col[0]/done)*(1-col[0]/done)/done)).toFixed(1):"0";
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games on size "+B+(VAR?" (contract stones off the edge)":"")+" at "+lvName+" level (computer vs computer, shorter thinking time), first "+RND+" contract stones random.\n"+
+      "Red won "+pc(col[0])+" ("+col[0]+" games, margin ±"+mg+" points at 95% confidence), Blue won "+pc(col[1])+" ("+col[1]+").\n"+
+      "Player 1 won "+pc(w[0])+", Player 2 won "+pc(w[1])+". Player 1 became Red in "+p1red+" games. Average contract stones: "+(done?(cs/done).toFixed(1):"n/a")+".\n"+
+      "Endings: "+ty.Y+" Y wins, "+ty.O+" opposite-side wins, "+ty.sO+" Red self-defeats (opposite sides without a Y), "+ty.sY+" Blue self-defeats (a Y). Average length: "+(done?(len/done).toFixed(0):"n/a")+" plies."+(w[2]?" Draws: "+w[2]+".":"")+(un?" Unfinished: "+un+".":"");
+    render()}
+  function stepSim(){
+    if(me.stop){finish(true);return}
+    var t0=Date.now(),ns,c,k;
+    while(Date.now()-t0<40){
+      if(g.w>=0||plies>=CAP){
+        if(g.w>=0){w[g.w]++;
+          if(g.w<2){col[g.w===g.red?0:1]++;if(g.red===0)p1red++;
+            k=g.win.type==="Y"?(g.win.self?"sY":"Y"):(g.win.self?"sO":"O");ty[k]++}}else un++;
+        done++;len+=plies;g=newState();plies=0;
+        if(done>=TOTALG){finish(false);return}
+        continue}
+      ns=(plies<RND&&g.ph===0)?randMove(g):aiMove(g);
+      if(!ns){plies=CAP;continue}
+      if(ns.mv&&ns.mv.t==="pass"){k=0;for(c=0;c<NN;c++)if(ns.b[c])k++;cs+=k}
+      g=ns;plies++}
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG;
+    setTimeout(stepSim,0)}
+  stepSim()}
+
+/* =============================== 3. INTERFACE =============================== */
+var hist,redo=[],view=null,over,busy,note="";   // view: null = live position, otherwise the index being reviewed
+var GOLD="#e0a800",HH=Math.sqrt(3)/2,HR=1/Math.sqrt(3),SR=.4,FR_D="#5e3816",FR_L="#e2b56e";
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";render()}
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if($("mode").value==="ai"){
+    j=k;while(j>=0&&j<Ln.length&&Ln[j].w<0&&Ln[j].turn!==+$("side").value)j+=dir;
+    if(j>=0&&j<Ln.length)k=j}
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";over=false;render();maybeAI()}
+function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").value}
+function start(){
+  build(+$("size").value);VAR=+$("vr").value;
+  $("gsub").textContent=GAME.subtitle();
+  hist=[newState()];redo=[];view=null;note="";$("level").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI()}
+function px(q,r){return q+r/2}
+function py(r){return r*HH}
+function X(c){return px(Q[c],R[c])}
+function Y(c){return py(R[c])}
+function f3(v){return Math.round(v*1000)/1000}
+function hexPts(x,y,r){var o=[],i,a;for(i=0;i<6;i++){a=Math.PI/180*(60*i-90);o.push(f3(x+r*Math.cos(a))+","+f3(y+r*Math.sin(a)))}return o.join(" ")}
+function ring(c,r,clr,w){return'<circle cx="'+f3(X(c))+'" cy="'+f3(Y(c))+'" r="'+r+'" fill="none" stroke="'+clr+'" stroke-width="'+w+'" pointer-events="none"/>'}
+// a checker-like stone: shadow, body with a radial shine, raised rim and two milled rings
+function stone(c,v,cls){
+  var sd=GAME.sides[v-1],x=f3(X(c)),y=f3(Y(c)),o=['<g'+(cls?' class="'+cls+'"':'')+' pointer-events="none">'];
+  o.push('<circle cx="'+f3(X(c)+.03)+'" cy="'+f3(Y(c)+.06)+'" r="'+SR+'" fill="#3a2208" fill-opacity=".38"/>');
+  o.push('<circle cx="'+x+'" cy="'+y+'" r="'+SR+'" fill="url(#st'+v+')" stroke="'+sd.dark+'" stroke-width=".03"/>');
+  o.push('<circle cx="'+x+'" cy="'+y+'" r="'+f3(SR*.84)+'" fill="none" stroke="'+sd.dark+'" stroke-opacity=".55" stroke-width=".035"/>');
+  o.push('<circle cx="'+x+'" cy="'+y+'" r="'+f3(SR*.79)+'" fill="none" stroke="'+sd.light+'" stroke-opacity=".6" stroke-width=".022"/>');
+  o.push('<circle cx="'+x+'" cy="'+y+'" r="'+f3(SR*.52)+'" fill="none" stroke="'+sd.dark+'" stroke-opacity=".45" stroke-width=".03"/>');
+  o.push('<circle cx="'+x+'" cy="'+y+'" r="'+f3(SR*.47)+'" fill="none" stroke="'+sd.light+'" stroke-opacity=".5" stroke-width=".02"/>');
+  o.push('</g>');return o.join("")}
+function defs(){
+  var o=['<defs>'],i,sd;
+  for(i=0;i<2;i++){sd=GAME.sides[i];
+    o.push('<radialGradient id="st'+(i+1)+'" cx=".38" cy=".34" r=".75"><stop offset="0" stop-color="'+sd.light+'"/><stop offset=".55" stop-color="'+sd.color+'"/><stop offset="1" stop-color="'+sd.dark+'"/></radialGradient>')}
+  // light wood: base colour plus stretched turbulence as grain, kept inside the cells
+  o.push('<filter id="wood" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency="0.09 1.3" numOctaves="3" seed="11" result="n"/>'+
+    '<feColorMatrix in="n" type="matrix" values="0 0 0 0 .55  0 0 0 0 .36  0 0 0 0 .16  1.5 0 0 0 -.58" result="g"/>'+
+    '<feComposite in="g" in2="SourceGraphic" operator="in" result="gc"/><feMerge><feMergeNode in="SourceGraphic"/><feMergeNode in="gc"/></feMerge></filter>');
+  o.push('<filter id="wood2" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency="0.07 1.1" numOctaves="2" seed="4" result="n"/>'+
+    '<feColorMatrix in="n" type="matrix" values="0 0 0 0 .3  0 0 0 0 .18  0 0 0 0 .07  1.4 0 0 0 -.55" result="g"/>'+
+    '<feComposite in="g" in2="SourceGraphic" operator="in" result="gc"/><feMerge><feMergeNode in="SourceGraphic"/><feMergeNode in="gc"/></feMerge></filter>');
+  o.push('</defs>');return o.join("")}
+function render(){
+  var br=browsing(),s=shown(),sd=GAME.sides,g=[],P=s.turn,c,i,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,mv=s.mv,HL=$("showHL").checked,
+      W=M+1.8,x0=-W-1.2,y0=-(M+1.8)*HH-.9,canAct,st,col=colOf(s,P),pnm,cells=[];
+  over=s.w>=0;
+  canAct=!br&&!over&&humanTurn()&&!lock;
+  g.push('<svg viewBox="'+f3(x0)+' '+f3(y0)+' '+f3(2*W+2.2)+' '+f3(2*(M+1.8)*HH+2.1)+'" role="img" aria-label="Unlur board" font-family="system-ui,sans-serif">'+defs());
+  // frame: six triangles from the centre to an outer hexagon, alternating shades; a corner hex straddles two
+  var kO=(M+1.5)/M,cp=CORNERS.map(function(c){return{c:c,a:Math.atan2(Y(c),X(c))}}).sort(function(a,b){return a.a-b.a}),fr=[];
+  for(i=0;i<6;i++){var a=cp[i].c,b2=cp[(i+1)%6].c,k=SM[a]&SM[b2],sh=(k&21)?FR_D:FR_L;
+    fr.push('<polygon points="0,0 '+f3(X(a)*kO)+','+f3(Y(a)*kO)+' '+f3(X(b2)*kO)+','+f3(Y(b2)*kO)+'" fill="'+sh+'" stroke="'+sh+'" stroke-width=".02"/>')}
+  g.push('<g filter="url(#wood2)">'+fr.join("")+'</g>');
+  for(c=0;c<NN;c++)cells.push('<polygon points="'+hexPts(X(c),Y(c),HR)+'" fill="#ecd3a6"/>');
+  g.push('<g filter="url(#wood)">'+cells.join("")+'</g>');
+  cells=[];for(c=0;c<NN;c++)cells.push('<polygon points="'+hexPts(X(c),Y(c),HR)+'"/>');
+  g.push('<g fill="none" stroke="#7a5530" stroke-opacity=".75" stroke-width=".04" stroke-linejoin="round" pointer-events="none">'+cells.join("")+'</g>');
+  (function(){var tx=function(x,y,t){g.push('<text x="'+f3(x)+'" y="'+f3(y)+'" font-size=".38" text-anchor="middle" dominant-baseline="central" fill="var(--mute)" pointer-events="none">'+t+'</text>')},q,r,o=2;
+    for(q=-M;q<=M;q++){r=Math.min(M,M-q);tx(px(q,r)+.5*o,py(r)+HH*o,String.fromCharCode(97+q+M))}
+    for(r=-M;r<=M;r++){q=Math.max(-M,-M-r);tx(px(q,r)-o,py(r),M-r+1)}})();
+  for(c=0;c<NN;c++){
+    if(s.b[c])continue;
+    var ok=canAct&&legal(s,c),hit='<polygon points="'+hexPts(X(c),Y(c),HR)+'" fill="#000" fill-opacity="0"/>';
+    if(ok)g.push('<g class="sl" data-i="'+c+'">'+hit+(HL?stone(c,col,"pv"):'')+'</g>');
+    else g.push('<g data-i="'+c+'">'+hit+'</g>')}
+  for(c=0;c<NN;c++)if(s.b[c])g.push('<g data-i="'+c+'">'+stone(c,s.b[c])+'</g>');
+  if(HL){
+    if(s.win)s.win.cells.forEach(function(c){g.push('<circle cx="'+f3(X(c))+'" cy="'+f3(Y(c))+'" r=".11" fill="'+GOLD+'" stroke="#5a4500" stroke-width=".02" pointer-events="none"/>')});
+    if(mv)mv.to.forEach(function(c){g.push(ring(c,SR+.07,GOLD,.08))})}
+  g.push('</svg>');
+  $("board").innerHTML=g.join("");
+  for(i=0;i<2;i++){var t=GAME.stats(s,i),ci=s.red<0?0:colOf(s,i);$("s"+i).textContent=t.big;$("d"+i).textContent=t.text;
+    $("p"+i).className="pl"+(!over&&s.turn===i?" on":"");$("p"+i).style.borderLeft="8px solid "+(ci?sd[ci-1].color:"#d9b98a");
+    $("n"+i).textContent=s.red<0?GAME.players[i]:GAME.players[i]+" · "+sd[ci-1].name}
+  pnm=pname(s,P);
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)st=s.w===2?"Game over: draw.":"Game over: "+pname(s,s.w)+" wins"+(s.win.self?" because the opponent completed the wrong goal.":s.win.type==="Y"?" with a Y.":" by joining two opposite sides.");
+  else if(!humanTurn())st=pnm+" to move (computer thinking…)";
+  else if(s.ph===0)st=pnm+" to move: place a red contract stone, or press Pass to become Red.";
+  else st=pnm+" to move: "+(col===1?"form a Y (three non-adjacent sides).":"join two opposite sides.");
+  $("status").textContent=st;
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT;
+  $("swap").hidden=!(canAct&&canPass(s));$("swap").disabled=lock;
+}
+function play(ns){hist.push(ns);redo=[];note="";render();maybeAI()}
+function click(i){
+  if(over||busy||sim||browsing()||!humanTurn())return;
+  var s=cur();note="";
+  if(s.b[i])note="That hex is already taken.";
+  else if(!legal(s,i))note=VAR===1&&EDGEF[i]?"Contract stones may not go on the edge.":"A contract stone may not complete a Y or join two opposite sides.";
+  else{play(place(s,i));return}
+  render()}
+function maybeAI(){
+  if(over||sim||$("mode").value!=="ai"||cur().turn===+$("side").value)return;
+  busy=true;render();
+  setTimeout(function(){
+    var c=cur(),ns=aiMove(c);busy=false;
+    if(ns){hist.push(ns);redo=[]}
+    render();maybeAI()},60)}
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+function li(x){return"<li>"+x+"</li>"}
+$("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+$("side").innerHTML=GAME.players.map(function(x,i){return'<option value="'+i+'">You are '+x+(i?"":" (first)")+'</option>'}).join("");
+$("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
+$("new").onclick=start;$("sim").onclick=runSim;$("showHL").onchange=render;
+$("swap").onclick=function(){var s=cur();if(!over&&!busy&&!sim&&!browsing()&&humanTurn()&&canPass(s))play(passIt(s))};
+$("mode").onchange=$("side").onchange=$("size").onchange=$("vr").onchange=start;
+function aiSide(){return $("mode").value==="ai"&&cur().turn!==+$("side").value}
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  hist.push(redo.pop());
+  while(redo.length&&aiSide())hist.push(redo.pop());
+  note="";render()};
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;note="";render();maybeAI()};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+start();
+})();
+</script>
+</body>
+</html>

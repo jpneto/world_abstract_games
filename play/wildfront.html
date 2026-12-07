@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Wildfront</title>
+<meta name="claude:search" content="Wildfront is a two-player abstract tile-laying game on a square grid. Players take turns placing 2×4 tiles of deep green forest and golden grassland, trying to link as many tiles as possible through their own colour. Play against the computer at three levels or with a friend, with undo, history and a simulation tool.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--cell:#dfe3cf;--edge:#b9bfa3;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1080px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:860px){.layout{grid-template-columns:minmax(0,600px) minmax(300px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.armed{background:var(--hi);color:#fff;border-color:var(--hi)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+.mk{display:inline-block;width:.8em;height:.8em;border-radius:3px;vertical-align:-.05em;margin-right:4px;border:1px solid #2b3440}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.tl{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:6px 10px;font-size:.85rem;color:var(--mute);text-align:center}
+.tl>svg{display:block;margin:4px auto 0;height:58px;width:auto;max-width:100%}
+.strip{display:flex;flex-wrap:wrap;gap:4px;justify-content:center;margin-top:6px}
+.strip svg{height:16px;width:auto}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:100%;max-width:600px;margin:0 auto;touch-action:manipulation;cursor:pointer}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend">Your next tile is shown on the right. Point at the board to see where it would go and click to place it. Rotate it with R, the right mouse button or the “Rotate” button. On a touch screen, tap a square to show the tile there and tap the outline again to drop it. Press “Veto” (or V) before placing to send your opponent’s next tile to the bottom of their stack. With highlights on, small dots mark every square where the tile can be centred as it is turned now, a ring marks the centre square, and a gold outline marks the tile placed last.</p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="size" aria-label="Board size"><option value="15">15×15 board</option><option value="17" selected>17×17 board</option><option value="19">19×19 board</option></select>
+  <label class="f"><input type="checkbox" id="shHint" checked> Show highlights</label>
+</div>
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <select id="side" aria-label="Your side"></select>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="m0"></span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="m1"></span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div class="tiles">
+  <div class="tl" id="t0"></div>
+  <div class="tl" id="t1"></div>
+</div>
+<div class="bar">
+  <button class="ctl" id="rot" title="Rotate a quarter turn clockwise (R; Shift+R anticlockwise)">Rotate ⟳</button>
+  <button class="ctl" id="veto" title="Send your opponent’s next tile to the bottom of their stack (V)">Veto</button>
+</div>
+<div id="status" aria-live="polite"></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening moves <input id="simR" type="number" min="0" max="20" value="4"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - Wildfront rules, tiles, placement, scoring
+   2. ENGINE           - iterative-deepening beam minimax computer opponent, simulations
+   3. INTERFACE        - SVG board, tile preview/rotation, veto, controls
+   Board: N×N squares, cell i = y*N+x, y=0 is the top row. Cell colours: 0 empty, 1 Forest, 2 Grassland.
+   Tiles: 2×4 rectangles. Pattern p (0..15) lists the two cells (of 8, numbered row by row in the 4-wide
+   position) that show the opponent's colour; the 16 patterns are every such pair up to a half turn.
+   ORI[P][p] = the distinct quarter-turn orientations of pattern p for player P: {w,h,c:[[dx,dy,colour]],off}.
+   A placement code is o*NC + (top-left cell). A state is {b:colours, tid:tile number per cell (-1 empty),
+   st:[stack Forest, stack Grassland] (pattern ids, top first), vt:[veto left], turn, nt:tiles placed,
+   w:winner (-1 none, 0, 1, 2 draw), fin:[final scores], mv:{cells,by,veto}, ev:text}.
+   A move is {c:code, v:veto flag, ns:resulting state}; players unable to place are passed automatically.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var N=17,NC,CEN,PAT=[],ORI=[[],[]];
+(function(){for(var a=0;a<8;a++)for(var b=a+1;b<8;b++){var A=7-b,B=7-a;if(A<a||(A===a&&B<b))continue;PAT.push([a,b])}})();
+var GAME={
+  title:"Wildfront",
+  subtitle:function(){return "A two-player tile-laying game on a "+N+"×"+N+" board. Forest and Grassland each lay a stack of 16 tiles, trying to link as many tiles as possible through their own colour."},
+  sides:[{name:"Forest",color:"#24502e",line:"#3f7d46",hi:"#6aa868",dark:"#173a1f"},{name:"Grassland",color:"#e0b443",line:"#a87a14",dark:"#8a6410"}],
+  rules:[
+  {h:"Credit",items:["Wildfront is an implementation of the rules of Toscana, a game designed by Niek Neuwahl (2001). This version uses its own name and artwork and is not affiliated with or endorsed by the designer or publisher."]},
+  {h:"Material",items:[
+    "A square board (17×17 here; 15×15 and 19×19 are offered too) whose centre square is marked.",
+    "Each player has 16 tiles of 2×4 squares. On a player’s tiles six squares show their own colour and two squares show the opponent’s colour; the 16 tiles cover every different way to place those two squares, so both sets are alike.",
+    "Each player shuffles their tiles into a face-up stack, so both players can see the order of all the tiles still to come (shown under each player’s next tile, in order). Each player also has one veto."]},
+  {h:"Play",items:[
+    "Forest plays first, then the players alternate. On your turn you place the top tile of your stack on the board, turned any way you like (it cannot be flipped), covering only empty squares.",
+    "The very first tile must cover the centre square.",
+    "Every later tile must have at least one square of your colour lying side by side (not just corner to corner) with a square of your colour already on the board.",
+    "If your top tile cannot be placed anywhere, it goes to the bottom of your stack and you miss the turn. This version does it for you."]},
+  {h:"Veto",items:[
+    "Once per game you may veto your opponent’s next tile before they place it: it goes to the bottom of their stack and they play the tile beneath it.",
+    "Here the veto is announced during your own turn: press “Veto” before placing your tile, and it applies to the tile your opponent is about to play."]},
+  {h:"End and scoring",items:[
+    "The game ends when neither player can place any tile left in their stack (or both stacks are empty).",
+    "Find your largest area of connected squares of your colour (side by side, across tile borders) and count how many tiles have at least one square in it. That count is your score: the higher score wins, equal scores are a draw.",
+    "Players who want a match can play two games, swapping who starts, and add the two scores."]}],
+  stats:function(s,i){var a=areas(s.b,s.tid)[i];
+    return{big:a.t,text:"· "+s.st[i].length+" in stack · veto "+(s.vt[i]?"ready":"used")+" · tiles linked:"}},
+  describe:function(s){return s.ev||""}
+};
+function build(n){
+  N=n;NC=N*N;CEN=(N>>1)*N+(N>>1);
+  for(var P=0;P<2;P++)ORI[P]=PAT.map(function(pr){
+    var cs=[],i,w=4,h=2,out=[],sym=pr[0]+pr[1]===7,o,t;
+    for(i=0;i<8;i++)cs.push([i%4,i>>2,(i===pr[0]||i===pr[1])?2-P:P+1]);
+    for(o=0;o<(sym?2:4);o++){
+      out.push({w:w,h:h,c:cs,off:cs.map(function(q){return q[1]*N+q[0]})});
+      cs=cs.map(function(q){return[h-1-q[1],q[0],q[2]]});t=w;w=h;h=t;
+    }
+    return out;
+  });
+  VIS=new Int32Array(NC);FS=new Int32Array(NC);QQ=new Int32Array(NC);TS=new Int32Array(80);vg=rg=0;
+}
+function cn(i){return String.fromCharCode(97+i%N)+(N-((i/N)|0))}
+function nameOf(P){return GAME.sides[P].name}
+function shuffle(){var a=[],i,j,t;for(i=0;i<16;i++)a.push(i);for(i=15;i>0;i--){j=Math.floor(Math.random()*(i+1));t=a[i];a[i]=a[j];a[j]=t}return a}
+function mk(b,tid,st,vt,turn,nt,mv,ev){return{b:b,tid:tid,st:st,vt:vt,turn:turn,nt:nt,w:-1,fin:null,mv:mv,ev:ev||""}}
+function newState(){var t=new Int8Array(NC).fill(-1);return mk(new Uint8Array(NC),t,[shuffle(),shuffle()],[1,1],0,0,null,"")}
+// empty squares next to colour col
+function frontier(b,col){
+  var F=new Uint8Array(NC),i,x;
+  for(i=0;i<NC;i++)if(b[i]===col){x=i%N;
+    if(x>0&&!b[i-1])F[i-1]=1;if(x<N-1&&!b[i+1])F[i+1]=1;if(i>=N&&!b[i-N])F[i-N]=1;if(i+N<NC&&!b[i+N])F[i+N]=1}
+  return F;
+}
+// placement codes of pattern p for player P (one: stop at the first)
+function gen(s,P,p,one){
+  var b=s.b,col=P+1,F=s.nt?frontier(b,col):null,out=[],O=ORI[P][p],o,T,x,y,k,i,base,ok,touch,cs,off;
+  for(o=0;o<O.length;o++){T=O[o];cs=T.c;off=T.off;
+    for(y=0;y<=N-T.h;y++)for(x=0;x<=N-T.w;x++){
+      base=y*N+x;ok=true;touch=false;
+      for(k=0;k<8;k++){i=base+off[k];if(b[i]){ok=false;break}if(F?(cs[k][2]===col&&F[i]):i===CEN)touch=true}
+      if(ok&&touch){out.push(o*NC+base);if(one)return out}
+    }}
+  return out;
+}
+function anyFit(s,P){var seen={},st=s.st[P],k;for(k=0;k<st.length;k++)if(!seen[st[k]]){seen[st[k]]=1;if(gen(s,P,st[k],true).length)return true}return false}
+// largest area of each colour: t = tiles touched, c = squares, f = empty squares next to it
+var VIS,FS,QQ,TS,vg=0,rg=0;
+function areas(b,tid){
+  var res=[{t:0,c:0,f:0},{t:0,c:0,f:0}],i,col,h,n,t,f,c,x,j,r;vg++;
+  for(i=0;i<NC;i++){col=b[i];if(!col||VIS[i]===vg)continue;
+    rg++;h=0;n=1;t=0;f=0;QQ[0]=i;VIS[i]=vg;
+    while(h<n){c=QQ[h++];x=c%N;if(TS[tid[c]]!==rg){TS[tid[c]]=rg;t++}
+      for(var d=0;d<4;d++){
+        if(d===0){if(x===0)continue;j=c-1}else if(d===1){if(x===N-1)continue;j=c+1}else if(d===2){if(c<N)continue;j=c-N}else{j=c+N;if(j>=NC)continue}
+        if(b[j]===col){if(VIS[j]!==vg){VIS[j]=vg;QQ[n++]=j}}else if(!b[j]&&FS[j]!==rg){FS[j]=rg;f++}
+      }}
+    r=res[col-1];if(t>r.t||(t===r.t&&n>r.c)){r.t=t;r.c=n;r.f=f}
+  }
+  return res;
+}
+function finish(ns){
+  var a=areas(ns.b,ns.tid);ns.fin=[a[0].t,a[1].t];
+  ns.w=a[0].t>a[1].t?0:a[1].t>a[0].t?1:2;
+  ns.ev=(ns.ev+" Nobody can place another tile. Forest links "+a[0].t+" tiles, Grassland "+a[1].t+": "+(ns.w===2?"a draw.":nameOf(ns.w)+" wins.")).trim();
+}
+// hand the turn on, passing players whose top tile does not fit, and detect the end
+function settle(ns){
+  var pass=[0,0],g,Q;
+  for(g=0;g<80;g++){Q=ns.turn;
+    if(ns.st[Q].length&&gen(ns,Q,ns.st[Q][0],true).length)break;
+    if(!anyFit(ns,Q)&&!anyFit(ns,1-Q)){finish(ns);return ns}
+    if(ns.st[Q].length)ns.st[Q].push(ns.st[Q].shift());
+    pass[Q]++;ns.turn=1-Q;
+  }
+  for(Q=0;Q<2;Q++)if(pass[Q])ns.ev+=" "+nameOf(Q)+(pass[Q]>1?" misses "+pass[Q]+" turns":" misses a turn")+": the top tile does not fit and goes to the bottom of the stack.";
+  return ns;
+}
+function apply(s,code,veto){
+  var P=s.turn,Q=1-P,p=s.st[P][0],o=(code/NC)|0,base=code%NC,T=ORI[P][p][o],b=s.b.slice(),tid=s.tid.slice(),cells=[],k,i,
+      st=[s.st[0].slice(),s.st[1].slice()],vt=s.vt.slice(),txt;
+  for(k=0;k<8;k++){i=base+T.off[k];b[i]=T.c[k][2];tid[i]=s.nt;cells.push(i)}
+  st[P].shift();
+  txt=nameOf(P)+" placed a tile on "+cn(base)+"–"+cn(base+(T.h-1)*N+T.w-1)+".";
+  if(veto){if(st[Q].length>1)st[Q].push(st[Q].shift());vt[P]=0;txt+=" "+nameOf(P)+" vetoed "+nameOf(Q)+"’s next tile: it goes to the bottom of the stack."}
+  return settle(mk(b,tid,st,vt,Q,s.nt+1,{cells:cells,by:P,veto:!!veto},txt));
+}
+function canVeto(s){return s.w<0&&s.vt[s.turn]&&s.st[1-s.turn].length>1}
+function legal(s){if(s.w>=0||!s.st[s.turn].length)return[];return gen(s,s.turn,s.st[s.turn][0],false)}
+function kids(s){return legal(s).map(function(c){return{c:c,v:false,ns:apply(s,c,false)}})}
+
+/* ================================ 2. ENGINE ================================ */
+var AIW={T:10,C:.3,F:.25,FC:14,V:3};   // weights: tiles linked, squares in area, open squares around it (capped), veto in hand
+function ev(s){   // value from Forest' point of view
+  var a=areas(s.b,s.tid),A=a[0],B=a[1];
+  return AIW.T*(A.t-B.t)+AIW.C*(A.c-B.c)+AIW.F*(Math.min(A.f,AIW.FC)-Math.min(B.f,AIW.FC))+AIW.V*(s.vt[0]-s.vt[1]);
+}
+function term(ns,P){return ns.w===2?0:(ns.w===P?1:-1)*(1000+10*Math.abs(ns.fin[0]-ns.fin[1]))}
+function val1(ns,P){return ns.w>=0?term(ns,P):(P===0?1:-1)*ev(ns)}
+var BEAM=[0,0,10,6,4],DL=0,STOP={};   // beam width by remaining depth (set per level)
+function nega(s,d,al,be){
+  if(Date.now()>DL)throw STOP;
+  var P=s.turn,ms=kids(s),best=-1e9,i,v;
+  if(!ms.length)return 0;
+  ms.forEach(function(m){m.val=val1(m.ns,P)});
+  if(d===1){for(i=0;i<ms.length;i++)if(ms[i].val>best)best=ms[i].val;return best}
+  ms.sort(function(a,b){return b.val-a.val});ms=ms.slice(0,BEAM[d]);
+  for(i=0;i<ms.length;i++){v=child(ms[i].ns,d-1,al,be,P);if(v>best)best=v;if(best>al)al=best;if(al>=be)break}
+  return best;
+}
+function child(ns,d,al,be,P){return ns.w>=0?term(ns,P):d===0?val1(ns,P):ns.turn===P?nega(ns,d,al,be):-nega(ns,d,-be,-al)}
+var LV=[null,{d:1},{d:3,ms:3000,root:16,veto:6,beam:[0,0,8,5]},{d:4,ms:5000,root:30,veto:10,beam:[0,0,14,8,5]}];
+function aiMove(s,lvArg,fast){
+  var lv=lvArg||+$("level").value,P=s.turn,ms=kids(s),cfg=LV[lv],i,best,pick=null,D,v,root,done;
+  if(!ms.length)return null;
+  ms.forEach(function(m){m.val=val1(m.ns,P)+Math.random()*.3});
+  if(lv===1){best=-1e9;ms.forEach(function(m){v=m.val+Math.random()*6;if(v>best){best=v;pick=m}});return pick}
+  ms.sort(function(a,b){return b.val-a.val});
+  if(ms[0].ns.w===P)return ms[0];
+  BEAM=cfg.beam;root=ms.slice(0,cfg.root);
+  if(canVeto(s))for(i=0;i<Math.min(cfg.veto,ms.length);i++)root.push({c:ms[i].c,v:true,ns:apply(s,ms[i].c,true)});
+  root.forEach(function(m){m.sc=m.v?val1(m.ns,P):m.val});
+  pick=root[0];DL=Date.now()+(fast?cfg.ms/8:cfg.ms);
+  for(D=2;D<=cfg.d;D++){
+    done=true;
+    try{for(i=0;i<root.length;i++)root[i].nx=child(root[i].ns,D-1,-1e9,1e9,P)+Math.random()*.2}
+    catch(e){if(e!==STOP)throw e;done=false}
+    if(!done)break;
+    root.forEach(function(m){m.sc=m.nx});
+    root.sort(function(a,b){return b.sc-a.sc});pick=root[0];
+  }
+  return pick;
+}
+var sim=null,LOCK=["size","mode","side","level","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast","rot","veto"];
+function runSim(){   // computer vs computer, to look for first/second-player advantage
+  if(sim){sim.stop=true;return}
+  var CAP=200,me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
+      done=0,w=[0,0,0],un=0,g=newState(),plies=0,lv=+$("level").value,lvName=$("level").options[$("level").selectedIndex].text,nm=GAME.sides.map(function(x){return x.name});
+  LOCK.forEach(function(i){$(i).disabled=true});
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function finishSim(stopped){
+    sim=null;$("sim").textContent="Simulation";
+    ["size","mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("side").disabled=$("mode").value==="2p";
+    var mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games on "+N+"×"+N+" at "+lvName+" level (computer vs computer, shorter thinking time), first "+RND+" moves random.\n"+
+      "First player ("+nm[0]+") won "+pc(w[0])+" ("+w[0]+" games, margin ±"+mg+" points at 95% confidence). Second player ("+nm[1]+") won "+pc(w[1])+" ("+w[1]+" games)."+(w[2]?" Draws: "+w[2]+".":"")+(un?" Unfinished: "+un+".":"");
+    render();
+  }
+  function stepSim(){
+    if(me.stop){finishSim(true);return}
+    var t0=Date.now(),m,ms;
+    while(Date.now()-t0<40){
+      if(g.w>=0||plies>=CAP){
+        if(g.w>=0)w[g.w]++;else un++;
+        done++;g=newState();plies=0;
+        if(done>=TOTALG){finishSim(false);return}
+        continue;
+      }
+      if(plies<RND){ms=legal(g);m=ms.length?{ns:apply(g,ms[Math.floor(Math.random()*ms.length)],false)}:null}
+      else m=aiMove(g,lv,true);
+      if(!m){finish(g);continue}
+      g=m.ns;plies++;
+      if(lv>1)break;   // give the page a breath after every searched move
+    }
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG;
+    setTimeout(stepSim,0);
+  }
+  stepSim();
+}
+
+/* =============================== 3. INTERFACE =============================== */
+var hist,redo=[],view=null,over,busy,note="",ori=0,hov=-1,ptype="mouse",armed=false,legCache=null;
+var GOLD="#e0a800",OUTL="#2b3440";
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function H(){return $("shHint").checked}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";hov=-1;render();
+}
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if($("mode").value==="ai"){
+    j=k;while(j>=0&&j<Ln.length&&Ln[j].w<0&&Ln[j].turn!==+$("side").value)j+=dir;
+    if(j>=0&&j<Ln.length)k=j;
+  }
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";over=false;clearSel();render();maybeAI();
+}
+function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").value}
+function canAct(){return !browsing()&&!over&&!busy&&!sim&&humanTurn()&&cur().w<0}
+function clearSel(){ori=0;hov=-1;armed=false}
+function start(){
+  build(+$("size").value);
+  $("gsub").textContent=GAME.subtitle();
+  hist=[newState()];redo=[];view=null;note="";clearSel();$("level").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI();
+}
+function topOri(s){var P=s.turn,O=ORI[P][s.st[P][0]];return O[ori%O.length]}
+function legalSet(s){
+  if(legCache&&legCache.s===s)return legCache.m;
+  var m={};legal(s).forEach(function(c){m[c]=1});legCache={s:s,m:m};return m;
+}
+// where the top tile would go with its anchor square on cell (clamped inside the board)
+function preview(s,cell){
+  var P=s.turn,O=ORI[P][s.st[P][0]],o=ori%O.length,T=O[o],x=cell%N-((T.w-1)>>1),y=((cell/N)|0)-((T.h-1)>>1),base,code,cells=[],err="",k,clash=false;
+  x=Math.max(0,Math.min(N-T.w,x));y=Math.max(0,Math.min(N-T.h,y));base=y*N+x;code=o*NC+base;
+  for(k=0;k<8;k++){cells.push(base+T.off[k]);if(s.b[base+T.off[k]])clash=true}
+  if(!legalSet(s)[code])err=clash?"The tile must lie on empty squares only.":s.nt?"At least one "+nameOf(P)+" square of the tile must touch a "+nameOf(P)+" square on the board, side by side.":"The first tile must cover the centre square.";
+  return{cells:cells,T:T,code:code,err:err};
+}
+function cellArt(x,y,col,op){
+  var sd=GAME.sides[col-1],o=op?' fill-opacity="'+op+'"':'',h='<rect x="'+x+'" y="'+y+'" width="1" height="1" fill="'+sd.color+'"'+o+' pointer-events="none"/>';
+  if(col===1)h+='<circle cx="'+(x+.5)+'" cy="'+(y+.5)+'" r=".31" fill="'+sd.line+'"'+o+' pointer-events="none"/><circle cx="'+(x+.42)+'" cy="'+(y+.42)+'" r=".12" fill="'+sd.hi+'"'+o+' pointer-events="none"/>';
+  else h+='<path d="M'+(x+.3)+' '+(y+.72)+'l.06 -.26M'+(x+.47)+' '+(y+.74)+'v-.32M'+(x+.64)+' '+(y+.72)+'l-.06 -.26" stroke="'+sd.line+'" stroke-width=".06" stroke-linecap="round"'+(op?' stroke-opacity="'+op+'"':'')+' fill="none" pointer-events="none"/>';
+  return h;
+}
+// outline of the group of cells for which key(i) is the same non-negative number
+function outline(key,stroke,w,extra){
+  var d=[],i,x,y,k;
+  for(i=0;i<NC;i++){k=key(i);if(k<0)continue;x=i%N;y=(i/N)|0;
+    if(x===0||key(i-1)!==k)d.push("M"+x+" "+y+"v1");
+    if(x===N-1||key(i+1)!==k)d.push("M"+(x+1)+" "+y+"v1");
+    if(y===0||key(i-N)!==k)d.push("M"+x+" "+y+"h1");
+    if(y===N-1||key(i+N)!==k)d.push("M"+x+" "+(y+1)+"h1")}
+  return d.length?'<path d="'+d.join("")+'" stroke="'+stroke+'" stroke-width="'+w+'" stroke-linecap="square" fill="none" pointer-events="none" '+(extra||"")+'/>':"";
+}
+function tileSVG(T,dim){
+  var h=['<svg viewBox="-.1 -.1 '+(T.w+.2)+' '+(T.h+.2)+'" aria-hidden="true"'+(dim?' opacity=".45"':'')+'>'];
+  T.c.forEach(function(q){h.push(cellArt(q[0],q[1],q[2]))});
+  h.push('<rect x="0" y="0" width="'+T.w+'" height="'+T.h+'" fill="none" stroke="'+OUTL+'" stroke-width=".08"/></svg>');
+  return h.join("");
+}
+function render(){
+  var br=browsing(),s=shown(),sd=GAME.sides,h=[],P=s.turn,i,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,act=canAct(),hl=H(),M=1.3;
+  over=s.w>=0;if(!act)hov=-1;
+  h.push('<svg viewBox="'+(-M)+' '+(-M)+' '+(N+2*M)+' '+(N+2*M)+'" role="img" aria-label="Wildfront board">');
+  h.push('<rect x="-.35" y="-.35" width="'+(N+.7)+'" height="'+(N+.7)+'" rx=".25" fill="#d9d3c4"/>');
+  h.push('<rect x="0" y="0" width="'+N+'" height="'+N+'" fill="#f4f1e8"/>');
+  var gl=[];for(i=1;i<N;i++)gl.push("M"+i+" 0v"+N+"M0 "+i+"h"+N);
+  h.push('<path d="'+gl.join("")+'" stroke="#ddd6c4" stroke-width=".04" fill="none"/>');
+  var cx=CEN%N,cy=(CEN/N)|0;
+  if(hl&&!s.b[CEN])h.push('<circle cx="'+(cx+.5)+'" cy="'+(cy+.5)+'" r=".3" fill="none" stroke="#a89d80" stroke-width=".07" pointer-events="none"/>');
+  for(i=0;i<NC;i++)if(s.b[i])h.push(cellArt(i%N,(i/N)|0,s.b[i]));
+  // colour borders inside tiles, then tile outlines
+  h.push(outline(function(x){return s.b[x]?s.tid[x]*3+s.b[x]:-1},"#00000033",".03"));
+  h.push(outline(function(x){return s.b[x]?s.tid[x]:-1},OUTL,".07"));
+  if(hl&&s.mv)h.push(outline(function(x){return s.mv.cells.indexOf(x)>=0?1:-1},GOLD,".16"));
+  if(hl&&act){var T=topOri(s),ax=(T.w-1)>>1,ay=(T.h-1)>>1,o=ori%ORI[P][s.st[P][0]].length,lm=legalSet(s),seen={};
+    for(var c in lm){c=+c;if(((c/NC)|0)!==o)continue;var b=c%NC,a=b+ay*N+ax;if(seen[a])continue;seen[a]=1;
+      h.push('<circle cx="'+(a%N+.5)+'" cy="'+((a/N|0)+.5)+'" r=".11" fill="#6f6f66" fill-opacity=".8" pointer-events="none"/>')}}
+  if(act&&hov>=0){var pv=preview(s,hov),ok=!pv.err,base=pv.code%NC,set={};
+    pv.T.c.forEach(function(q,k){var j=base+pv.T.off[k];set[j]=1;
+      h.push(ok?cellArt(q[0]+base%N,q[1]+((base/N)|0),q[2],.75):'<rect x="'+j%N+'" y="'+((j/N)|0)+'" width="1" height="1" fill="#e05050" fill-opacity=".3" pointer-events="none"/>')});
+    h.push(outline(function(x){return set[x]?1:-1},ok?"#333":"#c0392b",".08",ok?"":'stroke-dasharray=".18 .12"'))}
+  h.push('<rect x="0" y="0" width="'+N+'" height="'+N+'" fill="none" stroke="#a9a387" stroke-width=".06"/>');
+  var fs=.42;
+  for(i=0;i<N;i++){var Lt=String.fromCharCode(97+i);
+    h.push('<text x="'+(i+.5)+'" y="'+(-.75)+'" font-size="'+fs+'" text-anchor="middle" dominant-baseline="central" fill="var(--mute)">'+Lt+'</text>');
+    h.push('<text x="'+(i+.5)+'" y="'+(N+.75)+'" font-size="'+fs+'" text-anchor="middle" dominant-baseline="central" fill="var(--mute)">'+Lt+'</text>');
+    h.push('<text x="-.75" y="'+(i+.5)+'" font-size="'+fs+'" text-anchor="middle" dominant-baseline="central" fill="var(--mute)">'+(N-i)+'</text>');
+    h.push('<text x="'+(N+.75)+'" y="'+(i+.5)+'" font-size="'+fs+'" text-anchor="middle" dominant-baseline="central" fill="var(--mute)">'+(N-i)+'</text>')}
+  h.push('</svg>');
+  $("board").innerHTML=h.join("");
+  // next tiles
+  for(i=0;i<2;i++){var stk=s.st[i],lab=nameOf(i)+": next tile";
+    if(!stk.length)$("t"+i).innerHTML=nameOf(i)+": no tiles left";
+    else{var O=ORI[i][stk[0]],TT=(i===P&&!over&&!br)?O[ori%O.length]:O[0];
+      var vz=!over&&i===1-P&&armed&&!br,rest=vz?stk.slice(2).concat([stk[0]]):stk.slice(1);
+      if(vz)TT=stk.length>1?ORI[i][stk[1]][0]:TT;
+      $("t"+i).innerHTML=lab+(vz?" (after the veto)":"")+tileSVG(TT)+(rest.length?'<div class="strip" title="Tiles still to come, in order">'+rest.map(function(q){return tileSVG(ORI[i][q][0])}).join("")+'</div>':'')}}
+  for(i=0;i<2;i++){var t=GAME.stats(s,i);$("s"+i).textContent=t.big;$("d"+i).textContent=t.text;
+    $("p"+i).className="pl"+(!over&&s.turn===i?" on":"")}
+  var st,who=nameOf(P);
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)st="Game over, "+s.fin[0]+" to "+s.fin[1]+": "+(s.w===2?"a draw.":nameOf(s.w)+" wins.");
+  else if(!humanTurn())st=who+" to move (computer thinking…)";
+  else st=who+" to move: place your next tile"+(s.nt?"":" so that it covers the centre square")+(armed?", veto armed.":".");
+  $("status").textContent=st;
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT;
+  $("rot").disabled=!act;
+  $("veto").disabled=!act||!canVeto(s);
+  $("veto").className="ctl"+(armed&&act?" armed":"");
+  $("veto").textContent=act&&canVeto(s)?(armed?"Veto armed: "+nameOf(1-P)+"’s next tile":"Veto "+nameOf(1-P)+"’s next tile"):"Veto";
+}
+function play(ns){hist.push(ns);redo=[];clearSel();note="";render();maybeAI()}
+function tryPlace(pv){if(!pv.err){play(apply(cur(),pv.code,armed&&canVeto(cur())));return}note=pv.err;render()}
+function boardClick(cell){
+  if(!canAct()||cell<0)return;
+  var s=cur();note="";
+  if(ptype==="mouse"){hov=cell;tryPlace(preview(s,cell));return}
+  var pv=hov>=0?preview(s,hov):null;
+  if(pv&&pv.cells.indexOf(cell)>=0&&!pv.err){tryPlace(pv);return}
+  hov=cell;render();
+}
+function rotate(n){if(!canAct())return;ori=(ori+n)%4;note="";render()}
+function cellAt(e){var sv=$("board").querySelector("svg");if(!sv||!sv.getScreenCTM())return-1;var pt=sv.createSVGPoint();pt.x=e.clientX;pt.y=e.clientY;
+  var q=pt.matrixTransform(sv.getScreenCTM().inverse()),c=Math.floor(q.x),r=Math.floor(q.y);return r>=0&&c>=0&&r<N&&c<N?r*N+c:-1}
+function maybeAI(){
+  if(sim||cur().w>=0||$("mode").value!=="ai"||humanTurn())return;
+  busy=true;render();
+  setTimeout(function(){
+    var c=cur(),m=aiMove(c);busy=false;
+    if(m){hist.push(m.ns);redo=[]}
+    render();maybeAI();
+  },60);
+}
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+function li(x){return"<li>"+(typeof x==="string"?x:x.t+"<ul>"+x.sub.map(li).join("")+"</ul>")+"</li>"}
+$("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+$("side").innerHTML=GAME.sides.map(function(x,i){return'<option value="'+i+'">You are '+x.name+(i?"":" (first)")+'</option>'}).join("");
+for(var ni=0;ni<2;ni++){$("n"+ni).textContent=GAME.sides[ni].name;$("m"+ni).innerHTML='<span class="mk" style="background:'+GAME.sides[ni].color+'"></span>'}
+var bd=$("board");
+bd.addEventListener("pointerdown",function(e){ptype=e.pointerType||"mouse"});
+bd.addEventListener("pointermove",function(e){if(e.pointerType!=="mouse")return;ptype="mouse";if(!canAct())return;var c=cellAt(e);if(c!==hov){hov=c;render()}});
+bd.addEventListener("pointerleave",function(e){if(e.pointerType==="mouse"&&hov>=0){hov=-1;if(canAct())render()}});
+bd.addEventListener("click",function(e){boardClick(cellAt(e))});
+bd.addEventListener("contextmenu",function(e){if(canAct()){e.preventDefault();rotate(1)}});
+document.addEventListener("keydown",function(e){
+  var tg=e.target.tagName;if(tg==="INPUT"||tg==="SELECT"||tg==="TEXTAREA"||e.ctrlKey||e.metaKey||e.altKey)return;
+  var c=e.key.toLowerCase();
+  if(c==="r"&&canAct()){e.preventDefault();rotate(e.shiftKey?3:1)}
+  else if(c==="v"&&canAct()&&canVeto(cur())){e.preventDefault();armed=!armed;render()}
+});
+$("rot").onclick=function(){rotate(1)};
+$("veto").onclick=function(){if(canAct()&&canVeto(cur())){armed=!armed;note="";render()}};
+$("new").onclick=start;$("sim").onclick=runSim;$("shHint").onchange=function(){render()};
+$("mode").onchange=$("side").onchange=$("size").onchange=start;
+function aiSide(){return $("mode").value==="ai"&&cur().w<0&&cur().turn!==+$("side").value}
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  hist.push(redo.pop());
+  while(redo.length&&aiSide())hist.push(redo.pop());
+  clearSel();note="";render();
+};
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;clearSel();note="";render();maybeAI();
+};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+start();
+})();
+</script>
+</body>
+</html>
