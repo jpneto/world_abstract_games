@@ -1,0 +1,557 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Abande</title>
+<meta name="claude:search" content="Abande, a two-player connection and stacking game by Dieter Stein (2005), played against the computer or a friend on a hexagonal or square board. Enter pieces next to the band or capture by moving onto enemy stacks up to three high; keep every piece in one connected band and score your awake stacks. Tilted 3-D perspective view with undo, history and three computer levels.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--cell:#dfe3cf;--edge:#b9bfa3;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1080px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:860px){.layout{grid-template-columns:minmax(0,600px) minmax(300px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.sub a{color:inherit}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:100%;max-width:600px;margin:0 auto;touch-action:manipulation}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend">Click a green dot to enter a piece there. To capture, click one of your stacks (dashed green rings), then the enemy stack to land on (green rings); click your stack again or press Esc to cancel. Use Pass when you have no pieces left in hand. Grey dotted rings mark sleeping stacks (no enemy neighbour: they would score nothing if the game ended now). The number beside a stack is its height. Gold rings and the gold line mark the last move. Untick “Show highlights” to show only the board and pieces (moves are entered the same way).</p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <label class="f" title="Maximum thinking time per move for the Hard level, 1 to 60 seconds">Hard time (s) <input id="hardT" type="number" min="1" max="60" step="1" value="5"></label>
+  <select id="side" aria-label="Your side"></select>
+  <select id="bsel" aria-label="Board"></select>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+  <label class="f"><input type="checkbox" id="showLast" checked> Show highlights</label>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="status" aria-live="polite"></div>
+<div class="bar" style="margin:4px 0"><button class="ctl" id="pass">Pass</button></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening moves <input id="simR" type="number" min="0" max="20" value="4"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - rules, the two boards (hexagonal 37, square 49 with diagonals), moves, band, sleeping stacks, score
+   2. ENGINE           - flat-array board, alpha-beta with iterative deepening and a transposition table, simulations
+   3. INTERFACE        - tilted perspective SVG board, stacked discs, click handling, controls
+   Points are numbered 0..NP-1; NB[i*8+d] (d < DEG[i]) lists the neighbours of point i; WX/WY are board coordinates (0..12, Y = 0 nearest the viewer).
+   Colours: 0 Black (moves first), 1 White. A stack is a string of colour digits, bottom first; its top digit controls it (at most 3 high).
+   A move is a number: f*64+t moves the stack on f onto the enemy stack on t; PL+t enters a piece on t; PASS passes.
+   A state is {st: stack strings, hand: [Black, White] pieces in hand, turn, ply, ps: passes in a row, w: winner (-1 none, 0, 1, 2 draw),
+               mv: last move {t:"p"|"m"|"x", f, to, by}, ev: text, fin: final scores, gone: sleeping stacks removed at the end}.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var MAXN=49,NP=0,BK="hex",WX=[],WY=[],NAME=[],NB=new Int8Array(MAXN*8).fill(-1),DEG=new Int8Array(MAXN),EDGES=[],OUTLINE=[],LABELS=[],CARD=null,SP=2,HANDN=18;
+var PL=4096,PASS=8192;
+var BOARDS={
+  hex:{name:"Hexagonal board (37)",short:"hexagonal"},
+  sq:{name:"Square board (49)",short:"square"}};
+var GAME={
+  title:"Abande",
+  subtitle:function(){return "Dieter Stein’s connection and stacking game (2005) on the "+BOARDS[BK].short+" board. Enter pieces next to the band or capture by moving onto enemy stacks; every piece must stay in one band. Your awake stacks score their height. Official rules at <a href=\"https://spielstein.com/games/abande/rules\" target=\"_blank\" rel=\"noopener\">spielstein.com</a>."},
+  sides:[
+    {name:"Black",top:"#202022",topHi:"#3a3a3e",side:["#0b0b0c","#2e2e31","#121213"],edge:"#000",op:1,sheen:.07},
+    {name:"White",top:"#eef2f3",topHi:"#ffffff",side:["#c6cfd3","#f5f8f9","#d3dbde"],edge:"#97a3a9",op:.9,sheen:.45}],
+  rules:[
+  {h:"About",items:["Abande was designed by Dieter Stein in 2005. The name comes from the “band”: all pieces on the board must always form one connected group."]},
+  {h:"Boards and pieces",items:[
+    "Pieces stand on the points where the lines meet, and two points are neighbours when a line joins them. There are two boards here:",
+    {t:"",sub:["Hexagonal: 37 points on a triangular grid (six directions). Rows a to g, numbered from the left edge.",
+      "Square: 7×7 points joined orthogonally and diagonally (eight directions; the diagonal lines are drawn thinner)."]},
+    "Each player has 18 stackable pieces in hand, Black or White. The board starts empty."]},
+  {h:"Play",items:[
+    "Black starts by entering a piece on any point (the “initiative”). Then the players alternate. On your turn you do one of these:",
+    {t:"",sub:["Enter a piece from your hand on an empty point next to a piece or stack already on the board.",
+      "Move a piece or a whole stack you control (your colour on top) one step onto a neighbouring stack controlled by your opponent. This captures it: you now control the combined stack. You can never move onto an empty point or onto your own stack, stacks are never split, and no stack may grow higher than 3.",
+      "Pass, but only when you have no pieces left in hand."]},
+    "Moving is allowed only after Black has entered the second piece: Black cannot capture White’s reply to the initiative straight away.",
+    "The band: after every move all pieces on the board must still be connected. A capture that would split the band is not allowed."]},
+  {h:"End and score",items:[
+    "The game ends when both players pass in a row.",
+    "Sleeping stacks (stacks with no neighbour controlled by the opponent) are then removed; this may split the band. A mixed stack counts only by its top piece.",
+    "Every remaining stack scores its height (1, 2 or 3) for the player who controls it. The higher score wins; equal scores are a draw.",
+    "The score boxes show the score as if the game ended now, with sleeping stacks left out."]}],
+  stats:function(s,i){var sc=s.fin||scoreOf(s.st);return{big:sc[i],text:"· "+s.hand[i]+" in hand · score:"}},
+  describe:function(s){return s.ev||""}
+};
+function build(k){
+  BK=k;WX=[];WY=[];NAME=[];EDGES=[];LABELS=[];NB.fill(-1);DEG.fill(0);
+  var ID={},q,r,i,j,d,x,y;
+  function hid(q,r){var v=ID[q+","+r];return v===undefined?-1:v}
+  function add(a,b,dg){if(a<0||b<0)return;NB[a*8+DEG[a]++]=b;NB[b*8+DEG[b]++]=a;EDGES.push([a,b,dg?1:0])}
+  if(k==="hex"){
+    SP=1.9;
+    for(r=0;r<7;r++)for(q=0;q<7;q++)if(q-r<=3&&r-q<=3){ID[q+","+r]=WX.length;
+      WX.push(6+(q-r/2-1.5)*SP);WY.push(6+(r-3)*SP*.8660254);NAME.push(String.fromCharCode(97+r)+(q-Math.max(0,r-3)+1))}
+    NP=WX.length;
+    for(r=0;r<7;r++)for(q=0;q<7;q++){i=hid(q,r);if(i<0)continue;add(i,hid(q+1,r));add(i,hid(q,r+1));add(i,hid(q+1,r+1))}
+    OUTLINE=[[0,0],[3,0],[6,3],[6,6],[3,6],[0,3]].map(function(p){var c=hid(p[0],p[1]);return[WX[c],WY[c]]});
+    for(r=0;r<7;r++){var a=hid(Math.max(0,r-3),r),b=hid(Math.min(6,r+3),r);
+      LABELS.push([WX[a]-1.3,WY[a],NAME[a]],[WX[b]+1.3,WY[b],NAME[b]])}
+    CARD=[-1.9,.3,13.9,11.7];
+  }else{
+    SP=2;
+    for(y=0;y<7;y++)for(x=0;x<7;x++){WX.push(x*2);WY.push(y*2);NAME.push(String.fromCharCode(97+x)+(y+1))}
+    NP=49;
+    for(y=0;y<7;y++)for(x=0;x<7;x++){i=y*7+x;if(x<6)add(i,i+1);if(y<6)add(i,i+7)}
+    for(y=0;y<6;y++)for(x=0;x<6;x++){add(y*7+x,(y+1)*7+x+1,1);add(y*7+x+1,(y+1)*7+x,1)}   // both diagonals of every square
+    OUTLINE=[[0,0],[12,0],[12,12],[0,12]];
+    for(x=0;x<7;x++)LABELS.push([x*2,-.95,String.fromCharCode(97+x)]);
+    for(y=0;y<7;y++)LABELS.push([-1,y*2,""+(y+1)],[13,y*2,""+(y+1)]);
+    CARD=[-1.8,-1.7,13.8,13.4];
+  }
+}
+function nameOf(P){return GAME.sides[P].name}
+function topOf(x){return x?+x.charAt(x.length-1):-1}
+function newState(){var st=[];for(var i=0;i<NP;i++)st.push("");
+  return{st:st,hand:[HANDN,HANDN],turn:0,ply:0,ps:0,w:-1,mv:null,ev:"",fin:null,gone:null}}
+function sleepingOf(st){   // true for every stack with no neighbour controlled by the opponent
+  var out=[],i,d,t,aw;
+  for(i=0;i<NP;i++){out.push(false);if(!st[i])continue;t=topOf(st[i]);aw=false;
+    for(d=0;d<DEG[i];d++){var j=NB[i*8+d];if(st[j]&&topOf(st[j])!==t){aw=true;break}}
+    out[i]=!aw}
+  return out;
+}
+function scoreOf(st){var sl=sleepingOf(st),sc=[0,0];for(var i=0;i<NP;i++)if(st[i]&&!sl[i])sc[topOf(st[i])]+=st[i].length;return sc}
+function apply(s,m){
+  var st=s.st.slice(),P=s.turn,O=1-P,hand=s.hand.slice(),ps=0,txt,mv,f,t,ns;
+  if(m===PASS){ps=s.ps+1;txt=nameOf(P)+" passed.";mv={t:"x",by:P}}
+  else if(m>=PL){t=m-PL;st[t]=""+P;hand[P]--;txt=nameOf(P)+(s.ply===0?" took the initiative on ":" entered a piece on ")+NAME[t]+".";mv={t:"p",to:t,by:P}}
+  else{f=m>>6;t=m&63;var hf=st[f].length,ht=st[t].length;st[t]+=st[f];st[f]="";
+    txt=nameOf(P)+" moved "+(hf>1?"a stack of "+hf+" ":"")+NAME[f]+"–"+NAME[t]+", capturing "+(ht>1?"a stack of "+ht:"a single piece")+(hf+ht>1?" (now "+(hf+ht)+" high).":".");mv={t:"m",f:f,to:t,by:P}}
+  ns={st:st,hand:hand,turn:O,ply:s.ply+1,ps:ps,w:-1,mv:mv,ev:txt,fin:null,gone:null};
+  if(ps>=2)finish(ns);
+  return ns;
+}
+function finish(ns){
+  var sl=sleepingOf(ns.st),gone=[],i,sc;
+  for(i=0;i<NP;i++)if(ns.st[i]&&sl[i]){gone.push({i:i,x:ns.st[i]});ns.st[i]=""}
+  sc=scoreOf(ns.st);ns.fin=sc;ns.gone=gone;ns.w=sc[0]>sc[1]?0:sc[1]>sc[0]?1:2;
+  ns.ev+=" Both players passed in a row: the game is over. "+(gone.length?gone.length+" sleeping stack"+(gone.length>1?"s were":" was")+" removed ("+gone.map(function(g){return NAME[g.i]}).join(", ")+"). ":"No stack is sleeping. ")+
+    "Final score: Black "+sc[0]+", White "+sc[1]+". "+(ns.w===2?"The game is a draw.":nameOf(ns.w)+" wins!");
+}
+function legal(s){if(s.w>=0)return[];load(s);var n=gen(0),L=ML[0],out=[];for(var k=0;k<n;k++)out.push(L[k]);return out}
+function randomMove(s){var L=legal(s),nP=L.filter(function(m){return m!==PASS});if(nP.length)L=nP;return L[Math.floor(Math.random()*L.length)]}
+
+/* ================================ 2. ENGINE ================================ */
+// H[i] height, C[i*3+k] colour of the k-th piece from the bottom, HD pieces in hand, PS passes in a row, GP plies played (Black to move when even).
+var H=new Int8Array(MAXN),C=new Int8Array(MAXN*3),HD=[0,0],PS=0,GP=0,HA=0,HB=0;
+var MAXD=64,MLN=400,ML=[],MS=[],UH=new Int8Array(MAXD),UP=new Int8Array(MAXD),UC=new Int8Array(MAXD*3);for(var _k=0;_k<MAXD;_k++){ML.push(new Int32Array(MLN));MS.push(new Float64Array(MLN))}
+var WIN=1000000,INF=1e9,nodes=0,deadline=0,abort=false;
+// Zobrist keys (two 32-bit halves): pieces, pieces in hand, early plies / side to move, passes in a row
+var _seed=0x9e3779b9;function rnd32(){_seed^=_seed<<13;_seed^=_seed>>>17;_seed^=_seed<<5;return _seed|0}
+var Z1=new Int32Array(MAXN*6),Z2=new Int32Array(MAXN*6),ZH1=new Int32Array(38),ZH2=new Int32Array(38),ZG1=new Int32Array(5),ZG2=new Int32Array(5),ZP1=new Int32Array(3),ZP2=new Int32Array(3);
+[Z1,Z2,ZH1,ZH2,ZG1,ZG2,ZP1,ZP2].forEach(function(a){for(var i=0;i<a.length;i++)a[i]=rnd32()});
+function zi(i,l,c){return (i*3+l)*2+c}
+var TTB=20,TTM=(1<<TTB)-1,TK=new Int32Array(1<<TTB),TV=new Int32Array(1<<TTB),TM=new Int16Array(1<<TTB),TD=new Int8Array(1<<TTB),TFL=new Int8Array(1<<TTB),TU=new Uint8Array(1<<TTB);
+function ttClear(){TU.fill(0)}
+var HIST=new Float64Array(2*64);
+function keyA(){return HA^ZG1[GP<3?GP:3+(GP&1)]^ZP1[PS]}
+function keyB(){return HB^ZG2[GP<3?GP:3+(GP&1)]^ZP2[PS]}
+function load(s){
+  H.fill(0);HA=HB=0;var i,k,c,x;
+  for(i=0;i<NP;i++){x=s.st[i];H[i]=x.length;for(k=0;k<x.length;k++){c=+x.charAt(k);C[i*3+k]=c;HA^=Z1[zi(i,k,c)];HB^=Z2[zi(i,k,c)]}}
+  HD[0]=s.hand[0];HD[1]=s.hand[1];HA^=ZH1[HD[0]]^ZH1[19+HD[1]];HB^=ZH2[HD[0]]^ZH2[19+HD[1]];PS=s.ps;GP=s.ply;
+}
+function top(i){return C[i*3+H[i]-1]}
+var QU=new Int8Array(MAXN),STAMP=new Int32Array(MAXN),stampN=0;
+function bandOK(f,occ){   // are the occupied points other than f still one connected group?
+  if(occ<=2)return true;
+  var st=++stampN,h=0,n=1,d,j,c,s0=-1;
+  for(d=0;d<DEG[f];d++){j=NB[f*8+d];if(H[j]){s0=j;break}}
+  STAMP[f]=st;STAMP[s0]=st;QU[0]=s0;
+  while(h<n){c=QU[h++];for(d=0;d<DEG[c];d++){j=NB[c*8+d];if(H[j]&&STAMP[j]!==st){STAMP[j]=st;QU[n++]=j}}}
+  return n===occ-1;
+}
+function gen(ply){
+  var P=GP&1,O=1-P,L=ML[ply],n=0,i,j,d,occ=0,ok;
+  for(i=0;i<NP;i++)if(H[i])occ++;
+  if(HD[P]>0){
+    if(!occ){for(i=0;i<NP;i++)L[n++]=PL+i}
+    else for(i=0;i<NP;i++)if(!H[i])for(d=0;d<DEG[i];d++)if(H[NB[i*8+d]]){L[n++]=PL+i;break}
+  }
+  if(GP>=3)for(i=0;i<NP;i++){if(!H[i]||top(i)!==P||H[i]>2)continue;ok=-1;
+    for(d=0;d<DEG[i];d++){j=NB[i*8+d];if(H[j]&&top(j)===O&&H[i]+H[j]<=3){if(ok<0)ok=bandOK(i,occ)?1:0;if(!ok)break;L[n++]=i*64+j}}}
+  if(HD[P]===0)L[n++]=PASS;
+  return n;
+}
+function make(ply,m){
+  var P=GP&1,t,f,k,c,x,y,hf,ht;UP[ply]=PS;
+  if(m===PASS)PS++;
+  else if(m>=PL){t=m-PL;C[t*3]=P;H[t]=1;x=zi(t,0,P);HA^=Z1[x];HB^=Z2[x];
+    HA^=ZH1[P*19+HD[P]];HB^=ZH2[P*19+HD[P]];HD[P]--;HA^=ZH1[P*19+HD[P]];HB^=ZH2[P*19+HD[P]];PS=0}
+  else{f=m>>6;t=m&63;hf=H[f];ht=H[t];
+    for(k=0;k<hf;k++){c=C[f*3+k];UC[ply*3+k]=c;x=zi(f,k,c);y=zi(t,ht+k,c);HA^=Z1[x]^Z1[y];HB^=Z2[x]^Z2[y];C[t*3+ht+k]=c}
+    H[t]=ht+hf;H[f]=0;UH[ply]=hf;PS=0}
+  GP++;
+}
+function unmake(ply,m){
+  GP--;var P=GP&1,t,f,k,c,x,y,hf,ht;PS=UP[ply];
+  if(m===PASS)return;
+  if(m>=PL){t=m-PL;x=zi(t,0,P);HA^=Z1[x];HB^=Z2[x];H[t]=0;
+    HA^=ZH1[P*19+HD[P]];HB^=ZH2[P*19+HD[P]];HD[P]++;HA^=ZH1[P*19+HD[P]];HB^=ZH2[P*19+HD[P]];return}
+  f=m>>6;t=m&63;hf=UH[ply];ht=H[t]-hf;
+  for(k=0;k<hf;k++){c=UC[ply*3+k];C[f*3+k]=c;x=zi(f,k,c);y=zi(t,ht+k,c);HA^=Z1[x]^Z1[y];HB^=Z2[x]^Z2[y]}   // the vacated point may have been reused deeper in the search
+  H[t]=ht;H[f]=hf;
+}
+function finalDiff(P){var sc=[0,0],i,d,j,t,aw;
+  for(i=0;i<NP;i++){if(!H[i])continue;t=top(i);aw=false;for(d=0;d<DEG[i];d++){j=NB[i*8+d];if(H[j]&&top(j)!==t){aw=true;break}}if(aw)sc[t]+=H[i]}
+  return sc[P]-sc[1-P]}
+// Evaluation (hundredths of a point): awake stacks count their height, sleeping ones at a lower value (they may wake up, but score nothing if the game ends),
+// a full stack of 3 can never be captured, a piece in hand is nearly a point, and the best capture each side has ready counts too.
+var AIW={awake:100,sleep:30,full:70,hand:85,thrMe:40,thrYou:12};
+function evalS(){
+  var P=GP&1,O=1-P,v=[0,0],sw=[0,0],i,j,d,t,h,aw,tj;
+  for(i=0;i<NP;i++){h=H[i];if(!h)continue;t=C[i*3+h-1];aw=false;
+    for(d=0;d<DEG[i];d++){j=NB[i*8+d];if(!H[j])continue;tj=C[j*3+H[j]-1];
+      if(tj!==t){aw=true;if(h+H[j]<=3&&2*H[j]>sw[t])sw[t]=2*H[j]}}
+    v[t]+=(aw?AIW.awake:AIW.sleep)*h+(h===3?AIW.full:0)}
+  v[0]+=AIW.hand*HD[0];v[1]+=AIW.hand*HD[1];
+  if(GP<3)sw[0]=sw[1]=0;
+  return v[P]-v[O]+AIW.thrMe*sw[P]-AIW.thrYou*sw[O];
+}
+function termVal(ply){var d=finalDiff(GP&1);return d>0?WIN+d*100-ply:d<0?-WIN+d*100+ply:0}
+function orderScore(m,tm,P){
+  if(m===tm)return 1e9;
+  if(m===PASS)return -1e6;
+  if(m>=PL)return HIST[P*64+m-PL];
+  return 1e6+H[m&63]*100+H[m>>6];
+}
+function nega(depth,al,be,ply){
+  if(PS>=2)return termVal(ply);
+  if((++nodes&1023)===0&&Date.now()>deadline)abort=true;
+  if(abort)return 0;
+  if(depth<=0||ply>=MAXD-1)return evalS();
+  var ka=keyA(),kb=keyB(),sl=ka&TTM,tm=-1,v,f;
+  if(TU[sl]&&TK[sl]===kb){tm=TM[sl];if(TD[sl]>=depth){v=TV[sl];f=TFL[sl];if(f===0||(f===1&&v>=be)||(f===2&&v<=al))return v}}
+  var P=GP&1,n=gen(ply),L=ML[ply],S=MS[ply],i,k,b,m,best=-INF,bm=0,a0=al;
+  if(!n)return evalS();
+  for(i=0;i<n;i++)S[i]=orderScore(L[i],tm,P);
+  for(k=0;k<n;k++){
+    b=k;for(i=k+1;i<n;i++)if(S[i]>S[b])b=i;
+    m=L[b];L[b]=L[k];L[k]=m;v=S[b];S[b]=S[k];S[k]=v;
+    make(ply,m);v=-nega(depth-1,-be,-al,ply+1);unmake(ply,m);
+    if(abort)return 0;
+    if(v>best){best=v;bm=m;if(v>al){al=v;if(al>=be){if(m>=PL&&m<PASS)HIST[P*64+m-PL]+=depth*depth;break}}}
+  }
+  TU[sl]=1;TK[sl]=kb;TV[sl]=best;TM[sl]=bm;TD[sl]=depth;TFL[sl]=best<=a0?2:best>=be?1:0;
+  return best;
+}
+// level settings: maximum depth, thinking time (ms), random noise on the move values (hundredths of a point)
+var LV=[null,{d:2,ms:400,noise:120},{d:7,ms:2700,noise:0},{d:60,ms:4700,noise:0}];
+// the Hard level's time comes from the "Hard time (s)" box: 1 to 60 seconds, 0.3 s kept back for drawing the move
+function hardSecs(){var v=parseFloat($("hardT").value);if(!isFinite(v))v=5;v=Math.max(1,Math.min(60,v));return v}
+function levelMs(lv){return lv===3?hardSecs()*1000-300:LV[lv].ms}
+function aiMove(s,lv,fast){
+  if(s.w>=0)return null;
+  var L=LV[lv],t0=Date.now(),ms=levelMs(lv)*(fast?.25:1),n,i,d,v,m,ord,val,res,al;
+  load(s);nodes=0;abort=false;deadline=t0+ms;HIST.fill(0);
+  n=gen(0);ord=[];for(i=0;i<n;i++)ord.push(ML[0][i]);
+  if(n===1)return{m:ord[0],ns:apply(s,ord[0])};
+  val=ord.map(function(m){make(0,m);var x=GP>0&&PS>=2?-termVal(1):-evalS();unmake(0,m);return x});
+  var pr=ord.map(function(m,k){return{m:m,v:val[k]}});pr.sort(function(a,b){return b.v-a.v});ord=pr.map(function(x){return x.m});
+  for(d=1;d<=L.d;d++){
+    res=[];al=-INF;
+    for(i=0;i<ord.length;i++){make(0,ord[i]);v=-nega(d-1,-INF,L.noise?INF:-al,1);unmake(0,ord[i]);if(abort)break;res.push(v);if(v>al)al=v}
+    if(abort){   // keep the deeper result only for moves proven better than the previous best
+      if(res.length>1){var bi=0;for(i=1;i<res.length;i++)if(res[i]>res[bi])bi=i;if(bi>0){m=ord[bi];ord.splice(bi,1);ord.unshift(m)}}
+      break}
+    pr=ord.map(function(m,k){return{m:m,v:res[k]+(L.noise?Math.random()*L.noise:0)+(k===0?.01:0)}});
+    pr.sort(function(a,b){return b.v-a.v});ord=pr.map(function(x){return x.m});
+    if(Math.abs(pr[0].v)>WIN/2)break;   // the result is decided
+    if(Date.now()-t0>ms*.45)break;      // the next depth would not finish in time
+  }
+  m=ord[0];return{m:m,ns:apply(s,m)};
+}
+var sim=null,LOCK=["mode","side","level","hardT","bsel","new","undo","redo","pass","simN","simR","nFirst","nPrev","nNext","nLast"];
+function runSim(){   // computer vs computer, to look for first/second-player advantage (each move gets a quarter of the normal thinking budget)
+  if(sim){sim.stop=true;return}
+  var me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
+      done=0,w=[0,0,0],g=[newState()],lv=+$("level").value,lvName=$("level").options[$("level").selectedIndex].text,nm=GAME.sides.map(function(x){return x.name}),len=0,pts=[0,0];
+  LOCK.forEach(function(i){$(i).disabled=true});
+  sel=-1;
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function finishSim(stopped){
+    sim=null;$("sim").textContent="Simulation";
+    ["mode","new","bsel","simN","simR"].forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("side").disabled=$("hardT").disabled=$("mode").value==="2p";
+    var mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games on the "+BOARDS[BK].short+" board at "+lvName+" level (computer vs computer, a quarter of the normal thinking time per move), first "+RND+" moves random.\n"+
+      "First player ("+nm[0]+") won "+pc(w[0])+" ("+w[0]+" games, margin ±"+mg+" points at 95% confidence). Second player ("+nm[1]+") won "+pc(w[1])+" ("+w[1]+" games)."+(w[2]?" Draws: "+w[2]+".":"")+
+      (done?" Average length: "+(len/done).toFixed(0)+" moves; average score "+nm[0]+" "+(pts[0]/done).toFixed(1)+", "+nm[1]+" "+(pts[1]/done).toFixed(1)+".":"");
+    render();
+  }
+  function stepSim(){
+    if(me.stop){finishSim(true);return}
+    var t0=Date.now(),s,m;
+    while(Date.now()-t0<40){
+      s=g[g.length-1];
+      if(s.w>=0){w[s.w]++;done++;len+=s.ply;pts[0]+=s.fin[0];pts[1]+=s.fin[1];g=[newState()];if(done>=TOTALG){finishSim(false);return}continue}
+      if(s.ply<RND)g.push(apply(s,randomMove(s)));
+      else{m=aiMove(s,lv,true);g.push(m.ns)}
+    }
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG;
+    setTimeout(stepSim,0);
+  }
+  stepSim();
+}
+
+/* =============================== 3. INTERFACE =============================== */
+var hist,redo=[],view=null,over,busy,note="",sel=-1;   // view: null = live position, otherwise the index being reviewed; sel: stack chosen to capture with
+var GREEN="#2e9e4f",GOLD="#e0a800",HI="#e0803a",SLEEP="#7f8a90";
+var TILT=.56,SE=TILT,CE=Math.sqrt(1-SE*SE),CAM=40,PRX=.58,PRY=PRX*TILT,TH=.3;   // camera elevation (sine), distance from the board centre; disc radius and thickness
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";sel=-1;render();
+}
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if($("mode").value==="ai"){
+    j=k;while(j>=0&&j<Ln.length&&Ln[j].w<0&&Ln[j].turn!==+$("side").value)j+=dir;
+    if(j>=0&&j<Ln.length)k=j;
+  }
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";sel=-1;over=false;render();maybeAI();
+}
+function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").value}
+function start(){
+  if($("bsel").value!==BK){build($("bsel").value);setupView();ttClear()}
+  $("gsub").innerHTML=GAME.subtitle();
+  hist=[newState()];redo=[];view=null;note="";sel=-1;$("level").disabled=$("side").disabled=$("hardT").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI();
+}
+// projection: a perspective camera in front of the board, looking down at it; X across (0..12), Y depth (0 = front edge)
+// the board can be turned ROT radians about its centre (seen from above); here it stays square to the player's view
+var ROT=0,RC=Math.cos(ROT),RS=Math.sin(ROT);
+function RX(X,Y){return (X-6)*RC-(Y-6)*RS}
+function RY(X,Y){return (X-6)*RS+(Y-6)*RC}
+function DD(X,Y){return RY(X,Y)*CE+CAM}   // distance from the camera along its line of sight
+function PX(X,Y){return RX(X,Y)*CAM/DD(X,Y)}
+function PY(X,Y){return -RY(X,Y)*SE*CAM/DD(X,Y)}
+function sx(i){return PX(WX[i],WY[i])}
+function sy(i){return PY(WX[i],WY[i])}
+function KS(i){return CAM/DD(WX[i],WY[i])}   // size of things standing on point i: nearer points look bigger
+function TF(i){var x=sx(i).toFixed(3),y=sy(i).toFixed(3),k=KS(i).toFixed(4);return' transform="translate('+x+' '+y+') scale('+k+') translate('+(-x)+' '+(-y)+')"'}
+var ORDER=[],VB="";
+function setupView(){
+  ORDER=[];for(var i=0;i<NP;i++)ORDER.push(i);ORDER.sort(function(a,b){return RY(WX[b],WY[b])-RY(WX[a],WY[a])});
+  var c=[[CARD[0],CARD[1]],[CARD[2],CARD[1]],[CARD[2],CARD[3]],[CARD[0],CARD[3]]],xs=c.map(function(p){return PX(p[0],p[1])}),ys=c.map(function(p){return PY(p[0],p[1])});
+  var x0=Math.min.apply(0,xs)-.3,x1=Math.max.apply(0,xs)+.3,y0=Math.min.apply(0,ys)-1.6,y1=Math.max.apply(0,ys)+.9;VB=[x0,y0,x1-x0,y1-y0].map(function(v){return v.toFixed(2)}).join(" ");
+}
+function poly(pts){return pts.map(function(p){return PX(p[0],p[1]).toFixed(3)+","+PY(p[0],p[1]).toFixed(3)}).join(" ")}
+function topY(i,n){return sy(i)-KS(i)*n*TH}
+// a stack drawn as frosted white and matte black discs, bottom piece first
+function drawStack(h,i,x,lab,ghost){
+  var n=x.length,cx=sx(i),cy=sy(i),y0,y1,j,p,c;
+  h.push('<g data-i="'+i+'" style="cursor:pointer"'+TF(i)+(ghost?' opacity=".28" pointer-events="none"':'')+'>');
+  h.push('<ellipse cx="'+(cx+.08)+'" cy="'+(cy+.1)+'" rx="'+(PRX+.05)+'" ry="'+(PRY+.04)+'" fill="#20303a" fill-opacity=".22"/>');
+  for(j=0;j<n;j++){c=+x.charAt(j);p=GAME.sides[c];y0=cy-j*TH;y1=y0-TH;
+    h.push('<path d="M'+(cx-PRX)+' '+y1+'V'+y0+'A'+PRX+' '+PRY+' 0 0 0 '+(cx+PRX)+' '+y0+'V'+y1+'Z" fill="url(#sd'+c+')" fill-opacity="'+p.op+'" stroke="'+p.edge+'" stroke-width=".025"/>');
+    if(j<n-1)h.push('<path d="M'+(cx-PRX)+' '+y1+'A'+PRX+' '+PRY+' 0 0 0 '+(cx+PRX)+' '+y1+'" fill="none" stroke="'+p.edge+'" stroke-width=".03" stroke-opacity=".8"/>');
+  }
+  c=+x.charAt(n-1);p=GAME.sides[c];y1=cy-n*TH;
+  h.push('<ellipse cx="'+cx+'" cy="'+y1+'" rx="'+PRX+'" ry="'+PRY+'" fill="url(#tp'+c+')" fill-opacity="'+p.op+'" stroke="'+p.edge+'" stroke-width=".03"/>');
+  h.push('<ellipse cx="'+(cx-PRX*.28)+'" cy="'+(y1-PRY*.3)+'" rx="'+(PRX*.36)+'" ry="'+(PRY*.2)+'" fill="#fff" fill-opacity="'+p.sheen+'" transform="rotate(-10 '+(cx-PRX*.28)+' '+(y1-PRY*.3)+')"/>');
+  if(n>1&&lab)h.push('<text x="'+(cx+PRX+.1)+'" y="'+(y1+.05)+'" font-size=".46" font-weight="700" text-anchor="start" dominant-baseline="central" fill="#1d2a33" stroke="#f4f8fa" stroke-width=".12" paint-order="stroke" pointer-events="none">'+n+'</text>');
+  h.push('</g>');
+}
+function baseRing(h,i,col,w,dash,fill,dot){h.push('<ellipse cx="'+sx(i)+'" cy="'+sy(i)+'" rx="'+(PRX+.17)+'" ry="'+(PRY+.12)+'" fill="'+(fill?col:"none")+'"'+(fill?' fill-opacity=".25"':'')+' stroke="'+col+'" stroke-width="'+w+'"'+(dash?' stroke-dasharray="'+(dot?'.05 .1':'.14 .1')+'" stroke-opacity=".9"':'')+TF(i)+' pointer-events="none"/>')}
+function topRing(h,i,n,col,w){h.push('<ellipse cx="'+sx(i)+'" cy="'+topY(i,n)+'" rx="'+(PRX+.07)*KS(i)+'" ry="'+(PRY+.05)*KS(i)+'" fill="none" stroke="'+col+'" stroke-width="'+w+'" pointer-events="none"/>')}
+var DEFS='<defs>'+GAME.sides.map(function(p,c){return'<linearGradient id="sd'+c+'" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="'+p.side[0]+'"/><stop offset=".38" stop-color="'+p.side[1]+'"/><stop offset="1" stop-color="'+p.side[2]+'"/></linearGradient>'+
+  '<radialGradient id="tp'+c+'" cx=".4" cy=".35" r=".75"><stop offset="0" stop-color="'+p.topHi+'"/><stop offset="1" stop-color="'+p.top+'"/></radialGradient>'}).join("")+'</defs>';
+function render(){
+  var br=browsing(),s=shown(),sd=GAME.sides,h=[],P=s.turn,i,k,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,mv=s.mv,HL=$("showLast").checked;
+  over=s.w>=0;
+  var canAct=!br&&!over&&humanTurn()&&!busy&&!sim,L=canAct?legal(s):[],st=s.st,sl=sleepingOf(st);
+  if(sel>=0&&!L.some(function(m){return m<PL&&m>>6===sel}))sel=-1;
+  h.push('<svg viewBox="'+VB+'" role="img" aria-label="Abande board">'+DEFS);
+  // white card with a visible front edge, the pale blue board, its grey lines and outline
+  var cd=[[CARD[0],CARD[1]],[CARD[2],CARD[1]],[CARD[2],CARD[3]],[CARD[0],CARD[3]]];
+  h.push('<polygon points="'+poly(cd)+'" fill="#b9c1c5" stroke="#9aa3a8" stroke-width=".04" stroke-linejoin="round" transform="translate(0 .3)"/>');
+  h.push('<polygon points="'+poly(cd)+'" fill="#f6f7f7" stroke="#d3d8db" stroke-width=".05" stroke-linejoin="round"/>');
+  h.push('<polygon points="'+poly(OUTLINE)+'" fill="#d6e8ef"/>');
+  EDGES.forEach(function(e){h.push('<polyline points="'+poly([[WX[e[0]],WY[e[0]]],[WX[e[1]],WY[e[1]]]])+'" stroke="#8f989d" stroke-width="'+(e[2]?.028:.055)+'" stroke-linecap="round" fill="none"/>')});
+  h.push('<polygon points="'+poly(OUTLINE)+'" fill="none" stroke="#959ca0" stroke-width=".2" stroke-linejoin="round"/>');
+  LABELS.forEach(function(l){h.push('<text x="'+PX(l[0],l[1])+'" y="'+PY(l[0],l[1])+'" font-size=".56" font-weight="600" text-anchor="middle" dominant-baseline="central" fill="#3c4246" pointer-events="none">'+l[2]+'</text>')});
+  // hit areas for every point
+  for(i=0;i<NP;i++){var pts=[];for(k=0;k<8;k++){var a=k*Math.PI/4;pts.push([WX[i]+Math.cos(a)*SP*.48,WY[i]+Math.sin(a)*SP*.48])}
+    h.push('<polygon data-i="'+i+'" points="'+poly(pts)+'" fill="#000" fill-opacity="0" style="cursor:pointer"/>')}
+  // markers under the pieces: last move, sleeping stacks, stacks that can capture, the stack chosen
+  if(HL&&mv&&mv.t!=="x"){if(mv.t==="m")baseRing(h,mv.f,GOLD,.08,true);else baseRing(h,mv.to,GOLD,.08)}
+  if(HL)for(i=0;i<NP;i++)if(st[i]&&sl[i])baseRing(h,i,SLEEP,.07,true,false,true);
+  var movers={},targets={};
+  L.forEach(function(m){if(m<PL){movers[m>>6]=1;if((m>>6)===sel)targets[m&63]=1}});
+  if(HL&&canAct&&sel<0)for(i in movers)baseRing(h,+i,GREEN,.07,true);
+  if(HL&&sel>=0)baseRing(h,sel,HI,.09,false,true);
+  if(HL&&mv&&mv.t==="m")h.push('<polyline points="'+sx(mv.f).toFixed(3)+","+sy(mv.f).toFixed(3)+" "+sx(mv.to).toFixed(3)+","+sy(mv.to).toFixed(3)+'" fill="none" stroke="'+GOLD+'" stroke-width=".1" stroke-linecap="round" stroke-opacity=".85" pointer-events="none"/>');
+  if(HL&&canAct&&sel<0)L.forEach(function(m){if(m>=PL&&m<PASS){var t=m-PL;h.push('<circle cx="'+sx(t)+'" cy="'+sy(t)+'" r="'+(.17*KS(t))+'" fill="'+GREEN+'" fill-opacity=".9" stroke="#fff" stroke-width=".05" pointer-events="none"/>')}});
+  for(k=0;k<NP;k++){i=ORDER[k];if(st[i])drawStack(h,i,st[i],HL)}
+  if(HL&&s.gone)s.gone.forEach(function(g){drawStack(h,g.i,g.x,false,true)});
+  if(HL&&mv&&mv.t!=="x"&&st[mv.to])topRing(h,mv.to,st[mv.to].length,GOLD,.1);
+  if(HL&&canAct){
+    for(i in targets)topRing(h,+i,st[i].length,GREEN,.1);
+  }
+  h.push('</svg>');
+  $("board").innerHTML=h.join("");
+  var names=sd.map(function(x){return x.name}),stt,canPass=L.indexOf(PASS)>=0,nMov=Object.keys(movers).length;
+  for(i=0;i<2;i++){var tt=GAME.stats(s,i);$("s"+i).textContent=tt.big;$("d"+i).textContent=tt.text;
+    $("p"+i).className="pl"+(!over&&s.turn===i?" on":"")}
+  if(br)stt="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)stt=s.w===2?"Game over: a draw, "+s.fin[0]+"–"+s.fin[1]+".":"Game over: "+names[s.w]+" wins, "+s.fin[s.w]+"–"+s.fin[1-s.w]+".";
+  else if(!humanTurn())stt=names[P]+" to move (computer thinking…)";
+  else if(sel>=0)stt=names[P]+": click the enemy stack to capture from "+NAME[sel]+".";
+  else if(s.ply===0)stt=names[P]+" to move: take the initiative by entering a piece on any point.";
+  else if(s.hand[P]>0)stt=names[P]+" to move: enter a piece next to the band"+(nMov?" or pick a stack to capture with":"")+".";
+  else if(nMov)stt=names[P]+" to move: capture with one of your stacks, or pass.";
+  else stt=names[P]+" has no pieces in hand and no capture: press Pass.";
+  $("status").textContent=stt;
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("pass").disabled=lock||!canAct||!canPass;
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT;
+}
+function play(ns){hist.push(ns);redo=[];note="";sel=-1;render();maybeAI()}
+function click(i){
+  if(over||busy||sim||browsing()||!humanTurn())return;
+  var s=cur(),P=s.turn,x=s.st[i],L=legal(s);note="";
+  if(!x){
+    if(L.indexOf(PL+i)>=0){play(apply(s,PL+i));return}
+    sel=-1;
+    note=s.hand[P]===0?"You have no pieces left in hand: capture with a stack or pass.":"New pieces must go on an empty point next to a piece already on the board.";
+    render();return;
+  }
+  if(topOf(x)===P){
+    if(sel===i){sel=-1;render();return}
+    if(L.some(function(m){return m<PL&&m>>6===i})){sel=i;render();return}
+    if(s.ply<3)note="Moving is allowed only after Black has entered the second piece.";
+    else if(x.length===3)note="A stack of 3 cannot move: no stack may grow higher than 3.";
+    else{var adj=false;for(var d=0;d<DEG[i];d++){var j=NB[i*8+d];if(s.st[j]&&topOf(s.st[j])!==P&&s.st[j].length+x.length<=3)adj=true}
+      note=adj?"Moving this stack would split the band.":"This stack has no enemy stack next to it that it can land on (at most 3 high)."}
+    sel=-1;render();return;
+  }
+  if(sel>=0&&L.indexOf(sel*64+i)>=0){play(apply(s,sel*64+i));return}
+  var by=L.filter(function(m){return m<PL&&(m&63)===i});
+  note=sel>=0?"Your stack on "+NAME[sel]+" cannot land there.":by.length?"First click the stack you capture with ("+by.map(function(m){return NAME[m>>6]}).join(", ")+").":"None of your stacks can capture that stack now.";
+  render();
+}
+function maybeAI(){
+  if(over||sim||$("mode").value!=="ai"||cur().turn===+$("side").value)return;
+  busy=true;render();
+  setTimeout(function(){
+    var c=cur(),m=aiMove(c,+$("level").value);busy=false;
+    if(m){hist.push(m.ns);redo=[]}
+    render();maybeAI();
+  },60);
+}
+build("hex");setupView();
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+function li(x){return"<li>"+(typeof x==="string"?x:x.t+"<ul>"+x.sub.map(li).join("")+"</ul>")+"</li>"}
+$("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+$("side").innerHTML=GAME.sides.map(function(x,i){return'<option value="'+i+'">You are '+x.name+(i?"":" (first)")+'</option>'}).join("");
+$("bsel").innerHTML=Object.keys(BOARDS).map(function(k){return'<option value="'+k+'">'+BOARDS[k].name+'</option>'}).join("");
+for(var i=0;i<2;i++)$("n"+i).textContent=GAME.sides[i].name;
+$("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
+document.addEventListener("keydown",function(e){if(e.key==="Escape"&&sel>=0){sel=-1;note="";render()}});
+$("hardT").onchange=function(){$("hardT").value=hardSecs()};
+$("new").onclick=start;$("sim").onclick=runSim;$("showLast").onchange=render;
+$("mode").onchange=$("side").onchange=$("bsel").onchange=start;
+$("pass").onclick=function(){if(over||busy||sim||browsing()||!humanTurn())return;var s=cur();if(legal(s).indexOf(PASS)>=0)play(apply(s,PASS))};
+function aiSide(){return $("mode").value==="ai"&&cur().turn!==+$("side").value}
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  hist.push(redo.pop());
+  while(redo.length&&aiSide())hist.push(redo.pop());
+  note="";sel=-1;render();
+};
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;note="";sel=-1;render();maybeAI();
+};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+start();
+})();
+</script>
+</body>
+</html>

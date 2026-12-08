@@ -1,0 +1,533 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Romette</title>
+<meta name="claude:search" content="Romette is an abstract strategy board game played in the browser against other people or the computer at Easy, Medium or Hard level. Click pieces or cells on the board to move; the page shows the rules, board coordinates, move history with undo and redo, and a computer-vs-computer simulation tool.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--cell:#dfe3cf;--edge:#b9bfa3;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1080px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:860px){.layout{grid-template-columns:minmax(0,600px) minmax(300px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+.pl .dot{display:inline-block;width:.9em;height:.9em;border-radius:50%;vertical-align:-.1em;margin-right:4px;border:1px solid #0005}
+.seats{display:grid;grid-template-columns:1fr 1fr;gap:6px 8px;margin:10px 0}
+.seats label{display:flex;align-items:center;gap:6px;color:var(--mute);font-size:.9rem}
+.seats select{flex:1}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:100%;max-width:600px;margin:0 auto;touch-action:manipulation}
+#board .sl{cursor:pointer}
+#board .sl .pv{opacity:0;transition:opacity .08s}
+#board .sl:hover .pv{opacity:.55}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend">Click one of your men, then one of the green dots to move it there; hovering a dot shows the man in place. A move is either one step to a neighbouring square (in any of the eight directions) or a chain of jumps, each over a whole line of men of any colour. Each player races to the Court on the opposite side; the hatched corners are out of play. With Forced Outjump on, an orange ring marks the men that must jump out. The gold outline marks the last move’s start and end squares, and the gold dotted line shows its jumps. Untick “Show highlights” to show only the board and men.</p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="mode" aria-label="Players"><option value="2" selected>2 players</option><option value="3">3 players</option><option value="4">4 players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <label class="f" title="Maximum thinking time per move for the Hard level, 1 to 60 seconds">Hard time (s) <input id="hardT" type="number" min="1" max="60" step="1" value="5"></label>
+  <label class="f"><input type="checkbox" id="showHL" checked> Show highlights</label>
+</div>
+<div class="bar">
+  <label class="f" title="A man still in its home Court must jump out over a man of the opposite side standing just in front of it"><input type="checkbox" id="optForce"> Forced Outjump</label>
+  <label class="f" title="You also win when your target Court is full, holds at least one of your men, and the rest belong to its owner"><input type="checkbox" id="optSpoil" checked> Anti-spoiling</label>
+</div>
+<div class="seats" id="seats"></div>
+<div class="bar">
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+</div>
+<div class="score" id="score"></div>
+<div id="status" aria-live="polite"></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening moves <input id="simR" type="number" min="0" max="20" value="4"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+// the Hard level's thinking time comes from the "Hard time (s)" box: 1 to 60 seconds (an empty or invalid box means 5)
+function hardSecs(){var e=document.getElementById("hardT"),v=e?parseFloat(e.value):5;if(!isFinite(v))v=5;return Math.max(1,Math.min(60,v))}
+function hardMs(){return hardSecs()*1000-300}   // 0.3 s kept back for drawing the move
+var MEDMS=2700;   // the Medium level's time limit (ms)
+
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - Romette rules, 10×10 board, four edge Courts, steps and line-jump chains, Forced Outjump, winning test
+   2. ENGINE           - max-n search (beam-limited) for the computer players, simulations
+   3. INTERFACE        - SVG board, click handling, controls
+   Board: squares sq = y*10+x, x = 0..9 west to east, y = 0..9 north to south (row 10 at the top).
+   The four 2×2 corner blocks are out of play. Sides k: 0 South, 1 West, 2 North, 3 East (clockwise). The Court of a
+   side is the 2×6 block along its edge between the corners (12 squares).
+   Players: 2 players = Maroon (South) and Teal (North); 3 players = Maroon, Wood (West), Teal; 4 players = Maroon,
+   Wood, Teal, Black (East), in this clockwise turn order. Each player's target is the Court on the opposite side.
+   Each player also has a "frame" (X,Y) in which its own Court is at the bottom (Y = 8, 9) and its target at the top.
+   A move is {f,t,d} (from, to, progress gain) or {pass:true}. Every move is one history step.
+   A state is {b: squares (0 empty, i+1 player i), turn, n: moves made, pr: progress of each player (minus the sum of
+               the men's distance values), ps: consecutive passes, over, w: winners (empty = draw), mv: {f,t,path,by}, ev}.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var S=10,NN=100,NP=2,MEN=12,MAXT=200,LIM=400,FORCE=false,SPOIL=true;
+var ALL=[{name:"Maroon",side:0},{name:"Wood",side:1},{name:"Teal",side:2},{name:"Black",side:3}];
+var SIDEN=["south","west","north","east"];
+var PL,HOME,IHOME,TG,ITG,TOWN,V,FWD,OK,NB1,RAY;
+var GAME={
+  title:"Romette",
+  subtitle:function(){return "An uncredited jumping race published by F. H. Ayres, London (1892). 10×10 board, "+
+    ["","","two players","three players","four players"][NP]+" with 12 men each. Be first to move all your men into the Court on the opposite side."+
+    (FORCE?" Forced Outjump is on.":"")},
+  rules:[
+  {h:"Board",items:[
+    "A 10×10 board. The 2×2 block in each corner (hatched) is out of play: no man may stand on it or jump across it.",
+    "Along each edge, between two corners, lies a Court of 12 squares (two rows of six). Each player starts with a man on every square of their own Court.",
+    "Two players use the south and north Courts (Maroon against Teal). Three players add Wood in the west Court; four players add Black in the east Court. The 1892 rules describe the two- and four-player games; the three-player game is an extra here, in which the east Court starts empty."]},
+  {h:"Moves",items:[
+    "Players move in turn, clockwise: Maroon first, then Wood, Teal and Black (whichever are playing).",
+    "On a turn you move one of your men in one of two ways. A step moves it one square in any of the eight directions (forward, backward, sideways or diagonally) to a vacant neighbouring square.",
+    "A jump takes it, in any of the eight directions, over a line of one or more men that stand next to it and next to each other, to the vacant square just beyond the last of them. The men jumped over may be your own or anybody else’s, in any mix.",
+    "From the landing square the same man may jump again, as long as there are lines of men and vacant squares beyond them, changing direction freely; you may stop after any jump. A step and a jump cannot be combined in one turn.",
+    "No man is ever taken or removed from the board."]},
+  {h:"Forced Outjump (option)",items:[
+    "When this option is ticked: if a man of the opposite side (the player whose home Court is your target, never the other opponents) stands on one of the three squares directly or diagonally in front of one of your men that is still in your home Court, you must make an outjump: a jump by such a man whose first jump goes over that opposing man. You choose which one when there are several, and you may continue the jump chain freely.",
+    "If no such jump is possible (for example the squares beyond are occupied), the rule does not apply that turn."]},
+  {h:"Winning",items:[
+    "The player who first gets all 12 men into the Court on the opposite side wins.",
+    "Anti-spoiling (option, ticked by default, not in the 1892 rules): you also win when your target Court is full, at least one of the men in it is yours, and all the others belong to that Court’s owner. So keeping men at home to block an opponent loses instead of saving the game.",
+    "A player with no legal move passes. If nobody can move, or nobody has won after "+MAXT+" moves per player, the game is a draw."]}],
+  stats:function(s,i){var n=0,t=TG[i];for(var k=0;k<t.length;k++)if(s.b[t[k]]===i+1)n++;
+    return{big:n+"/"+MEN,text:"heading "+SIDEN[(PL[i].side+2)%4]}},
+  describe:function(s){return s.ev||""}
+};
+// frame of side k: (X,Y) with that side's Court at the bottom (Y = 8, 9)
+function frame(k,x,y){return k===0?[x,y]:k===2?[S-1-x,S-1-y]:k===1?[y,S-1-x]:[S-1-y,x]}
+function court(k){var o=[];for(var q=0;q<NN;q++){var f=frame(k,q%S,q/S|0);if(f[1]>=8&&f[0]>=2&&f[0]<=7)o.push(q)}return o}
+function geometry(){
+  OK=new Uint8Array(NN);NB1=[];RAY=[];
+  for(var q=0;q<NN;q++){var x=q%S,y=q/S|0;OK[q]=(x<2||x>7)&&(y<2||y>7)?0:1}
+  for(q=0;q<NN;q++){var x0=q%S,y0=q/S|0,a=[],r=[];
+    for(var ey=-1;ey<=1;ey++)for(var ex=-1;ex<=1;ex++)if(ex||ey){
+      var ray=[],xx=x0+ex,yy=y0+ey;
+      while(xx>=0&&xx<S&&yy>=0&&yy<S&&OK[yy*S+xx]){ray.push(yy*S+xx);xx+=ex;yy+=ey}
+      r.push(ray);a.push(ray.length?ray[0]:-1)}
+    NB1.push(a);RAY.push(r)}
+}
+function build(mode){
+  NP=+mode;LIM=MAXT*NP;FORCE=$("optForce").checked;SPOIL=$("optSpoil").checked;
+  PL=NP===2?[ALL[0],ALL[2]]:ALL.slice(0,NP);
+  HOME=[];IHOME=[];TG=[];ITG=[];TOWN=[];V=[];FWD=[];
+  PL.forEach(function(p,i){
+    var tk=(p.side+2)%4,it=new Uint8Array(NN),ih=new Uint8Array(NN),v=new Float64Array(NN),sq,f,dxo,c,fw=[];
+    HOME.push(court(p.side));HOME[i].forEach(function(q){ih[q]=1});IHOME.push(ih);
+    TG.push(court(tk));TG[i].forEach(function(q){it[q]=1});ITG.push(it);
+    TOWN[i]=-1;PL.forEach(function(o,j){if(o.side===tk)TOWN[i]=j});
+    for(sq=0;sq<NN;sq++){f=frame(p.side,sq%S,sq/S|0);dxo=f[0]<2?2-f[0]:f[0]>7?f[0]-7:0;
+      c=Math.max(f[1],dxo)+.25*dxo;v[sq]=c+.03*c*c}
+    V.push(v);
+    // forward directions: those that lower the frame Y by one (straight ahead and the two forward diagonals)
+    var c0=44;for(var k=0;k<8;k++){var n=NB1[c0][k];if(frame(p.side,n%S,n/S|0)[1]===frame(p.side,4,4)[1]-1)fw.push(k)}
+    FWD.push(fw);
+  });
+}
+function cn(sq){return String.fromCharCode(97+sq%S)+(S-(sq/S|0))}
+function nameOf(i){return PL[i].name}
+function mk(o){o.w=o.w||null;o.over=!!o.over;o.ev=o.ev||"";return o}
+function newState(){
+  var b=new Uint8Array(NN),pr=[],i;
+  for(i=0;i<NP;i++)HOME[i].forEach(function(q){b[q]=i+1});
+  for(i=0;i<NP;i++){pr[i]=0;for(var q=0;q<NN;q++)if(b[q]===i+1)pr[i]-=V[i][q]}
+  return mk({b:b,turn:0,n:0,pr:pr,ps:0,mv:null});
+}
+// landing square of a jump from c in direction k by the man that started on f (f counts as vacant), or -1
+function jumpTo(b,f,c,k){
+  var r=RAY[c][k],n=0;
+  for(var j=0;j<r.length;j++){var q=r[j];if(b[q]&&q!==f){n++;continue}return n?q:-1}
+  return -1;
+}
+// Forced Outjump: the directions in which the man on f must jump first (null when it is not bound by the rule)
+function forcedDirs(b,P,f){
+  if(!FORCE||TOWN[P]<0||!IHOME[P][f])return null;
+  var o=TOWN[P]+1,r=null,fw=FWD[P];
+  for(var j=0;j<fw.length;j++){var k=fw[j],m=NB1[f][k];if(m>=0&&b[m]===o&&jumpTo(b,f,f,k)>=0)(r=r||[]).push(k)}
+  return r;
+}
+var VS=new Int32Array(NN),VJ=new Int32Array(NN),STAMP=0;
+// every move of the man on f for player P (steps first, then jump chains); fd = forced first-jump directions or null
+function pawnMoves(b,P,f,out,fd){
+  var v=V[P],k,t,q,h,c;STAMP++;VS[f]=STAMP;VJ[f]=STAMP;
+  if(!fd)for(k=0;k<8;k++){t=NB1[f][k];if(t>=0&&!b[t]){VS[t]=STAMP;out.push({f:f,t:t,d:v[f]-v[t]})}}
+  q=[];
+  if(fd)fd.forEach(function(k){var t=jumpTo(b,f,f,k);if(t>=0&&VJ[t]!==STAMP){VJ[t]=STAMP;VS[t]=STAMP;q.push(t);out.push({f:f,t:t,d:v[f]-v[t]})}});
+  else q.push(f);
+  for(h=0;h<q.length;h++){c=q[h];
+    for(k=0;k<8;k++){t=jumpTo(b,f,c,k);if(t<0||VJ[t]===STAMP)continue;
+      VJ[t]=STAMP;q.push(t);
+      if(VS[t]!==STAMP){VS[t]=STAMP;out.push({f:f,t:t,d:v[f]-v[t]})}}}
+}
+// the men of player P bound by Forced Outjump this turn (empty when the rule does not apply)
+function forcedMen(b,P){var o=[],p=P+1;if(!FORCE||TOWN[P]<0)return o;
+  for(var q=0;q<NN;q++)if(b[q]===p&&forcedDirs(b,P,q))o.push(q);return o}
+function menMoves(b,P,f){var out=[],fm=forcedMen(b,P);
+  if(fm.length){if(fm.indexOf(f)>=0)pawnMoves(b,P,f,out,forcedDirs(b,P,f))}else pawnMoves(b,P,f,out,null);return out}
+function gen(s){
+  var out=[],P=s.turn,p=P+1,b=s.b,q,fm=forcedMen(b,P);
+  if(fm.length){fm.forEach(function(q){pawnMoves(b,P,q,out,forcedDirs(b,P,q))});return out}
+  for(q=0;q<NN;q++)if(b[q]===p)pawnMoves(b,P,q,out,null);
+  return out;
+}
+function legal(s){if(s.over)return[];var ms=gen(s);return ms.length?ms:[{pass:true}]}
+// the squares visited by a move from f to t (a step, or the shortest jump chain, starting with a forced jump if any)
+function findPath(b,P,f,t){
+  var fd=forcedDirs(b,P,f),k,h,c,u;
+  if(!fd)for(k=0;k<8;k++)if(NB1[f][k]===t)return[f,t];
+  var par=new Int16Array(NN).fill(-1),q=[];par[f]=f;
+  if(fd)fd.forEach(function(k){var u=jumpTo(b,f,f,k);if(u>=0&&par[u]<0){par[u]=f;q.push(u)}});else q.push(f);
+  for(h=0;h<q.length;h++){c=q[h];if(c===t)break;
+    for(k=0;k<8;k++){u=jumpTo(b,f,c,k);if(u<0||par[u]>=0)continue;par[u]=c;q.push(u)}}
+  var p=[t];while(p[0]!==f)p.unshift(par[p[0]]);return p;
+}
+function courtWon(b,P){
+  var t=TG[P],o=TOWN[P]+1,me=P+1,mine=0,x;
+  for(var k=0;k<t.length;k++){x=b[t[k]];if(!x)return false;if(x===me)mine++;else if(!SPOIL||x!==o)return false}
+  return mine>0;
+}
+function apply(s,m,full){
+  var P=s.turn,b=s.b,pr=s.pr,txt,ns;
+  if(m.pass){ns=mk({b:b,turn:(P+1)%NP,n:s.n+1,pr:pr,ps:s.ps+1,mv:null,ev:full?nameOf(P)+" has no legal move and passes.":""});
+    if(ns.ps>=NP){ns.over=true;ns.w=[];if(full)ns.ev+=" Nobody can move: the game is a draw."}
+    else if(ns.n>=LIM){ns.over=true;ns.w=[]}
+    return ns}
+  var fo=full&&FORCE&&forcedDirs(b,P,m.f);
+  var nb=b.slice();nb[m.f]=0;nb[m.t]=P+1;pr=pr.slice();pr[P]+=m.d;
+  ns=mk({b:nb,turn:P,n:s.n+1,pr:pr,ps:0,mv:{f:m.f,t:m.t,by:P}});
+  if(full){var path=findPath(b,P,m.f,m.t);ns.mv.path=path;
+    txt=nameOf(P)+(path.length===2&&NB1[m.f].indexOf(m.t)>=0&&!fo?" stepped "+cn(m.f)+"–"+cn(m.t):(fo?" outjumped ":" jumped ")+path.map(cn).join("–"))+"."}
+  if(courtWon(nb,P)){
+    var all=TG[P].every(function(q){return nb[q]===P+1});
+    ns.over=true;ns.w=[P];if(full)txt+=" "+nameOf(P)+(all?" has all 12 men in the opposite Court and wins!":" wins by the anti-spoiling rule: the target Court is full.")}
+  if(!ns.over&&ns.n>=LIM){ns.over=true;ns.w=[];if(full)txt+=" "+MAXT+" moves each without a winner: the game is a draw."}
+  if(!ns.over)ns.turn=(P+1)%NP;
+  if(full)ns.ev=txt;
+  return ns;
+}
+function holes(s,P){var n=0,t=TG[P];for(var k=0;k<t.length;k++)if(!s.b[t[k]])n++;return n}
+
+/* ================================ 2. ENGINE ================================ */
+// Each man of player i is worth V[i][square]: the number of rows still to cross to the far edge of its target Court
+// (or the columns to come back inside the Court's width, if larger) plus a squared term that hurries the stragglers.
+// A player's progress pr[i] is minus the sum of these values. Each computer player maximises its own progress minus the
+// average of its opponents' (max-n search).
+function util(s){
+  var u=[],i,pr=s.pr,sum=0;
+  if(s.over){for(i=0;i<NP;i++)u.push(s.w.length?(s.w.indexOf(i)>=0?1e5:-1e5):0);return u}
+  for(i=0;i<NP;i++)sum+=pr[i];
+  for(i=0;i<NP;i++)u.push(pr[i]-(sum-pr[i])/(NP-1));
+  return u;
+}
+function order(s,ms){   // best immediate gain first; a move into the last hole of the target Court is tried first of all
+  var P=s.turn,last=holes(s,P)===1,it=ITG[P];
+  ms.forEach(function(m){m.v=m.d+(last&&it[m.t]&&!s.b[m.t]&&!it[m.f]?1000:0)+Math.random()*.01});
+  ms.sort(function(a,b){return b.v-a.v});return ms;
+}
+var BEAM=[0,0,10,7],NOISE=[0,3,.3,.05],DL=0,TOUT={};
+function maxn(s,d){
+  if(s.over||d===0)return util(s);
+  if(Date.now()>DL)throw TOUT;
+  var ms=legal(s),P=s.turn,best=null,i,v;
+  if(ms[0].pass)return maxn(apply(s,ms[0]),d-1);
+  order(s,ms);
+  if(d===1)return util(apply(s,ms[0]));   // a move changes only the mover's own progress, so the best gain is best
+  ms=ms.slice(0,BEAM[3]);
+  for(i=0;i<ms.length;i++){v=maxn(apply(s,ms[i]),d-1);if(!best||v[P]>best[P])best=v}
+  return best;
+}
+var SIMT=150;   // thinking time per Hard move during simulations (ms)
+function aiMove(s){
+  var ms=legal(s),lv=+$("level").value,P=s.turn,pick=null,best,i,v,d,T;
+  if(ms[0].pass)return ms[0];
+  order(s,ms);
+  if(ms[0].v>=1000&&apply(s,ms[0]).over)return ms[0];   // a winning move
+  for(i=0;i<ms.length&&i<40;i++)if(apply(s,ms[i]).over)return ms[i];   // an anti-spoiling win
+  if(lv===1){best=-1e9;ms.forEach(function(m){v=m.v+Math.random()*NOISE[1];if(v>best){best=v;pick=m}});return pick}
+  if(lv===2){DL=Date.now()+(sim?SIMT:MEDMS);ms=ms.slice(0,BEAM[2]);best=-1e9;pick=ms[0];
+    try{for(i=0;i<ms.length;i++){v=maxn(apply(s,ms[i]),NP+1)[P]+Math.random()*NOISE[2];if(v>best){best=v;pick=ms[i]}}}
+    catch(e){if(e!==TOUT)throw e}
+    return pick}
+  // Hard: iterative deepening under a time limit, keeping the result of the last completed depth
+  var t0=Date.now();T=sim?SIMT:hardMs();DL=t0+T;pick=ms[0];ms=ms.slice(0,16);
+  try{for(d=1;d<=12;d++){var bp=null;best=-1e9;
+      for(i=0;i<ms.length;i++){v=maxn(apply(s,ms[i]),d)[P]+Math.random()*NOISE[3];ms[i].sc=v;if(v>best){best=v;bp=ms[i]}}
+      pick=bp;ms.sort(function(a,b){return b.sc-a.sc});
+      if(Date.now()-t0>T/3)break}}
+  catch(e){if(e!==TOUT)throw e}
+  return pick;
+}
+var sim=null,LOCK=["mode","level","hardT","optForce","optSpoil","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast"];
+function lockAll(on){LOCK.forEach(function(i){$(i).disabled=on});for(var i=0;i<NP;i++)$("sA"+i).disabled=on}
+function runSim(){   // computer vs computer on every seat: does the turn order matter?
+  if(sim){sim.stop=true;return}
+  var me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
+      done=0,w=PL.map(function(){return 0}),dr=0,len=0,g=newState(),lvName=$("level").options[$("level").selectedIndex].text;
+  lockAll(true);
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function pc(n,t){return t?(100*n/t).toFixed(1)+"%":"n/a"}
+  function finish(stopped){
+    sim=null;$("sim").textContent="Simulation";lockAll(false);
+    var p0=done?w[0]/done:0,mg=done?(196*Math.sqrt(p0*(1-p0)/done)).toFixed(1):"0";
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games ("+NP+" players"+(FORCE?", Forced Outjump":"")+(SPOIL?"":", no anti-spoiling")+") at "+lvName+" level (computer on every seat), first "+RND+" moves random"+(+$("level").value>=2?", Medium and Hard limited to "+SIMT+" ms a move":"")+".\n"+
+      "Wins by seat in turn order: "+PL.map(function(x,i){return x.name+" "+pc(w[i],done)+" ("+w[i]+")"}).join(", ")+". Margin for the first player ±"+mg+" points at 95% confidence."+
+      (dr?" Draws: "+dr+".":"")+(done?" Average length: "+(len/done/NP).toFixed(1)+" moves per player.":"");
+    render();
+  }
+  function stepSim(){
+    if(me.stop){finish(true);return}
+    var t0=Date.now(),m,ms;
+    while(Date.now()-t0<40){
+      if(g.over){
+        if(!g.w.length)dr++;else w[g.w[0]]++;
+        len+=g.n;done++;g=newState();
+        if(done>=TOTALG){finish(false);return}
+        continue;
+      }
+      if(g.n<RND){ms=legal(g);m=ms[Math.floor(Math.random()*ms.length)]}
+      else m=aiMove(g);
+      g=apply(g,m);
+      if(+$("level").value>=2)break;
+    }
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG;
+    setTimeout(stepSim,0);
+  }
+  stepSim();
+}
+
+/* =============================== 3. INTERFACE =============================== */
+var hist,redo=[],view=null,over,busy,note="",sel=-1,SEAT=["h","c","c","c"];   // view: null = live position, otherwise the index being reviewed
+// a pale pearl-grey board, cool enough to set off the maroon, teal and black men and dark enough to show the natural wood ones
+var GREEN="#2e9e4f",GOLD="#e0a800",ORANGE="#e0702a",BOARD="#e9ebe6",COURT="#d9ddd6",FRAME="#3e4a4c",GRID="#4c5a5c",HATCH="#9aa5a4";
+var PAWN=[   // highlight, body, shade, outline (colours of the original men: maroon, natural wood, teal, black)
+  {g:["#c86078","#7d2036","#43101c"],e:"#2a0710",css:"#7d2036"},
+  {g:["#fff3da","#e4c999","#a98652"],e:"#6b5130",css:"#e4c999"},
+  {g:["#74c6bf","#2a8580","#134c49"],e:"#0b3331",css:"#2a8580"},
+  {g:["#77706e","#2d2a29","#0c0b0b"],e:"#000000",css:"#2d2a29"}];
+function col(i){return ALL.indexOf(PL[i])}   // colour index of active player i
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}   // every position, including those that can still be redone
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";sel=-1;render();
+}
+function isAI(p){return SEAT[col(p)]==="c"}
+function aiTurn(s){return !s.over&&isAI(s.turn)}
+function anyHuman(){for(var i=0;i<NP;i++)if(!isAI(i))return true;return false}
+// Undo/Redo while reviewing: leave review and play on from the reviewed position (from the nearest position where a human is to act)
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if(anyHuman()){j=k;while(j>=0&&j<Ln.length&&aiTurn(Ln[j]))j+=dir;if(j>=0&&j<Ln.length)k=j}
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";sel=-1;over=false;render();maybeAI();
+}
+function humanTurn(){var s=cur();return !s.over&&!isAI(s.turn)}
+function seats(){
+  $("seats").innerHTML=PL.map(function(x,i){var c=col(i);return'<label><span class="dot" style="display:inline-block;width:.9em;height:.9em;border-radius:50%;border:1px solid #0005;background:'+PAWN[c].css+'"></span>'+x.name+
+    ' <select id="sA'+i+'" aria-label="'+x.name+' player"><option value="h"'+(SEAT[c]==="h"?" selected":"")+'>Human</option><option value="c"'+(SEAT[c]==="c"?" selected":"")+'>Computer</option></select></label>'}).join("");
+  PL.forEach(function(x,i){$("sA"+i).onchange=function(){SEAT[col(i)]=this.value;sel=-1;render();if(!busy)maybeAI()}});
+}
+function start(){
+  build($("mode").value);seats();
+  $("gsub").textContent=GAME.subtitle();
+  hist=[newState()];redo=[];view=null;note="";sel=-1;over=false;busy=false;
+  render();maybeAI();
+}
+// --- drawing ---
+var CONE="M-.29 .34Q-.31 .28 -.25 .26Q-.1 .2 -.065 -.06A.135 .135 0 1 1 .065 -.06Q.1 .2 .25 .26Q.31 .28 .29 .34Z";
+function defs(){
+  var o=['<defs>'];
+  PAWN.forEach(function(t,i){
+    o.push('<linearGradient id="gP'+i+'" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="'+t.g[1]+'"/><stop offset=".3" stop-color="'+t.g[0]+'"/><stop offset=".62" stop-color="'+t.g[1]+'"/><stop offset="1" stop-color="'+t.g[2]+'"/></linearGradient>');
+    o.push('<g id="pw'+i+'"><ellipse cx=".04" cy=".35" rx=".31" ry=".075" fill="#000" fill-opacity=".28"/><path d="'+CONE+'" fill="url(#gP'+i+')" stroke="'+t.e+'" stroke-width=".022" stroke-linejoin="round"/>'+
+      '<path d="M-.26 .3Q0 .33 .26 .3" fill="none" stroke="'+t.e+'" stroke-opacity=".35" stroke-width=".018"/><ellipse cx="-.05" cy="-.25" rx=".042" ry=".032" fill="#fff" fill-opacity=".5"/></g>');
+  });
+  o.push('<pattern id="hx" width=".25" height=".25" patternUnits="userSpaceOnUse"><rect width=".25" height=".25" fill="'+BOARD+'"/><path d="M0 0L.25 .25M.25 0L0 .25" stroke="'+HATCH+'" stroke-width=".04"/></pattern>');
+  o.push('</defs>');return o.join("");
+}
+function courtLines(){   // the outlines of the four Courts along the square edges
+  var p=[];
+  for(var k=0;k<4;k++){var c=court(k),inC={};c.forEach(function(q){inC[q]=1});
+    c.forEach(function(q){var X=q%S,Y=q/S|0;
+      if(Y>0&&!inC[q-S])p.push("M"+X+" "+Y+"h1");if(Y<S-1&&!inC[q+S])p.push("M"+X+" "+(Y+1)+"h1");
+      if(X>0&&!inC[q-1])p.push("M"+X+" "+Y+"v1");if(X<S-1&&!inC[q+1])p.push("M"+(X+1)+" "+Y+"v1")})}
+  return'<path d="'+p.join("")+'" fill="none" stroke="'+GRID+'" stroke-width=".07" stroke-linecap="square"/>';
+}
+function pawn(q,c,cls){return'<use href="#pw'+c+'" x="'+(q%S+.5)+'" y="'+((q/S|0)+.5)+'"'+(cls?' class="'+cls+'"':'')+' pointer-events="none"/>'}
+function render(){
+  var br=browsing(),s=shown(),g=[],P=s.turn,q,i,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,mv=s.mv,HL=$("showHL").checked,canAct,st,dest={},fm=[];
+  over=s.over;
+  canAct=!br&&!s.over&&!isAI(P)&&!lock;
+  if(!canAct)sel=-1;
+  if(!s.over)fm=forcedMen(s.b,P);
+  if(sel>=0)menMoves(s.b,P,sel).forEach(function(m){dest[m.t]=m});
+  g.push('<svg viewBox="-1.25 -1.25 12.5 12.5" role="img" aria-label="Romette board" font-family="system-ui,sans-serif">');
+  g.push(defs());
+  g.push('<rect x="-.35" y="-.35" width="10.7" height="10.7" rx=".12" fill="'+FRAME+'"/>');
+  g.push('<rect x="0" y="0" width="10" height="10" fill="'+BOARD+'"/>');
+  for(var k=0;k<4;k++)court(k).forEach(function(q){g.push('<rect x="'+(q%S)+'" y="'+(q/S|0)+'" width="1" height="1" fill="'+COURT+'"/>')});
+  [[0,0],[8,0],[0,8],[8,8]].forEach(function(c){g.push('<rect x="'+c[0]+'" y="'+c[1]+'" width="2" height="2" fill="url(#hx)"/>')});
+  var gl=[];for(i=1;i<S;i++)gl.push("M"+i+" 0V10M0 "+i+"H10");
+  g.push('<path d="'+gl.join("")+'" stroke="'+GRID+'" stroke-width=".025" stroke-opacity=".8"/>');
+  g.push(courtLines());
+  g.push('<rect x="0" y="0" width="10" height="10" fill="none" stroke="'+GRID+'" stroke-width=".06"/>');
+  (function(){   // coordinates: letters = columns (top and bottom), numbers = rows (left and right), row 1 at the bottom
+    var tx=function(x,y,t){g.push('<text x="'+x+'" y="'+y+'" font-size=".38" text-anchor="middle" dominant-baseline="central" fill="var(--mute)" pointer-events="none">'+t+'</text>')};
+    for(var c=0;c<S;c++){var L=String.fromCharCode(97+c);tx(c+.5,-.75,L);tx(c+.5,S+.75,L)}
+    for(var r=0;r<S;r++){tx(-.75,r+.5,S-r);tx(S+.75,r+.5,S-r)}})();
+  // last move: gold outlines on its start and end squares, gold dotted line along its jumps
+  if(HL&&mv){
+    [mv.f,mv.t].forEach(function(q){g.push('<rect x="'+(q%S+.06)+'" y="'+((q/S|0)+.06)+'" width=".88" height=".88" rx=".08" fill="none" stroke="'+GOLD+'" stroke-width=".08" pointer-events="none"/>')});
+    if(mv.path&&mv.path.length>2)g.push('<polyline points="'+mv.path.map(function(q){return(q%S+.5)+","+((q/S|0)+.5)}).join(" ")+'" fill="none" stroke="'+GOLD+'" stroke-width=".07" stroke-dasharray=".02 .14" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>');
+  }
+  if(HL&&sel>=0)g.push('<rect x="'+(sel%S+.05)+'" y="'+((sel/S|0)+.05)+'" width=".9" height=".9" rx=".1" fill="'+GREEN+'" fill-opacity=".25" stroke="'+GREEN+'" stroke-width=".07" pointer-events="none"/>');
+  if(HL&&!br)fm.forEach(function(q){g.push('<circle cx="'+(q%S+.5)+'" cy="'+((q/S|0)+.5)+'" r=".44" fill="none" stroke="'+ORANGE+'" stroke-width=".07" stroke-dasharray=".12 .07" pointer-events="none"/>')});
+  for(q=0;q<NN;q++)if(s.b[q])g.push(pawn(q,col(s.b[q]-1)));
+  if(HL)for(q in dest)g.push('<circle cx="'+(q%S+.5)+'" cy="'+((q/S|0)+.5)+'" r=".14" fill="'+GREEN+'" fill-opacity=".85" stroke="#fff" stroke-opacity=".8" stroke-width=".03" pointer-events="none"/>');
+  // click targets on top; destinations of the selected man show a hover preview
+  for(q=0;q<NN;q++){if(!OK[q])continue;var ok=canAct&&(dest[q]||s.b[q]===P+1);
+    g.push('<g'+(ok?' class="sl"':'')+' data-i="'+q+'">'+(dest[q]&&HL?pawn(q,col(P),"pv"):'')+'<rect x="'+(q%S)+'" y="'+(q/S|0)+'" width="1" height="1" fill="#000" fill-opacity="0"/></g>')}
+  g.push('</svg>');
+  $("board").innerHTML=g.join("");
+  var names=PL.map(function(x){return x.name}),h=[];
+  for(i=0;i<NP;i++){var t=GAME.stats(s,i);
+    h.push('<div class="pl'+(!s.over&&s.turn===i?" on":"")+'"><span><span class="dot" style="background:'+PAWN[col(i)].css+'"></span>'+names[i]+(isAI(i)?" (computer)":"")+
+      ' <small>'+t.text+'</small></span><b>'+t.big+'</b></div>')}
+  $("score").innerHTML=h.join("");
+  var mvn=" (move "+(Math.floor(s.n/NP)+1)+" of "+MAXT+")";
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(s.over)st=!s.w.length?"Game over: draw.":"Game over: "+names[s.w[0]]+" wins.";
+  else if(isAI(P))st=names[P]+" to move (computer thinking…)";
+  else if(sel>=0)st=names[P]+": choose where the man on "+cn(sel)+" goes, or pick another man"+mvn+".";
+  else if(fm.length)st=names[P]+" to move: an outjump is compulsory with "+(fm.length>1?"one of the ringed men":"the ringed man")+mvn+".";
+  else st=names[P]+" to move: pick one of your men"+mvn+".";
+  $("status").textContent=st;
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT;
+}
+function play(ns){hist.push(ns);redo=[];note="";sel=-1;render();maybeAI()}
+function click(i){
+  if(busy||sim||browsing()||!humanTurn())return;
+  var s=cur(),P=s.turn,ms,m=null;note="";
+  if(sel>=0){menMoves(s.b,P,sel).forEach(function(x){if(x.t===i)m=x});if(m){play(apply(s,m,true));return}}
+  if(s.b[i]===P+1){ms=menMoves(s.b,P,i);
+    if(i===sel)sel=-1;
+    else if(!ms.length){sel=-1;note=forcedMen(s.b,P).length?"Forced Outjump: you must jump out with "+forcedMen(s.b,P).map(cn).join(" or ")+".":"The man on "+cn(i)+" has no move."}
+    else sel=i}
+  else if(s.b[i]){note="That is "+nameOf(s.b[i]-1)+"’s man.";}
+  else if(sel>=0)note="The man on "+cn(sel)+" cannot reach "+cn(i)+".";
+  render();
+}
+function maybeAI(){
+  if(sim||browsing())return;
+  var c=cur();
+  if(!c.over&&!isAI(c.turn)&&legal(c)[0].pass){play(apply(c,{pass:true},true));return}   // a human with no move passes
+  if(!aiTurn(c))return;
+  busy=true;render();
+  setTimeout(function(){
+    if(!aiTurn(cur())){busy=false;render();return}
+    var c=cur(),m=aiMove(c);busy=false;
+    hist.push(apply(c,m,true));redo=[];
+    render();maybeAI();
+  },anyHuman()?60:250);
+}
+geometry();
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+function li(x){return"<li>"+x+"</li>"}
+$("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+$("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
+$("new").onclick=start;$("sim").onclick=runSim;$("showHL").onchange=render;
+$("mode").onchange=start;$("optForce").onchange=start;$("optSpoil").onchange=start;
+function aiSide(){return anyHuman()&&aiTurn(cur())}
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  hist.push(redo.pop());
+  while(redo.length&&aiSide())hist.push(redo.pop());
+  note="";sel=-1;render();
+};
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;note="";sel=-1;render();if(anyHuman())maybeAI();
+};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+start();
+})();
+
+document.getElementById("hardT").onchange=function(){this.value=hardSecs()};
+</script>
+</body>
+</html>
