@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Chivalry</title>
+<meta name="claude:search" content="Chivalry is an abstract strategy board game played in the browser against other people or the computer at Easy, Medium or Hard level. Click pieces or cells on the board to move; the page shows the rules, board coordinates, move history with undo and redo, and a computer-vs-computer simulation tool.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
 <style>
 :root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
@@ -55,6 +56,7 @@ details li{margin:4px 0}
   <select id="variant" aria-label="Variant"><option value="chivalry" selected>Chivalry (1887)</option><option value="camelot">Camelot (1930)</option><option value="cam">Cam (1949)</option></select>
   <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
   <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <label class="f" title="Maximum thinking time per move for the Hard level, 1 to 60 seconds">Hard time (s) <input id="hardT" type="number" min="1" max="60" step="1" value="5"></label>
   <select id="side" aria-label="Your side"></select>
   <button class="ctl primary" id="new">New game</button>
   <button class="ctl" id="undo">Undo</button>
@@ -88,6 +90,10 @@ details li{margin:4px 0}
 </div>
 </main>
 <script>
+// the Hard level's thinking time comes from the "Hard time (s)" box: 1 to 60 seconds (an empty or invalid box means 5)
+function hardSecs(){var e=document.getElementById("hardT"),v=e?parseFloat(e.value):5;if(!isFinite(v))v=5;return Math.max(1,Math.min(60,v))}
+function hardMs(){return hardSecs()*1000-300}   // 0.3 s kept back for drawing the move
+
 (function(){
 /* =====================================================================
    1. GAME DEFINITION  - Chivalry rules (with the Camelot and Cam variants), board geometry, move generation
@@ -336,19 +342,19 @@ function aiMove(s,budget){
     for(i=0;i<ms.length;i++){v=-(lv===1?qs(ms[i].ns,-1e9,1e9,QD[1]):nega(ms[i].ns,1,-1e9,1e9))+Math.random()*NOISE[lv];if(v>best){best=v;pick=ms[i]}}
     return pick;
   }
-  var t0=Date.now(),depth,sc=[];DL=t0+(budget||1800);NODES=0;pick=ms[0];
+  var t0=Date.now(),depth,sc=[];DL=t0+(budget||hardMs());NODES=0;pick=ms[0];
   try{
     for(depth=1;depth<=6;depth++){
       var bv=-1e9,bm=null,al=-1e9;
       for(i=0;i<ms.length;i++){v=-nega(ms[i].ns,depth,-1e9,-al+1)+Math.random()*NOISE[3];ms[i].sv=v;if(v>bv){bv=v;bm=ms[i]}if(v>al)al=v}
       pick=bm;if(bv>=WIN)break;
       ms.sort(function(a,b){return b.sv-a.sv});
-      if(Date.now()-t0>(budget||1800)*.4)break;
+      if(Date.now()-t0>(budget||hardMs())*.4)break;
     }
   }catch(e){if(e!=="time")throw e}
   DL=0;return pick;
 }
-var sim=null,LOCK=["variant","mode","side","level","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast"];
+var sim=null,LOCK=["variant","mode","side","level","hardT","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast"];
 function runSim(){   // computer vs computer, to look for first/second-player advantage
   if(sim){sim.stop=true;return}
   var CAP=400,SIMB=300,me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
@@ -359,7 +365,7 @@ function runSim(){   // computer vs computer, to look for first/second-player ad
   function finish(stopped){
     sim=null;$("sim").textContent="Simulation";
     ["variant","mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
-    $("level").disabled=$("side").disabled=$("mode").value==="2p";
+    $("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";
     var mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
     var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
     $("simout").textContent=(stopped?"Stopped after ":"")+done+" games of "+V.name+" at "+lvName+" level (computer vs computer"+(lv===3?", Hard thinking "+SIMB/1000+" s per move instead of 1.8 s":"")+"), first "+RND+" moves random, unfinished after "+CAP+" moves.\n"+
@@ -416,7 +422,7 @@ function start(){
   $("rules").innerHTML=GAME.rules().map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(function(x){return"<li>"+x+"</li>"}).join("")+"</ul></li>"}).join("");
   var cn=VK==="chivalry"?"stronghold":"castle";
   $("legend").textContent="Click one of your pieces, then click the squares it lands on, one step or leap at a time; green dots show where it can go next. A green ring means the move may stop there: click the piece again to end it. Click the square it started from to cancel. Knights have black tops, men plain tops. The starred squares at the bottom are Red’s "+cn+", those at the top Wood’s. The gold outline marks the last move. Untick “Show highlights” to see only the board and pieces.";
-  hist=[newState()];redo=[];view=null;note="";sel=null;$("level").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  hist=[newState()];redo=[];view=null;note="";sel=null;$("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
   render();maybeAI();
 }
 // screen layout: the board is drawn upright, Red (first player) at the South: files A.. run left to right, rank 1 at the bottom
@@ -647,6 +653,8 @@ $("nLast").onclick=function(){goto(hist.length-1+redo.length)};
 document.addEventListener("keydown",function(e){if(e.key==="Escape"&&sel){sel=null;note="";render()}});
 start();
 })();
+
+document.getElementById("hardT").onchange=function(){this.value=hardSecs()};
 </script>
 </body>
 </html>

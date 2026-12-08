@@ -36,6 +36,9 @@ details{background:var(--panel);border:1px solid var(--line);border-radius:10px;
 summary{cursor:pointer;font-weight:600}
 details li{margin:4px 0}
 .legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
 </style>
 </head>
 <body>
@@ -51,6 +54,7 @@ details li{margin:4px 0}
 <div class="bar">
   <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
   <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <label class="f" title="Maximum thinking time per move for the Hard level, 1 to 60 seconds">Hard time (s) <input id="hardT" type="number" min="1" max="60" step="1" value="5"></label>
   <select id="side" aria-label="Your colour"><option value="0">You play Black (moves first)</option><option value="1">You play White</option></select>
 </div>
 <div class="bar">
@@ -59,6 +63,13 @@ details li{margin:4px 0}
   <button class="ctl" id="redo">Redo</button>
   <button class="ctl" id="end">Pass</button>
   <label class="f"><input type="checkbox" id="ctl" checked> Show legal moves</label>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
 </div>
 <div class="score"><div class="pl" id="p0"><span id="n0"></span><small id="s0"></small></div><div class="pl" id="p1"><span id="n1"></span><small id="s1"></small></div></div>
 <div id="status" aria-live="polite"></div>
@@ -75,6 +86,10 @@ details li{margin:4px 0}
 </main>
 <script>
 (function(){
+// the Hard level's thinking time comes from the "Hard time (s)" box: 1 to 60 seconds (an empty or invalid box means 5)
+function hardSecs(){var e=document.getElementById("hardT"),v=e?parseFloat(e.value):5;if(!isFinite(v))v=5;return Math.max(1,Math.min(60,v))}
+function hardMs(){return hardSecs()*1000-300}   // 0.3 s kept back for drawing the move
+var HDL=0,HABORT={};   // deadline for the Hard search
 /* 1. GAME DEFINITION (rules, move generation)  2. ENGINE (computer, simulation)  3. INTERFACE (SVG board, clicks)
    Board: 8x8 squares, index c = row*8 + col; columns a-h left to right, rows 1-8 top to bottom.
    State: {b: Uint8Array 64 (0 empty, 1 Black, 2 White, 3 Gray), turn: 0 Black / 1 White, ply: turns played,
@@ -181,7 +196,7 @@ function aiMove(s,lv){var ms=gen(s),best,d;
   if(lv<1)return ms[rn(ms.length)];
   if(lv===1)return search(s,1,40);
   if(lv===2)return search(s,3,1);
-  best=search(s,3,0);DEAD=Date.now()+(sim?150:800);NODES=0;
+  best=search(s,3,0);DEAD=Date.now()+(sim?150:hardMs());NODES=0;
   try{for(d=4;d<=30;d++){best=search(s,d,0);if(Date.now()>DEAD||d>=64-s.ply)break}}catch(e){if(e!==ABORT)throw e}
   DEAD=0;return best}
 var sim=null;
@@ -189,14 +204,14 @@ function runSim(){
   if(sim){sim.stop=true;return}
   var CAP=300,me=sim={stop:false},TOTAL=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?2:+$("simR").value)),
       done=0,wc=[0,0,0],un=0,g=null,plies=0,len=0,lvName=$("level").options[$("level").selectedIndex].text,
-      ids=["mode","side","level","new","undo","redo","end","simN","simR"];
+      ids=["mode","side","level","hardT","new","undo","redo","end","simN","simR"];
   ids.forEach(function(i){$(i).disabled=true});
   $("sim").textContent="Stop simulation";
   $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTAL;
   function fin(stopped){
     sim=null;$("sim").textContent="Simulation";
     $("mode").disabled=$("new").disabled=$("simN").disabled=$("simR").disabled=false;
-    $("level").disabled=$("side").disabled=$("mode").value==="2p";
+    $("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";
     var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
     $("simout").textContent=(stopped?"Stopped after ":"")+done+" games ("+lvName+" level, computer vs computer), first "+RND+" turns random.\nBlack (first player) won "+pc(wc[0])+", White won "+pc(wc[1])+(wc[2]?", draws "+pc(wc[2]):"")+". Average length: "+(done?(len/done).toFixed(0):"n/a")+" turns."+(un?" Unfinished (over "+CAP+" turns): "+un+".":"");
     render()}
@@ -219,7 +234,7 @@ function isAI(){return $("mode").value==="ai"}
 function isHuman(s){return!isAI()||s.turn===hc()}
 function pname(c){return isAI()?(c===hc()?"You":"Computer"):NAMES[c]}
 function pverb(c,a,b){return pname(c)==="You"?b:a}
-function start(){hist=[newGame()];redo=[];note="";$("level").disabled=$("side").disabled=!isAI();over=false;busy=false;
+function start(){hist=[newGame()];redo=[];note="";$("level").disabled=$("hardT").disabled=$("side").disabled=!isAI();over=false;busy=false;
   $("rules").innerHTML=GAME.rules().map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
   render();maybeAI()}
 function X(c){return c%N+.5}
@@ -229,7 +244,26 @@ function ring(c,r,clr,w){return'<circle cx="'+f3(X(c))+'" cy="'+f3(Y(c))+'" r="'
 function disk(c,v){return'<circle cx="'+f3(X(c))+'" cy="'+f3(Y(c))+'" r=".4" fill="'+FILL[v-1]+'" stroke="'+EDGE[v-1]+'" stroke-width=".035" pointer-events="none"/>'}
 function dot(c,r,clr,op){return'<circle cx="'+f3(X(c))+'" cy="'+f3(Y(c))+'" r="'+r+'" fill="'+clr+'"'+(op?' fill-opacity="'+op+'"':'')+' pointer-events="none"/>'}
 function txt(x,y,t,sz,clr){return'<text x="'+f3(x)+'" y="'+f3(y)+'" font-size="'+sz+'" text-anchor="middle" dominant-baseline="central" fill="'+clr+'" pointer-events="none">'+t+'</text>'}
+/* history navigation: browse earlier positions (view = index being reviewed, null = the live position) */
+var view=null;
+function navLine(){return hist.concat(redo.slice().reverse())}   // every position, including those that can still be redone
+function navLock(){return !!(busy||(typeof sim!=="undefined"&&sim)||(typeof simulating!=="undefined"&&simulating))}
+function goto(k){if(navLock())return;var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));view=k===hist.length-1?null:k;note="";render()}
+// Undo/Redo while reviewing: leave review and play on from the reviewed position
+function unlock(){var Ln=navLine(),k=view;hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";over=false;render();maybeAI()}
 function render(){
+  var n=hist.length-1+redo.length;if(view!==null&&(view>n||view===hist.length-1))view=null;
+  var br=view!==null,kk=br?view:hist.length-1,E=function(i){return document.getElementById(i)};
+  if(br){var H=hist,R=redo,O=over;hist=navLine().slice(0,view+1);redo=[];try{render0()}finally{hist=H;redo=R;over=O}}
+  else render0();
+  var lock=navLock();
+  if(br){E("status").textContent="Reviewing history (move "+kk+" of "+n+"): the board is locked. Press Undo or Redo to play on from here.";
+    if(E("undo"))E("undo").disabled=lock;if(E("redo"))E("redo").disabled=lock}
+  E("nFirst").disabled=E("nPrev").disabled=lock||kk<=0;
+  E("nNext").disabled=E("nLast").disabled=lock||kk>=n;
+  E("nlab").textContent="Move "+kk+" of "+n;
+}
+function render0(){
   var s=cur(),b=s.b,g=[],c,i,l=s.lm,hu,stt,legal=s.ms.filter(function(m){return m.t==="m"}),mustPass=!s.end&&s.ms[0].t==="p",M=.6;
   over=s.end;hu=isHuman(s)&&!over&&!busy&&!sim;
   g.push('<svg viewBox="'+(-M)+' '+(-M)+' '+(N+2*M)+' '+(N+2*M)+'" role="img" aria-label="Desdemona board" font-family="system-ui,sans-serif">');
@@ -289,7 +323,19 @@ $("undo").onclick=function(){
   if(!isHuman(cur())&&isAI()){while(tmp.length)hist.push(tmp.pop());return}
   tmp.forEach(function(x){redo.push(x)});
   over=false;note="";render()};
+(function(){var U=document.getElementById("undo"),R=document.getElementById("redo"),u=U&&U.onclick,r=R&&R.onclick;
+  if(U)U.onclick=function(){if(view!==null){if(!navLock())unlock();return}return u&&u.apply(this,arguments)};
+  if(R)R.onclick=function(){if(view!==null){if(!navLock())unlock();return}return r&&r.apply(this,arguments)}})();
+document.getElementById("nFirst").onclick=function(){goto(0)};
+document.getElementById("nPrev").onclick=function(){goto((view!==null?view:hist.length-1)-1)};
+document.getElementById("nNext").onclick=function(){goto((view!==null?view:hist.length-1)+1)};
+document.getElementById("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+// while reviewing, the board and the game's own buttons are locked
+document.addEventListener("click",function(e){if(view===null||!e.target.closest)return;var t=e.target;
+  if(t.closest("#nav,#undo,#redo,#new,#sim,select,input,label,summary,details"))return;
+  if(t.closest("#board,svg,button,[data-i],[data-a]")){e.stopPropagation();e.preventDefault()}},true);
 start();
+document.getElementById("hardT").onchange=function(){this.value=hardSecs()};
 })();
 </script>
 </body>

@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Dozer Hex</title>
+<meta name="claude:search" content="Dozer Hex is an abstract strategy board game played in the browser against other people or the computer at Easy, Medium or Hard level. Click pieces or cells on the board to move; the page shows the rules, board coordinates, move history with undo and redo, and a computer-vs-computer simulation tool.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
 <style>
 :root{--bg:#f1efe9;--ink:#211f1b;--mute:#6a655b;--cell:#e6e0d2;--grid:#b4ab97;--hi:#f08a24;--panel:#fff;--line:#cfc8b8;
@@ -51,6 +52,7 @@ details li{margin:4px 0}
   <select id="size" aria-label="Board size"><option value="9">9×9</option><option value="11" selected>11×11</option><option value="13">13×13</option><option value="15">15×15</option><option value="19">19×19</option></select>
   <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
   <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <label class="f" title="Maximum thinking time per move for the Hard level, 1 to 60 seconds">Hard time (s) <input id="hardT" type="number" min="1" max="60" step="1" value="5"></label>
   <select id="side" aria-label="Your colour"><option value="0">You play Red (moves first)</option><option value="1">You play Blue</option></select>
 </div>
 <div class="bar">
@@ -74,6 +76,10 @@ details li{margin:4px 0}
 </div>
 </main>
 <script>
+// the Hard level's thinking time comes from the "Hard time (s)" box: 1 to 60 seconds (an empty or invalid box means 5)
+function hardSecs(){var e=document.getElementById("hardT"),v=e?parseFloat(e.value):5;if(!isFinite(v))v=5;return Math.max(1,Math.min(60,v))}
+function hardMs(){return hardSecs()*1000-300}   // 0.3 s kept back for drawing the move
+
 (function(){
 /* 1. GAME DEFINITION (rules, move generation)  2. ENGINE (computer, simulation)  3. INTERFACE (SVG board, clicks)
    Board: N x N rhombus of hexagons, cell c = row*N + col.
@@ -227,16 +233,17 @@ function randMove(s){
 function aiMove(s,lv){
   if(lv===undefined)lv=+$("level").value;
   if(lv<1)return randMove(s);
-  var p=s.turn+1,b=s.b.slice(),W=WIDTH[lv],pool,i,best=-1e9,pick=null,b2,r,v,m,c,op=[];
+  var t0h=Date.now(),HX=lv===3&&!sim,p=s.turn+1,b=s.b.slice(),W=WIDTH[lv],pool,i,best=-1e9,pick=null,b2,r,v,m,c,op=[];
   if(s.n===0){for(c=0;c<N*N;c++){v=centre(c);if(v>=.4*N&&v<=.7*N)op.push(c)}return{t:"p",c:op[rn(op.length)]}}
   if(canSwap(s)&&lv===1&&centre(s.lm.f)<.4*N)return{t:"w"};
-  pool=cands(b,p,W[0]);
+  pool=cands(b,p,HX?[36,24]:W[0]);   // Hard: more candidates, looked at while the "Hard time (s)" box allows
   if(!pool.length)return randMove(s);
   if(pool[0].win)return pool[0].m;
   if(lv===1)return pool[rn(Math.min(3,pool.length))].m;
-  pool=pool.slice(0,lv===2?6:10);
-  if(canSwap(s)&&lv>1)pool.push({m:{t:"w"},v:ev(swapB(b),p)});
+  pool=pool.slice(0,lv===2?6:HX?60:10);
+  if(canSwap(s)&&lv>1)pool.unshift({m:{t:"w"},v:ev(swapB(b),p)});
   for(i=0;i<pool.length;i++){
+    if(HX&&i>=10&&(Date.now()-t0h)*(i+1)/i>hardMs())break;   // the next candidate would not finish in time
     m=pool[i];
     if(m.v<=-1e6)v=-1e6;
     else{b2=applyB(b,m.m,p);r=cands(b2,3-p,W[1]);
@@ -248,14 +255,14 @@ function runSim(){
   if(sim){sim.stop=true;return}
   var CAP=3*N*N+10,me=sim={stop:false},TOTAL=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?2:+$("simR").value)),
       done=0,wc=[0,0],un=0,g=null,plies=0,len=0,lvName=$("level").options[$("level").selectedIndex].text,
-      ids=["size","mode","side","level","new","undo","redo","back","simN","simR"];
+      ids=["size","mode","side","level","hardT","new","undo","redo","back","simN","simR"];
   ids.forEach(function(i){$(i).disabled=true});
   $("sim").textContent="Stop simulation";
   $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTAL;
   function fin(stopped){
     sim=null;$("sim").textContent="Simulation";
     $("size").disabled=$("mode").disabled=$("new").disabled=$("simN").disabled=$("simR").disabled=false;
-    $("level").disabled=$("side").disabled=$("mode").value==="2p";
+    $("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";
     var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
     $("simout").textContent=(stopped?"Stopped after ":"")+done+" games ("+N+"×"+N+", "+lvName+" level, computer vs computer), first "+RND+" turns random.\nRed (first player) won "+pc(wc[0])+", Blue won "+pc(wc[1])+". Average length: "+(done?(len/done).toFixed(0):"n/a")+" turns."+(un?" Unfinished: "+un+".":"");
     render()}
@@ -281,7 +288,7 @@ function isAI(){return $("mode").value==="ai"}
 function isHuman(s){return!isAI()||s.turn===hc()}
 function pname(c){return isAI()?(c===hc()?"You":"Computer"):NAMES[c]}
 function pverb(c,a,b){return pname(c)==="You"?b:a}
-function start(){hist=[newGame()];redo=[];note="";pend=fresh();$("level").disabled=$("side").disabled=!isAI();over=false;busy=false;render();maybeAI()}
+function start(){hist=[newGame()];redo=[];note="";pend=fresh();$("level").disabled=$("hardT").disabled=$("side").disabled=!isAI();over=false;busy=false;render();maybeAI()}
 function px(r,k){return k+r/2}
 function py(r){return r*HH}
 function X(c){return px(c/N|0,c%N)}
@@ -393,6 +400,8 @@ $("undo").onclick=function(){
   over=false;pend=fresh();note="";render()};
 setN(11);start();
 })();
+
+document.getElementById("hardT").onchange=function(){this.value=hardSecs()};
 </script>
 </body>
 </html>

@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Tricolor</title>
+<meta name="claude:search" content="Tricolor is an abstract strategy board game played in the browser against other people or the computer at Easy, Medium or Hard level. Click pieces or cells on the board to move; the page shows the rules, board coordinates, move history with undo and redo, and a computer-vs-computer simulation tool.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
 <style>
 :root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--cell:#dfe3cf;--edge:#b9bfa3;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
@@ -55,6 +56,7 @@ details li{margin:4px 0}
 <div class="bar">
   <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
   <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <label class="f" title="Maximum thinking time per move for the Hard level, 1 to 60 seconds">Hard time (s) <input id="hardT" type="number" min="1" max="60" step="1" value="5"></label>
   <select id="side" aria-label="Your side"></select>
   <button class="ctl primary" id="new">New game</button>
   <button class="ctl" id="undo">Undo</button>
@@ -93,6 +95,10 @@ details li{margin:4px 0}
 </div>
 </main>
 <script>
+// the Hard level's thinking time comes from the "Hard time (s)" box: 1 to 60 seconds (an empty or invalid box means 5)
+function hardSecs(){var e=document.getElementById("hardT"),v=e?parseFloat(e.value):5;if(!isFinite(v))v=5;return Math.max(1,Math.min(60,v))}
+function hardMs(){return hardSecs()*1000-300}   // 0.3 s kept back for drawing the move
+
 (function(){
 /* =====================================================================
    1. GAME DEFINITION  - Tricolor rules, hex geometry, stacks, moves, attacks
@@ -283,7 +289,7 @@ function search(st,P,d,alpha,beta,ply,qd){
   }
   return best;
 }
-// Easy: one move ahead (plus forced attacks), noisy. Medium: two moves ahead. Hard: iterative deepening up to 6 moves within the time budget.
+// Easy: one move ahead (plus forced attacks), noisy. Medium: two moves ahead. Hard: iterative deepening up to 12 moves within the "Hard time (s)" box.
 // Moves that repeat an earlier position get a small penalty, so the computer does not shuffle back and forth.
 function aiAction(s,lv,budget,seen){
   var P=s.turn,G=gen(s.st,P,false),L=G.list,x,INF=1e9;
@@ -291,7 +297,7 @@ function aiAction(s,lv,budget,seen){
   var C=L.map(function(m){var ns=doMove(s.st,P,m);return{m:m,st:ns,rep:seen&&seen[ns.join("|")+"/"+(1-P)]?-25:0,v:0}});
   for(x=0;x<C.length;x++){var pr=probe(C[x].st,1-P);if(!pr)return C[x].m}
   order(s.st,L);
-  var cfg=[null,{d:1,qd:2,noise:30},{d:2,qd:4,noise:4},{d:6,qd:6,noise:.5}][lv];
+  var cfg=[null,{d:1,qd:2,noise:30},{d:2,qd:4,noise:4},{d:12,qd:6,noise:.5}][lv];
   NODES=0;STOP=false;DL=Date.now()+(lv===3?budget:8000);
   if(lv<3){
     for(x=0;x<C.length;x++){var v=-search(C[x].st,1-P,cfg.d-1,-INF,INF,1,cfg.qd);if(STOP)break;C[x].v=v+C[x].rep+Math.random()*cfg.noise;C[x].done=1}
@@ -321,13 +327,13 @@ function runSim(){   // computer vs computer, to look for first/second-player ad
   if(sim){sim.stop=true;return}
   var CAP=400,me=sim={stop:false},TOTAL=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
       done=0,w=[0,0,0],un=0,g=newState(),seen={},plies=0,lv=+$("level").value,lvName=$("level").options[$("level").selectedIndex].text,nm=GAME.sides.map(function(x){return x.name});
-  ["mode","side","level","new","undo","redo","lift","simN","simR","nFirst","nPrev","nNext","nLast"].forEach(function(i){$(i).disabled=true});
+  ["mode","side","level","hardT","new","undo","redo","lift","simN","simR","nFirst","nPrev","nNext","nLast"].forEach(function(i){$(i).disabled=true});
   $("sim").textContent="Stop simulation";
   $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTAL;
   function fin(stopped){
     sim=null;$("sim").textContent="Simulation";
     $("mode").disabled=$("new").disabled=$("simN").disabled=$("simR").disabled=false;
-    $("level").disabled=$("side").disabled=$("mode").value==="2p";
+    $("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";
     var dec=w[0]+w[1],mg=dec?(196*Math.sqrt((w[0]/dec)*(1-w[0]/dec)/dec)).toFixed(1):"0";
     var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
     $("simout").textContent=(stopped?"Stopped after ":"")+done+" games at "+lvName+" level (computer vs computer"+(lv===3?", 0.15 s per move":"")+"), first "+RND+" moves random.\n"+
@@ -384,7 +390,7 @@ function unlock(dir){
 }
 function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").value}
 function start(){
-  hist=[newState()];redo=[];view=null;clearSel();$("level").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  hist=[newState()];redo=[];view=null;clearSel();$("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
   render();maybeAI();
 }
 function compo(x){return x.split("").map(function(c){return nameP(+c)}).join(", ")}
@@ -484,7 +490,7 @@ function maybeAI(){
   if(sim||cur().w>=0||$("mode").value!=="ai"||cur().turn===+$("side").value)return;
   busy=true;render();
   setTimeout(function(){
-    var c=cur();hist.push(aiStep(c,+$("level").value,1500,seenKeys()));redo=[];busy=false;
+    var c=cur();hist.push(aiStep(c,+$("level").value,hardMs(),seenKeys()));redo=[];busy=false;
     render();maybeAI();
   },120);
 }
@@ -519,6 +525,8 @@ $("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
 $("nLast").onclick=function(){goto(hist.length-1+redo.length)};
 start();
 })();
+
+document.getElementById("hardT").onchange=function(){this.value=hardSecs()};
 </script>
 </body>
 </html>

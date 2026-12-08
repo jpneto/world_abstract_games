@@ -1,0 +1,557 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Atchin</title>
+<meta name="claude:search" content="Atchin is an abstract strategy board game played in the browser against other people or the computer at Easy, Medium or Hard level. Click pieces or cells on the board to move; the page shows the rules, board coordinates, move history with undo and redo, and a computer-vs-computer simulation tool.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--panel:#1f271c;--line:#37422f}
+[hidden]{display:none!important}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1180px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:900px){.layout{grid-template-columns:minmax(0,720px) minmax(290px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:100%;max-width:720px;margin:0 auto;touch-action:manipulation}
+#board .sl{cursor:pointer}
+#board .sl .pv{opacity:0;transition:opacity .08s}
+#board .sl:hover .pv{opacity:.6}
+#board .ce{cursor:pointer}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend">Click one of your pieces to select it; green dots mark the points it may move to (a dot inside the Kraton when a Blue piece may enter it), an orange ring marks an enemy piece it would capture, and hovering a dot previews the move. Black can also capture along the innermost red line (L1 to R1). When a capture is compulsory, the pieces that must capture carry a dashed orange ring and no other move is allowed. Black follows every line; Blue follows only the black lines. Spokes are lettered A–I from left to right and points numbered 1–6 outward from the Kraton; the red starting circles at the top are L1–L5 (left) and R1–R5 (right), numbered like the red circle each one leads to. A gold ring marks the piece moved in the last turn and a gold dot the point it left. Untick “Show highlights” to show only the board and pieces.</p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="bk" aria-label="Blue movement"><option value="0" selected>Blue moves inward only</option><option value="1">Blue moves in and out</option></select>
+</div>
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <label class="f" title="Maximum thinking time per move for the Hard level, 1 to 60 seconds">Hard time (s) <input id="hardT" type="number" min="1" max="60" step="1" value="5"></label>
+  <select id="side" aria-label="Your side"></select>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+  <label class="f"><input type="checkbox" id="showHL" checked> Show highlights</label>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="status" aria-live="polite"></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening moves <input id="simR" type="number" min="0" max="20" value="4"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+// the Hard level's thinking time comes from the "Hard time (s)" box: 1 to 60 seconds (an empty or invalid box means 5)
+function hardSecs(){var e=document.getElementById("hardT"),v=e?parseFloat(e.value):5;if(!isFinite(v))v=5;return Math.max(1,Math.min(60,v))}
+function hardMs(){return hardSecs()*1000-300}   // 0.3 s kept back for drawing the move
+
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - Atchin rules, semicircular web geometry, lines, move generation
+   2. ENGINE           - iterative-deepening alpha-beta with transposition table and capture quiescence, simulations
+   3. INTERFACE        - SVG board in the colours of the 1874 print, click handling, controls
+   Board: 9 black spokes A..I (left to right) radiating from the Kraton, each with points 1..6 outward
+   (node s*6+r-1). Red lines: rings 1..5 run L r - A r - ... - I r - R r; the zigzag border (ring 6) runs
+   L5 - A6 - ... - I6 - R5; the top rows L1..L5 and R1..R5 are red lines too. L k = node 54+k-1, R k = 59+k-1.
+   The Kraton is node 64: the inner end of every spoke, reachable only by Blue.
+   Node values: 0 empty, 1 Black, 2 Blue.
+   A move is an integer: from | to<<7 | (captured node+1)<<14, plus 1<<21 for a Black jump over an empty village.
+   A state is {b: nodes, turn: 0 Black / 1 Blue, n: moves played, k1,k2: position key, pr: previous state,
+               w: winner (-1 none, 0, 1, 2 draw), mv: last move, ev: text}.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var NN=64,K=64,SP="ABCDEFGHI",
+    KIND=new Int8Array(65),          // 0 plain white, 1 plain red, 2 red with white dot, 3 Kampong, 4 Benting, 5 Black start (top), 6 Blue start (spoke end)
+    ADJB=[],ADJU=[],ADJO=[],RJ=[],RJ1=[],SJ=[],R1=new Uint8Array(65),BACK=false,RING=new Int8Array(65),SPK=new Int8Array(65),CAPN=300;
+function sn(s,r){return s*6+r-1}
+function Ln(k){return 54+k-1}
+function Rn(k){return 59+k-1}
+(function(){
+  var i,s,r,k,lines=[],add=function(a,b,arr){if(arr[a].indexOf(b)<0)arr[a].push(b)};
+  for(i=0;i<=NN;i++){ADJB.push([]);ADJU.push([]);ADJO.push([]);RJ1.push([]);RJ.push([]);SJ.push([]);RING[i]=-1;SPK[i]=-1}
+  for(s=0;s<9;s++)for(r=1;r<=6;r++){i=sn(s,r);RING[i]=r;SPK[i]=s;KIND[i]=r===6?6:(s&1)?(r===1?1:0):0}
+  for(k=1;k<=5;k++){KIND[Ln(k)]=5;KIND[Rn(k)]=5;RING[Ln(k)]=k;RING[Rn(k)]=k}
+  [0,2,4,6,8].forEach(function(s){KIND[sn(s,1)]=2});
+  [[0,2],[4,2],[8,2],[2,3],[6,3]].forEach(function(p){KIND[sn(p[0],p[1])]=4});
+  [[0,3],[0,4],[0,5],[2,2],[2,4],[2,5],[4,3],[4,4],[4,5],[6,2],[6,4],[6,5],[8,3],[8,4],[8,5]].forEach(function(p){KIND[sn(p[0],p[1])]=3});
+  for(s=0;s<9;s++)R1[sn(s,1)]=1;
+  // red lines
+  for(r=1;r<=5;r++){var l=[Ln(r)];for(s=0;s<9;s++)l.push(sn(s,r));l.push(Rn(r));lines.push(l)}
+  l=[Ln(5)];for(s=0;s<9;s++)l.push(sn(s,6));l.push(Rn(5));lines.push(l);
+  lines.push([Ln(1),Ln(2),Ln(3),Ln(4),Ln(5)]);lines.push([Rn(1),Rn(2),Rn(3),Rn(4),Rn(5)]);
+  lines.forEach(function(l){for(var j=0;j<l.length;j++){
+    if(j+1<l.length){add(l[j],l[j+1],ADJB);add(l[j+1],l[j],ADJB)}
+    if(j+2<l.length){RJ[l[j]].push([l[j+1],l[j+2]]);RJ[l[j+2]].push([l[j+1],l[j]]);
+      if(l===lines[0]){RJ1[l[j]].push([l[j+1],l[j+2]]);RJ1[l[j+2]].push([l[j+1],l[j]])}}}});
+  // black lines (spokes), with the Kraton at the inner end
+  for(s=0;s<9;s++){var q=[K];for(r=1;r<=6;r++)q.push(sn(s,r));
+    for(var j=0;j<q.length;j++){
+      if(j+1<q.length){if(q[j]!==K){add(q[j],q[j+1],ADJB);add(q[j+1],q[j],ADJB)}add(q[j+1],q[j],ADJU);if(q[j]!==K)add(q[j],q[j+1],ADJO)}
+      if(j+2<q.length){SJ[q[j+2]].push([q[j+1],q[j]]);if(q[j]!==K)SJ[q[j]].push([q[j+1],q[j+2]])}}}
+})();
+function cn(i){if(i===K)return"Kraton";if(i>=59)return"R"+(i-58);if(i>=54)return"L"+(i-53);return SP.charAt(SPK[i])+RING[i]}
+var KNAME=["point","point","point","Kampong","Benting","point","point"];
+var GAME={
+  title:"Atchin",
+  subtitle:function(){return "A Dutch “new amusing conquest game” of 1874, maker unknown. Black (the Achinese) must close the nine points round the Kraton; Blue (the Dutch) must bring a single piece into it."},
+  sides:[{name:"Black",full:"the Achinese",color:"#23211f"},{name:"Blue",full:"the Dutch",color:"#7fb2ad"}],
+  rules:function(){return[
+  {h:"Board and pieces",items:[
+    "The board is a half web round the Kraton (the fortress at the top). Nine black lines (spokes A–I) run out from the Kraton, each with six points; red lines run across them in half circles. Two rows of five red circles at the top (L1–L5 and R1–R5) lead into the red half circles; the zigzag outer border is a red line too.",
+    "Black (the Achinese) has 10 pieces, set on the ten red circles with a black dot at the top, on both sides of the Kraton. Blue (the Dutch) has 9 pieces, set on the nine circles with a black dot at the outer ends of the spokes.",
+    "Special points: five Bentings (forts, the teal stars), fifteen Kampongs (villages, the red circles marked KAMPONG) and, on the innermost half circle, five red circles with a white dot."]},
+  {h:"Moving",items:[
+    "Black moves first. Players take turns moving one piece one step along a line to an adjacent empty point.",
+    "Black may move in every direction, along black and red lines alike. Blue may move only along the black lines, "+(BACK?"inward or outward along its spoke (variant).":"and only inward, towards the Kraton (default; the variant menu also lets Blue step back outward).")+"",
+    "Only Black, standing next to an empty Kampong or an empty red circle with a white dot, may jump over it along a red line to the empty point straight beyond. The jump is the whole move."]},
+  {h:"Capturing",items:[
+    "A piece standing on a Benting must capture an adjacent enemy piece, jumping over it to the empty point straight beyond as in draughts, and the enemy piece is removed. Black captures only along red lines, Blue only along black lines.",
+    "Black may also capture along the innermost red line, L1–A1–…–I1–R1: a Black piece on any point of that line jumps over an adjacent Blue piece on the line to the empty point straight beyond.",
+    "Capturing is compulsory: if any of your pieces on a Benting can capture, you must capture (choosing which, if there are several), and only one piece is taken per turn. A Blue capture over a Black piece on the innermost point lands in the Kraton."]},
+  {h:"Winning",items:[
+    "Blue wins as soon as one Blue piece enters the Kraton.",
+    "Black wins as soon as Black pieces occupy all nine points round the Kraton, shutting the Dutch out.",
+    "A player who cannot move loses. If neither side has won after "+CAPN+" moves (150 each), the game is a draw."]},
+  {h:"Choices made where the 1874 rules are silent",items:[
+    "The print shows ten discs for each side, but only nine Blue starting points; Blue plays with nine.",
+    "The rules only say Blue must follow the black lines. By default Blue moves inward only, like a man in draughts; the other setting lets Blue step back outward too. Captures go both ways along the line, as in draughts.",
+    "The 1874 text is unclear about the innermost red line; here Black may capture along it from any of its points, as well as from the Bentings.",
+    "A capture takes one piece, with no chains (a capturing piece never lands on another Benting). The stalemate and move-limit rules above are added."]}]},
+  stats:function(s,i){var n=0,k,h=0;for(k=0;k<NN;k++){if(s.b[k]===i+1)n++;if(i===0&&R1[k]&&s.b[k]===1)h++}
+    return i===0?{big:h+"/9",text:"· "+n+" pieces · Kraton points held:"}:{big:n,text:"· pieces left:"}},
+  describe:function(s){return s.ev||""}
+};
+// Zobrist keys for the transposition table
+var Z1=new Int32Array(65*3),Z2=new Int32Array(65*3),ZT1=0,ZT2=0;
+(function(){var x=0x9e3779b9|0;function rnd(){x^=x<<13;x^=x>>>17;x^=x<<5;return x|0}
+  for(var i=0;i<Z1.length;i++){Z1[i]=rnd();Z2[i]=rnd()}ZT1=rnd();ZT2=rnd()})();
+function keys(b,turn){var a=turn?ZT1:0,c=turn?ZT2:0;for(var i=0;i<NN;i++)if(b[i]){a^=Z1[i*3+b[i]];c^=Z2[i*3+b[i]]}return[a,c]}
+function newState(){
+  var b=new Uint8Array(NN),k,s;
+  for(k=1;k<=5;k++){b[Ln(k)]=1;b[Rn(k)]=1}
+  for(s=0;s<9;s++)b[sn(s,6)]=2;
+  var kk=keys(b,0);
+  return{b:b,turn:0,n:0,k1:kk[0],k2:kk[1],pr:null,w:-1,mv:null,ev:""};
+}
+// all legal moves of the side to move (captures only, when one is possible)
+function genMoves(b,P,out){
+  var me=P+1,op=2-P,i,j,t,a,caps=0;
+  for(i=0;i<NN;i++)if(b[i]===me&&(KIND[i]===4||(!P&&RJ1[i].length))){
+    a=P?SJ[i]:KIND[i]===4?RJ[i]:RJ1[i];
+    for(j=0;j<a.length;j++){t=a[j];if(b[t[0]]===op&&(t[1]===K?P===1:!b[t[1]])){out.push(i|t[1]<<7|(t[0]+1)<<14);caps++}}}
+  if(caps)return true;
+  for(i=0;i<NN;i++)if(b[i]===me){
+    a=P?ADJU[i]:ADJB[i];
+    for(j=0;j<a.length;j++)if(a[j]===K||!b[a[j]])out.push(i|a[j]<<7);
+    if(P&&BACK){a=ADJO[i];for(j=0;j<a.length;j++)if(!b[a[j]])out.push(i|a[j]<<7)}
+    if(!P){a=RJ[i];for(j=0;j<a.length;j++){t=a[j];if((KIND[t[0]]===3||KIND[t[0]]===2)&&!b[t[0]]&&!b[t[1]])out.push(i|t[1]<<7|1<<21)}}}
+  return false;
+}
+function legal(s){var o=[];if(s.w>=0)return o;genMoves(s.b,s.turn,o);return o}
+function mFrom(m){return m&127}
+function mTo(m){return (m>>7)&127}
+function mCap(m){return ((m>>14)&127)-1}
+function full(b){for(var s=0;s<9;s++)if(b[sn(s,1)]!==1)return false;return true}
+function apply(s,m){
+  var b=s.b.slice(),P=s.turn,f=mFrom(m),t=mTo(m),c=mCap(m),nm=GAME.sides[P].name,txt,ns,kk;
+  b[f]=0;if(t!==K)b[t]=P+1;if(c>=0)b[c]=0;
+  txt=nm+(c>=0?" captured on "+cn(c)+", "+cn(f)+"×"+cn(t):(m>>21)?" jumped over the "+(KIND[jumpMid(f,t)]===3?"Kampong":"point")+" "+cn(jumpMid(f,t))+", "+cn(f)+"–"+cn(t):" moved "+cn(f)+"–"+cn(t))+".";
+  kk=keys(b,1-P);
+  ns={b:b,turn:1-P,n:s.n+1,k1:kk[0],k2:kk[1],pr:s,w:-1,mv:{from:f,to:t,cap:c,P:P,m:m},ev:txt};
+  if(t===K){ns.w=1;ns.ev=txt+" A Blue piece has entered the Kraton: Blue wins!"}
+  else if(P===0&&full(b)){ns.w=0;ns.ev=txt+" Black holds all nine points round the Kraton: Black wins!"}
+  else{var o=[];genMoves(b,1-P,o);
+    if(!o.length){ns.w=P;ns.ev=txt+" "+GAME.sides[1-P].name+" cannot move and loses."}
+    else if(ns.n>=CAPN){ns.w=2;ns.ev=txt+" "+CAPN+" moves played without a result: the game is a draw."}}
+  return ns;
+}
+function jumpMid(f,t){var a=RJ[f];for(var j=0;j<a.length;j++)if(a[j][1]===t)return a[j][0];return f}
+
+/* ================================ 2. ENGINE ================================ */
+var B=new Uint8Array(NN),TURN=0,H1=0,H2=0,NP=[0,0],R1B=0,R1U=0,KIN=0;
+function load(s){B.set(s.b);TURN=s.turn;var kk=keys(B,TURN);H1=kk[0];H2=kk[1];NP=[0,0];R1B=R1U=KIN=0;
+  for(var i=0;i<NN;i++)if(B[i]){NP[B[i]-1]++;if(R1[i]){if(B[i]===1)R1B++;else R1U++}}}
+function setN(i,v){var o=B[i];if(o){H1^=Z1[i*3+o];H2^=Z2[i*3+o];NP[o-1]--;if(R1[i]){if(o===1)R1B--;else R1U--}}
+  B[i]=v;if(v){H1^=Z1[i*3+v];H2^=Z2[i*3+v];NP[v-1]++;if(R1[i]){if(v===1)R1B++;else R1U++}}}
+function make(m){var f=mFrom(m),t=mTo(m),c=mCap(m),v=B[f];setN(f,0);if(t===K)KIN++;else setN(t,v);if(c>=0)setN(c,0);TURN^=1;H1^=ZT1;H2^=ZT2}
+function unmake(m){var f=mFrom(m),t=mTo(m),c=mCap(m);TURN^=1;H1^=ZT1;H2^=ZT2;var v=TURN+1;if(t===K)KIN--;else setN(t,0);setN(f,v);if(c>=0)setN(c,2-TURN)}
+var WIN=1000000,TV=[0,0,420,150,70,35,16],DQ=new Int8Array(NN),QQ=new Int16Array(NN);
+// static value for the side to move: Black's hold on the inner ring, Blue's open spokes, material, Black's distance to the empty inner points
+function evaluate(){
+  var e=0,s,r,i,blk,h,t,a,j,d,sum=0;
+  e+=55*R1B+30*NP[0]-60*NP[1];
+  if(NP[0]<9)e-=400*(9-NP[0]);
+  for(s=0;s<9;s++){blk=0;
+    for(r=1;r<=6;r++){i=sn(s,r);
+      if(B[i]===1){blk=r;continue}
+      if(B[i]===2){e-=blk?(KIND[sn(s,blk+1)]===4&&blk===1&&r===blk+1?300:10):TV[r]*(TURN===1?1.4:1);break}}}
+  // multi-source distance from Black pieces off the inner ring to every empty inner point
+  DQ.fill(-1);h=0;t=0;
+  for(i=0;i<NN;i++)if(B[i]===1&&!R1[i]){DQ[i]=0;QQ[t++]=i}
+  while(h<t){i=QQ[h++];a=ADJB[i];for(j=0;j<a.length;j++){d=a[j];if(d!==K&&DQ[d]<0&&B[d]!==2){DQ[d]=DQ[i]+1;QQ[t++]=d}}}
+  for(s=0;s<9;s++){i=sn(s,1);if(!B[i])sum+=DQ[i]<0?10:Math.min(DQ[i],10)}
+  e-=7*sum;
+  return TURN?-e:e;
+}
+var TTN=1<<18,TTM=TTN-1,TK=new Int32Array(TTN),TVv=new Int32Array(TTN),TM=new Int32Array(TTN),TD=new Int8Array(TTN),TF=new Int8Array(TTN);
+var nodes=0,deadline=0,ABORT={},LASTD=0,MB=[],HIS=new Int32Array(1<<14),KILL=new Int32Array(128);
+for(var _i=0;_i<80;_i++)MB.push([]);
+function term(ply){   // decided positions: a Blue piece in the Kraton, or on an inner point (it enters next turn), or all nine held
+  if(KIN)return -(WIN-ply);
+  if(R1B===9)return -(WIN-ply);
+  return null}
+// a Blue piece on an inner point enters the Kraton next turn unless a compulsory capture intervenes
+function r1(cap,ply){if(!R1U||cap)return null;return TURN===1?WIN-ply-1:-(WIN-ply-2)}
+function order(buf,ply,ttm){
+  var q1=KILL[ply*2],q2=KILL[ply*2+1];
+  return buf.map(function(m){var t=mTo(m),sc=HIS[m&16383];
+    if(m===ttm)sc=1e9;else if(mCap(m)>=0)sc=1e8;else if(t===K)sc=1e8;else if(R1[t])sc+=1e6;else if(m===q1)sc+=5e5;else if(m===q2)sc+=4e5;
+    return[sc,m]}).sort(function(a,b){return b[0]-a[0]}).map(function(x){return x[1]})}
+function qs(al,be,ply,qd){
+  if((++nodes&2047)===0&&Date.now()>deadline)throw ABORT;
+  var tv=term(ply);if(tv!==null)return tv;
+  var buf=MB[ply];buf.length=0;var cap=genMoves(B,TURN,buf),i,v,best;
+  if(!buf.length)return -(WIN-ply);
+  tv=r1(cap,ply);if(tv!==null)return tv;
+  if(!cap||qd>=6||ply>=76)return evaluate();
+  best=-WIN-1;
+  for(i=0;i<buf.length;i++){var m=buf[i];make(m);v=-qs(-be,-al,ply+1,qd+1);unmake(m);
+    if(v>best){best=v;if(v>al){al=v;if(al>=be)break}}}
+  return best}
+function search(depth,al,be,ply){
+  if((++nodes&2047)===0&&Date.now()>deadline)throw ABORT;
+  var tv=term(ply);if(tv!==null)return tv;
+  if(depth<=0||ply>=76)return qs(al,be,ply,0);
+  var idx=H1&TTM,ttm=-1,v,a0=al;
+  if(TK[idx]===H2){ttm=TM[idx];
+    if(TD[idx]>=depth){v=TVv[idx];if(v>WIN-1000)v-=ply;else if(v<-WIN+1000)v+=ply;
+      if(TF[idx]===0)return v;if(TF[idx]===1&&v>=be)return v;if(TF[idx]===2&&v<=al)return v}}
+  var buf=[],cap=genMoves(B,TURN,buf);
+  if(!buf.length)return -(WIN-ply);
+  tv=r1(cap,ply);if(tv!==null)return tv;
+  buf=order(buf,ply,ttm);
+  var best=-WIN-1,bm=0,i,m,r;
+  for(i=0;i<buf.length;i++){m=buf[i];make(m);
+    if(i===0)v=-search(depth-1,-be,-al,ply+1);
+    else{r=(depth>=3&&i>=6&&mCap(m)<0&&!R1[mTo(m)])?1:0;
+      v=-search(depth-1-r,-al-1,-al,ply+1);
+      if(v>al&&(r||v<be))v=-search(depth-1,-be,-al,ply+1)}
+    unmake(m);
+    if(v>best){best=v;bm=m;if(v>al){al=v;if(al>=be){
+      if(mCap(m)<0){HIS[m&16383]+=depth*depth;if(KILL[ply*2]!==m){KILL[ply*2+1]=KILL[ply*2];KILL[ply*2]=m}}break}}}}
+  var sv=best;if(sv>WIN-1000)sv+=ply;else if(sv<-WIN+1000)sv-=ply;
+  if(TD[idx]<=depth||TK[idx]!==H2){TK[idx]=H2;TVv[idx]=sv;TM[idx]=bm;TD[idx]=depth;TF[idx]=best<=a0?2:best>=be?1:0}
+  return best}
+var TIME=[0,0,450,1900],MAXD=[0,1,30,60],NOISE=[0,60,8,0];
+Object.defineProperty(TIME,3,{get:hardMs});   // Hard: time from the "Hard time (s)" box
+// choose a move for state s at level lv (1..3); tscale shortens thinking time (simulations)
+function aiMove(s,lv,tscale){
+  var ms=legal(s),i,v,best,bi,d,root;
+  if(!ms.length)return null;
+  if(ms.length===1)return ms[0];
+  for(i=0;i<ms.length;i++){var ns=apply(s,ms[i]);if(ns.w===s.turn)return ms[i]}
+  load(s);nodes=0;deadline=Date.now()+1e9;HIS.fill(0);KILL.fill(0);
+  root=ms.map(function(m){return{m:m,v:0,r:Math.random()*NOISE[lv]}});
+  // avoid repeating earlier positions when anything else is as good
+  var seen=new Set();for(var p=s;p;p=p.pr)seen.add(p.k1+":"+p.k2);
+  root.forEach(function(x){make(x.m);x.rep=seen.has(H1+":"+H2)?25:0;unmake(x.m)});
+  if(lv===1){
+    for(i=0;i<root.length;i++){make(root[i].m);v=-qs(-WIN-1,WIN+1,1,0);unmake(root[i].m);root[i].v=v+root[i].r-root[i].rep}
+    best=-1e9;root.forEach(function(x){if(x.v>best){best=x.v;bi=x}});return bi.m}
+  deadline=Date.now()+TIME[lv]*(tscale||1);
+  root.forEach(function(x){make(x.m);x.v=-evaluate();unmake(x.m)});
+  root.sort(function(a,b){return b.v-a.v});
+  var done=null;
+  try{
+    for(d=1;d<=MAXD[lv];d++){
+      var al=-WIN-1,res=[];
+      for(i=0;i<root.length;i++){make(root[i].m);
+        try{var th=al-NOISE[lv]-30;
+          if(i===0)v=-search(d-1,-WIN-1,WIN+1,1);
+          else{v=-search(d-1,-th-1,-th,1);if(v>th)v=-search(d-1,-WIN-1,-th,1)}}finally{unmake(root[i].m)}
+        res.push(v);if(v>al)al=v}
+      for(i=0;i<root.length;i++)root[i].v=res[i];
+      root.sort(function(a,b){return b.v-a.v});done=root[0];LASTD=d;
+      if(al>WIN-1000||al<-WIN+1000)break;
+      if(Date.now()>deadline)break}
+  }catch(e){if(e!==ABORT)throw e}
+  load(s);
+  best=-1e9;bi=root[0];
+  root.forEach(function(x){var t=x.v+(Math.abs(x.v)<WIN-1000?x.r-x.rep:0);if(t>best){best=t;bi=x}});
+  return (done?bi:root[0]).m}
+var sim=null,LOCK=["bk","mode","side","level","hardT","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast"],SIMT=.2;
+function runSim(){   // computer vs computer, to look for first/second-player advantage
+  if(sim){sim.stop=true;return}
+  var me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
+      lv=+$("level").value,done=0,w=[0,0,0],len=0,caps=0,g=newState(),lvName=$("level").options[$("level").selectedIndex].text;
+  LOCK.forEach(function(i){$(i).disabled=true});
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function finish(stopped){
+    sim=null;$("sim").textContent="Simulation";
+    ["bk","mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";
+    var mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games at "+lvName+" level (computer vs computer"+(lv>1?", thinking time cut to "+Math.round(TIME[lv]*SIMT)+" ms a move":"")+"), first "+RND+" moves random, "+(BACK?"Blue moving in and out":"Blue moving inward only")+".\n"+
+      "First player (Black) won "+pc(w[0])+" ("+w[0]+" games, margin ±"+mg+" points at 95% confidence). Second player (Blue) won "+pc(w[1])+" ("+w[1]+" games)."+(w[2]?" Draws: "+w[2]+".":"")+
+      " Average length: "+(done?(len/done).toFixed(0):"n/a")+" moves, "+(done?(caps/done).toFixed(1):"n/a")+" captures per game.";
+    render()}
+  function stepSim(){
+    if(me.stop){finish(true);return}
+    var t0=Date.now(),m,ms;
+    while(Date.now()-t0<40){
+      if(g.w>=0){w[g.w]++;done++;len+=g.n;g=newState();
+        if(done>=TOTALG){finish(false);return}
+        continue}
+      if(g.n<RND){ms=legal(g);m=ms[Math.floor(Math.random()*ms.length)]}
+      else m=aiMove(g,lv,SIMT);
+      g=apply(g,m);if(g.mv.cap>=0)caps++;
+      if(lv>1)break}
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG+" (move "+g.n+" of game "+(done+1)+")";
+    setTimeout(stepSim,0)}
+  stepSim()}
+
+/* =============================== 3. INTERFACE =============================== */
+var hist,redo=[],view=null,over,busy,note="",sel=-1;   // view: null = live position, otherwise the index being reviewed
+var GOLD="#e0a800",GREEN="#2e9e4f",CAPC="#f07a2a",SELC="#fff3c4",
+    TEAL="#86bdbb",CREAM="#f3ecda",RED="#d4553f",INK="#1d1b19",NR=.31,PR=.3,KR=2.2;
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";sel=-1;render()}
+function unlock(dir){
+  var Ln_=line(),k=view,j;
+  if($("mode").value==="ai"){
+    j=k;while(j>=0&&j<Ln_.length&&Ln_[j].w<0&&Ln_[j].turn!==+$("side").value)j+=dir;
+    if(j>=0&&j<Ln_.length)k=j}
+  hist=Ln_.slice(0,k+1);redo=Ln_.slice(k+1).reverse();view=null;note="";sel=-1;over=false;render();maybeAI()}
+function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").value}
+function start(){
+  BACK=$("bk").value==="1";rulesHTML();
+  $("gsub").textContent=GAME.subtitle();
+  hist=[newState()];redo=[];view=null;note="";sel=-1;$("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI()}
+function f3(v){return Math.round(v*1000)/1000}
+// geometry: Kraton centre at (0,0), y downward; spoke s at angle 155°-16.25°·s, point r at radius 2.1+r
+var PX=new Float64Array(65),PY=new Float64Array(65);
+function ang(s){return (155-16.25*s)*Math.PI/180}
+(function(){var s,r,k,R,y;
+  for(s=0;s<9;s++)for(r=1;r<=6;r++){R=2.1+r;PX[sn(s,r)]=R*Math.cos(ang(s));PY[sn(s,r)]=R*Math.sin(ang(s))}
+  for(k=1;k<=5;k++){R=2.1+k;y=-.35+.1*k;PX[Ln(k)]=-Math.sqrt(R*R-y*y);PY[Ln(k)]=y;PX[Rn(k)]=-PX[Ln(k)];PY[Rn(k)]=y}
+  PX[K]=0;PY[K]=1.25})();
+function star(x,y,ro,ri,n){var p=[];for(var k=0;k<2*n;k++){var a=-Math.PI/2+k*Math.PI/n,R=k&1?ri:ro;p.push(f3(x+R*Math.cos(a))+","+f3(y+R*Math.sin(a)))}return p.join(" ")}
+var DEFS='<defs>'+
+  '<radialGradient id="gB" cx=".38" cy=".32" r=".75"><stop offset="0" stop-color="#5a5550"/><stop offset=".6" stop-color="#23211f"/><stop offset="1" stop-color="#0d0c0b"/></radialGradient>'+
+  '<radialGradient id="gT" cx=".38" cy=".32" r=".75"><stop offset="0" stop-color="#c4e2de"/><stop offset=".6" stop-color="#7fb2ad"/><stop offset="1" stop-color="#4f817c"/></radialGradient>'+
+  '<filter id="fSh" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx=".03" dy=".06" stdDeviation=".045" flood-color="#000" flood-opacity=".45"/></filter>'+
+  '<clipPath id="cpF"><rect x="-9.15" y="-1.45" width="18.3" height="10.95"/></clipPath><clipPath id="cpK"><circle cx="0" cy="0" r="2.15"/></clipPath>'+
+  '</defs>';
+function piece(x,y,P,r,extra){
+  var e=extra||"";
+  return '<circle cx="'+f3(x)+'" cy="'+f3(y)+'" r="'+f3(r)+'" fill="url(#'+(P?'gT':'gB')+')" stroke="'+(P?'#2f5753':'#000')+'" stroke-width="'+f3(r*.06)+'" filter="url(#fSh)"'+e+'/>'+
+         '<circle cx="'+f3(x)+'" cy="'+f3(y)+'" r="'+f3(r*.72)+'" fill="none" stroke="'+(P?'#e8f5f3':'#8b857c')+'" stroke-opacity=".45" stroke-width="'+f3(r*.05)+'"'+e+'/>'}
+function boardSVG(){
+  var h=[],s,r,k,i,a0,a1,R;
+  // print frame: teal field inside a black and red double rule
+  h.push('<rect x="-9.4" y="-1.7" width="18.8" height="11.45" fill="#ece4cf"/>');
+  h.push('<rect x="-9.25" y="-1.55" width="18.5" height="11.15" fill="none" stroke="'+INK+'" stroke-width=".09"/>');
+  h.push('<rect x="-9.1" y="-1.4" width="18.2" height="10.85" fill="'+TEAL+'" stroke="'+RED+'" stroke-width=".1"/>');
+  h.push('<g clip-path="url(#cpF)">');
+  // cream star-shaped field
+  var pts=[];for(k=5;k>=1;k--)pts.push([PX[Ln(k)],PY[Ln(k)]]);for(k=1;k<=5;k++)pts.push([PX[Rn(k)],PY[Rn(k)]]);
+  for(s=8;s>=0;s--){pts.push([PX[sn(s,6)],PY[sn(s,6)]]);if(s>0){var am=(ang(s)+ang(s-1))/2;pts.push([7.3*Math.cos(am),7.3*Math.sin(am)])}}
+  var pstr=pts.map(function(p){return f3(p[0])+","+f3(p[1])}).join(" ");
+  h.push('<polygon points="'+pstr+'" fill="'+CREAM+'" stroke="#fffaf0" stroke-width=".3" stroke-linejoin="round"/>');
+  h.push('<polygon points="'+pstr+'" fill="none" stroke="'+RED+'" stroke-width=".09" stroke-linejoin="round"/>');
+  // red half circles, each from L r to R r
+  for(r=1;r<=5;r++){R=2.1+r;h.push('<path d="M'+f3(PX[Ln(r)])+' '+f3(PY[Ln(r)])+' A'+R+' '+R+' 0 '+(PY[Ln(r)]<0?1:0)+' 0 '+f3(PX[Rn(r)])+' '+f3(PY[Rn(r)])+'" fill="none" stroke="'+RED+'" stroke-width=".09"/>')}
+  // top rows
+  h.push('<line x1="'+f3(PX[Ln(1)])+'" y1="'+f3(PY[Ln(1)])+'" x2="'+f3(PX[Ln(5)])+'" y2="'+f3(PY[Ln(5)])+'" stroke="'+RED+'" stroke-width=".09"/>');
+  h.push('<line x1="'+f3(PX[Rn(1)])+'" y1="'+f3(PY[Rn(1)])+'" x2="'+f3(PX[Rn(5)])+'" y2="'+f3(PY[Rn(5)])+'" stroke="'+RED+'" stroke-width=".09"/>');
+  // black spokes
+  for(s=0;s<9;s++){var c=Math.cos(ang(s)),sn_=Math.sin(ang(s));
+    h.push('<line x1="'+f3(3.1*c)+'" y1="'+f3(3.1*sn_)+'" x2="'+f3(8.1*c)+'" y2="'+f3(8.1*sn_)+'" stroke="'+INK+'" stroke-width=".12"/>')}
+  // the Kraton
+  h.push('<circle cx="0" cy="0" r="'+(KR+.28)+'" fill="'+TEAL+'"/><circle cx="0" cy="0" r="'+(KR+.28)+'" fill="none" stroke="#8a4a2c" stroke-width=".05"/>');
+  h.push('<circle cx="0" cy="0" r="'+KR+'" fill="#f6f0e0" stroke="'+INK+'" stroke-width=".06"/>');
+  h.push('<text x="0" y=".42" font-size=".72" font-weight="800" font-family="Georgia,serif" text-anchor="middle" dominant-baseline="central" fill="'+RED+'" letter-spacing=".06" pointer-events="none">KRATON</text>');
+  h.push('</g>');
+  // points
+  for(i=0;i<NN;i++){var x=PX[i],y=PY[i],kd=KIND[i];
+    if(kd===4){h.push('<polygon points="'+star(x,y,NR*1.45,NR*1.12,16)+'" fill="'+TEAL+'" stroke="'+INK+'" stroke-width=".035" stroke-linejoin="round"/>');
+      h.push('<circle cx="'+f3(x)+'" cy="'+f3(y)+'" r="'+NR+'" fill="'+TEAL+'" stroke="'+INK+'" stroke-width=".04"/><circle cx="'+f3(x)+'" cy="'+f3(y)+'" r="'+f3(NR*.42)+'" fill="'+INK+'"/>');
+      h.push('<path id="bt'+i+'" d="M'+f3(x-NR*.78)+' '+f3(y)+' A'+f3(NR*.78)+' '+f3(NR*.78)+' 0 0 1 '+f3(x+NR*.78)+' '+f3(y)+'" fill="none"/>');
+      h.push('<text font-size=".14" font-weight="700" fill="'+INK+'" pointer-events="none"><textPath href="#bt'+i+'" startOffset="50%" text-anchor="middle">BENTING</textPath></text>');
+      continue}
+    var fill=kd===0||kd===6?"#fbf8ef":RED;
+    h.push('<circle cx="'+f3(x)+'" cy="'+f3(y)+'" r="'+NR+'" fill="'+fill+'" stroke="'+INK+'" stroke-width=".045"/>');
+    if(kd===5||kd===6)h.push('<circle cx="'+f3(x)+'" cy="'+f3(y)+'" r="'+f3(NR*.45)+'" fill="'+INK+'"/>');
+    if(kd===2)h.push('<circle cx="'+f3(x)+'" cy="'+f3(y)+'" r="'+f3(NR*.28)+'" fill="#fff"/>');
+    if(kd===3){var rot=(ang(SPK[i])*180/Math.PI)-90;h.push('<text x="'+f3(x)+'" y="'+f3(y)+'" font-size=".105" font-weight="600" text-anchor="middle" dominant-baseline="central" fill="'+INK+'" transform="rotate('+f3(rot)+' '+f3(x)+' '+f3(y)+')" pointer-events="none">KAMPONG</text>')}}
+  // coordinates: spoke letters beyond the outer ends, L/R names above the top circles
+  for(s=0;s<9;s++){var cc=Math.cos(ang(s)),ss=Math.sin(ang(s));
+    h.push('<text x="'+f3(8.75*cc)+'" y="'+f3(8.75*ss)+'" font-size=".34" font-weight="700" text-anchor="middle" dominant-baseline="central" fill="#1f3a38" pointer-events="none">'+SP.charAt(s)+'</text>')}
+  for(k=1;k<=5;k++){[Ln(k),Rn(k)].forEach(function(n,j){
+    h.push('<text x="'+f3(PX[n])+'" y="'+f3(PY[n]-.5)+'" font-size=".26" font-weight="700" text-anchor="middle" dominant-baseline="central" fill="#1f3a38" pointer-events="none">'+(j?"R":"L")+k+'</text>')})}
+  return h.join("")}
+var BOARD=null;
+function render(){
+  var br=browsing(),s=shown(),sd=GAME.sides,h=[],P=s.turn,i,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,mv=s.mv,HL=$("showHL").checked;
+  over=s.w>=0;
+  if(!BOARD)BOARD=boardSVG();
+  var canAct=!br&&!over&&humanTurn()&&!lock,ms=canAct?legal(s):[],tg={},mustCap=ms.length&&mCap(ms[0])>=0;
+  ms.forEach(function(m){if(mFrom(m)===sel)tg[mTo(m)]=m});
+  h.push('<svg viewBox="-9.4 -1.7 18.8 11.45" role="img" aria-label="Atchin board" font-family="system-ui,sans-serif">'+DEFS+BOARD);
+  for(i=0;i<NN;i++)if(s.b[i])h.push(piece(PX[i],PY[i],s.b[i]-1,PR,' pointer-events="none"'));
+  if(s.w===1&&mv&&mv.to===K)h.push(piece(0,1.25,1,PR*1.15,' pointer-events="none"'));
+  if(HL){
+    if(canAct&&mustCap){var cf={};ms.forEach(function(m){cf[mFrom(m)]=1});
+      Object.keys(cf).forEach(function(c){c=+c;if(c!==sel)h.push('<circle cx="'+f3(PX[c])+'" cy="'+f3(PY[c])+'" r=".42" fill="none" stroke="'+CAPC+'" stroke-width=".06" stroke-dasharray=".1 .07" pointer-events="none"/>')})}
+    if(mv){var tx=mv.to===K?0:PX[mv.to],ty=mv.to===K?1.25:PY[mv.to];
+      h.push('<circle cx="'+f3(tx)+'" cy="'+f3(ty)+'" r=".4" fill="none" stroke="'+GOLD+'" stroke-width=".07" pointer-events="none"/>');
+      h.push('<circle cx="'+f3(PX[mv.from])+'" cy="'+f3(PY[mv.from])+'" r=".1" fill="'+GOLD+'" stroke="#6b5400" stroke-width=".02" pointer-events="none"/>')}
+    if(sel>=0)h.push('<circle cx="'+f3(PX[sel])+'" cy="'+f3(PY[sel])+'" r=".41" fill="none" stroke="#3b2a10" stroke-opacity=".55" stroke-width=".12" pointer-events="none"/><circle cx="'+f3(PX[sel])+'" cy="'+f3(PY[sel])+'" r=".41" fill="none" stroke="'+SELC+'" stroke-width=".06" pointer-events="none"/>');
+  }
+  // click targets: every point (and the Kraton); targets carry a dot and a hover preview
+  for(i=0;i<=NN;i++){
+    var m=tg[i],x=f3(PX[i]),y=f3(PY[i]),hr=i===K?KR:.44;
+    if(m!==undefined){
+      var c=mCap(m),pv='<g class="pv" pointer-events="none">'+piece(PX[i],PY[i],P,PR*.92,' fill-opacity=".8" stroke-opacity=".8"')+'</g>';
+      h.push('<g class="sl" data-i="'+i+'">'+(HL?pv:''));
+      if(HL){h.push('<circle cx="'+x+'" cy="'+y+'" r=".12" fill="'+GREEN+'" fill-opacity=".9" stroke="#fff" stroke-opacity=".7" stroke-width=".025" pointer-events="none"/>');
+        if(c>=0)h.push('<circle cx="'+f3(PX[c])+'" cy="'+f3(PY[c])+'" r=".39" fill="none" stroke="'+CAPC+'" stroke-width=".07" pointer-events="none"/>')}
+      h.push('<circle cx="'+(i===K?0:x)+'" cy="'+(i===K?0:y)+'" r="'+hr+'" fill="#000" fill-opacity="0"/></g>')}
+    else if(i<NN)h.push('<circle class="ce" data-i="'+i+'" cx="'+x+'" cy="'+y+'" r="'+hr+'" fill="#000" fill-opacity="0"/>')}
+  h.push('</svg>');
+  $("board").innerHTML=h.join("");
+  var names=sd.map(function(x){return x.name}),st;
+  for(i=0;i<2;i++){var t=GAME.stats(s,i);$("s"+i).textContent=t.big;$("d"+i).textContent=t.text;
+    $("p"+i).className="pl"+(!over&&s.turn===i?" on":"")}
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)st=s.w===2?"Game over: draw.":"Game over: "+names[s.w]+" wins.";
+  else if(!humanTurn())st=names[P]+" to move (computer thinking…)";
+  else if(sel>=0)st=names[P]+": click a green dot to move the selected piece, or select another piece.";
+  else st=names[P]+" to move"+(mustCap?": a piece on a Benting must capture.":": select a piece.");
+  $("status").textContent=st;
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT}
+function play(ns){hist.push(ns);redo=[];note="";sel=-1;render();maybeAI()}
+function click(i){
+  if(over||busy||browsing()||!humanTurn())return;
+  var s=cur(),ms=legal(s),k;note="";
+  if(sel>=0)for(k=0;k<ms.length;k++){var m=ms[k];if(mTo(m)===i&&mFrom(m)===sel){play(apply(s,m));return}}
+  if(i<NN&&s.b[i]===s.turn+1){
+    if(sel===i)sel=-1;
+    else{sel=i;if(!ms.some(function(m){return mFrom(m)===i}))note=mCap(ms[0])>=0?"A capture is compulsory: move a piece that can capture.":"That piece has no legal move."}}
+  else sel=-1;
+  render()}
+function maybeAI(){
+  if(over)return;
+  if($("mode").value!=="ai"||cur().turn===+$("side").value)return;
+  busy=true;render();
+  setTimeout(function(){
+    var c=cur(),m=aiMove(c,+$("level").value);busy=false;
+    if(m!=null){hist.push(apply(c,m));redo=[]}
+    render();maybeAI()},60)}
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+function li(x){return"<li>"+(typeof x==="string"?x:x.t+"<ul>"+x.sub.map(li).join("")+"</ul>")+"</li>"}
+function rulesHTML(){$("rules").innerHTML=GAME.rules().map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("")}
+rulesHTML();
+$("side").innerHTML=GAME.sides.map(function(x,i){return'<option value="'+i+'">You are '+x.name+(i?"":" (first)")+'</option>'}).join("");
+for(var i=0;i<2;i++)$("n"+i).textContent=GAME.sides[i].name;
+$("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
+$("new").onclick=start;$("sim").onclick=runSim;$("showHL").onchange=render;
+$("mode").onchange=$("side").onchange=$("bk").onchange=start;
+function aiSide(){return $("mode").value==="ai"&&cur().turn!==+$("side").value}
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  hist.push(redo.pop());
+  while(redo.length&&aiSide())hist.push(redo.pop());
+  note="";sel=-1;render()};
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;note="";sel=-1;render();maybeAI()};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+if(typeof window!=="undefined"&&window.__AT_TEST)window.__AT={setBack:function(v){BACK=v},newState:newState,legal:legal,apply:apply,aiMove:aiMove,cn:cn,depth:function(){return LASTD},nodes:function(){return nodes},ADJB:ADJB,ADJU:ADJU,RJ:RJ,SJ:SJ,KIND:KIND};
+start();
+})();
+
+document.getElementById("hardT").onchange=function(){this.value=hardSecs()};
+</script>
+</body>
+</html>

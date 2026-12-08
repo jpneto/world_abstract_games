@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Chase</title>
+<meta name="claude:search" content="Chase is an abstract strategy board game played in the browser against other people or the computer at Easy, Medium or Hard level. Click pieces or cells on the board to move; the page shows the rules, board coordinates, move history with undo and redo, and a computer-vs-computer simulation tool.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
 <style>
 :root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--cell:#dfe3cf;--edge:#b9bfa3;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
@@ -57,6 +58,7 @@ details li{margin:4px 0}
 <div class="bar">
   <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
   <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <label class="f" title="Maximum thinking time per move for the Hard level, 1 to 60 seconds">Hard time (s) <input id="hardT" type="number" min="1" max="60" step="1" value="5"></label>
   <select id="side" aria-label="Your side"></select>
   <button class="ctl primary" id="new">New game</button>
   <button class="ctl" id="undo">Undo</button>
@@ -91,6 +93,10 @@ details li{margin:4px 0}
 </div>
 </main>
 <script>
+// the Hard level's thinking time comes from the "Hard time (s)" box: 1 to 60 seconds (an empty or invalid box means 5)
+function hardSecs(){var e=document.getElementById("hardT"),v=e?parseFloat(e.value):5;if(!isFinite(v))v=5;return Math.max(1,Math.min(60,v))}
+function hardMs(){return hardSecs()*1000-300}   // 0.3 s kept back for drawing the move
+
 (function(){
 /* =====================================================================
    1. GAME DEFINITION  - Chase rules, cylindrical hex geometry, move generation and execution
@@ -242,7 +248,7 @@ function apply(s,m,fast){
   ns=mk(b,Q,{f:m.f,to:m.to,path:m.path,ex:exits},txt);ns.cap=cap;ns.gain=exits.length>1?1:0;
   if(cap){
     if(count(b,Q)<=MAXD-6){ns.w=P;ns.ev=txt+(fast?"":" "+nameOf(Q)+" is down to "+count(b,Q)+" dice and cannot reach 25: "+nm+" wins!");}
-    else{r=resolve(b,Q,cap,lg);ns.pend=r.pend;ns.cand=r.cand;
+    else{r=resolve(b,Q,cap,lg);ns.pend=r.pend;ns.cand=r.cand;if(lg&&r.cand)ns.auto=lg.slice();
       if(!fast){if(lg.length)ns.ev+=" "+nameOf(Q)+" raises "+lg.join(", ")+".";
         if(r.cand)ns.ev+=" "+nameOf(Q)+" must place "+r.pend+" more point"+(r.pend>1?"s":"")+" on one of its "+(b[r.cand[0]]*(Q?-1:1))+"s.";}}
   }
@@ -287,6 +293,7 @@ function ev(s){   // value for the side to move
   return sc;
 }
 var NOISE=[0,90,8,1.5],TIME=[0,0,0,2200],QD=[0,2,4,6],nodes=0,deadline=1e18,abort=false,qdep=4;
+Object.defineProperty(TIME,3,{get:hardMs});   // Hard: time from the "Hard time (s)" box
 function child(m,s){return m.ns||apply(s,m,true)}
 function term(s,ply){return s.w===2?0:s.w===s.turn?1e4-ply:-(1e4-ply)}
 function tactical(s,m){
@@ -342,7 +349,7 @@ function aiMove(s){
   best=-1e9;ms.forEach(function(m){if(m.v+m.r>best){best=m.v+m.r;pick=m}});
   return{m:pick.m,ns:apply(s,pick.m)};
 }
-var sim=null,LOCK=["mode","side","level","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast"];
+var sim=null,LOCK=["mode","side","level","hardT","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast"];
 function runSim(){   // computer vs computer, to look for first/second-player advantage
   if(sim){sim.stop=true;return}
   var CAP=300,me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
@@ -353,7 +360,7 @@ function runSim(){   // computer vs computer, to look for first/second-player ad
   function finish(stopped){
     sim=null;$("sim").textContent="Simulation";
     ["mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
-    $("level").disabled=$("side").disabled=$("mode").value==="2p";
+    $("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";
     var mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
     var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
     $("simout").textContent=(stopped?"Stopped after ":"")+done+" games at "+lvName+" level (computer vs computer), first "+RND+" moves random.\n"+
@@ -405,7 +412,7 @@ function unlock(dir){
 function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").value}
 function start(){
   $("gsub").textContent=GAME.subtitle();
-  hist=[newState()];redo=[];view=null;note="";sel=-1;pick=null;$("level").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  hist=[newState()];redo=[];view=null;note="";sel=-1;pick=null;$("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
   render();maybeAI();
 }
 function cx(i){var r=Math.floor(i/NC);return (i%NC+(r%2===0?.5:0))*SQ}
@@ -501,7 +508,7 @@ function render(){
   if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
   else if(over)st=s.w===2?"Game over: draw.":"Game over: "+names[s.w]+" wins.";
   else if(!humanTurn())st=names[P]+" to move (computer thinking…)";
-  else if(s.cand)st=names[P]+": choose which of your "+Math.abs(s.b[s.cand[0]])+"s takes the "+s.pend+" captured point"+(s.pend>1?"s":"")+".";
+  else if(s.cand)st=names[P]+" lost "+(s.cap||s.pend)+" points"+(s.auto&&s.auto.length?"; your lowest die was raised first ("+s.auto.join(", ")+")":"")+". Now choose which of your "+Math.abs(s.b[s.cand[0]])+"s takes the "+s.pend+" remaining point"+(s.pend>1?"s":"")+".";
   else if(pick)st=names[P]+": choose an option below.";
   else if(sel>=0)st=names[P]+": move the "+Math.abs(s.b[sel])+" on "+hn(sel)+", or pick a neighbour to exchange with.";
   else st=names[P]+" to move: pick one of your dice.";
@@ -578,6 +585,8 @@ $("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
 $("nLast").onclick=function(){goto(hist.length-1+redo.length)};
 start();
 })();
+
+document.getElementById("hardT").onchange=function(){this.value=hardSecs()};
 </script>
 </body>
 </html>

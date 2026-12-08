@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Hex</title>
+<meta name="claude:search" content="Hex is an abstract strategy board game played in the browser against other people or the computer at Easy, Medium or Hard level. Click pieces or cells on the board to move; the page shows the rules, board coordinates, move history with undo and redo, and a computer-vs-computer simulation tool.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
 <style>
 :root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--cell:#e6e0d2;--grid:#b4ab97;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
@@ -64,6 +65,7 @@ details li{margin:4px 0}
 <div class="bar">
   <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
   <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <label class="f" title="Maximum thinking time per move for the Hard level, 1 to 60 seconds">Hard time (s) <input id="hardT" type="number" min="1" max="60" step="1" value="5"></label>
   <select id="side" aria-label="Your side"></select>
   <button class="ctl primary" id="new">New game</button>
   <button class="ctl" id="undo">Undo</button>
@@ -102,6 +104,10 @@ details li{margin:4px 0}
 </div>
 </main>
 <script>
+// the Hard level's thinking time comes from the "Hard time (s)" box: 1 to 60 seconds (an empty or invalid box means 5)
+function hardSecs(){var e=document.getElementById("hardT"),v=e?parseFloat(e.value):5;if(!isFinite(v))v=5;return Math.max(1,Math.min(60,v))}
+function hardMs(){return hardSecs()*1000-300}   // 0.3 s kept back for drawing the move
+
 (function(){
 /* =====================================================================
    1. GAME DEFINITION  - Hex rules (standard with swap, Chameleon, 12* Hex), board geometry, connection test, moves
@@ -254,9 +260,10 @@ function cands(s,k,nz){
   out.sort(function(a,b){return b.v-a.v});
   return out.slice(0,k)}
 /* Levels: Easy looks one move ahead. Medium and Hard use iterative deepening: depth 2, 3, 4… with each completed
-   depth reordering the root moves for the next; Medium stops at depth 4 or 1.5 s, Hard at depth 8 or 2.5 s (an
+   depth reordering the root moves for the next; Medium stops at depth 4 or 1.5 s, Hard at depth 12 or the "Hard time (s)" box (an
    unfinished depth is discarded). Widths per remaining depth: BEAM. */
-var ROOT=[0,10,10,10],BEAM=[0,10,8,6,6,6],NOISE=[0,1.2,.25,.08],DMAX=[0,1,4,8],TBUD=[0,0,1500,2500],DL=0,ABORT={};
+var ROOT=[0,10,10,10],BEAM=[0,10,8,6,6,6],NOISE=[0,1.2,.25,.08],DMAX=[0,1,4,12],TBUD=[0,0,1500,2500],DL=0,ABORT={};
+Object.defineProperty(TBUD,3,{get:hardMs});   // Hard: time from the "Hard time (s)" box
 function term(ns,d,P){return(ns.w===P?1:-1)*(1000+d)}
 function nega(s,d,al,be){   // value for the player to move (a 12* second stone keeps the same player on move)
   if(d===0)return ev(s);
@@ -288,7 +295,7 @@ function aiMove(s){
       if(best>=1000||Date.now()-t0>TBUD[lv]*.35)break}   // won, or the next depth would not finish in time
     catch(e){if(e!==ABORT)throw e;break}}
   return pick.ns}
-var sim=null,LOCK=["size","vr","mode","side","level","new","undo","redo","swap","cR","cB","simN","simR","nFirst","nPrev","nNext","nLast"];
+var sim=null,LOCK=["size","vr","mode","side","level","hardT","new","undo","redo","swap","cR","cB","simN","simR","nFirst","nPrev","nNext","nLast"];
 function runSim(){   // computer vs computer, to look for first/second-player advantage
   if(sim){sim.stop=true;return}
   var CAP=NN+5,me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?1:+$("simR").value)),
@@ -299,7 +306,7 @@ function runSim(){   // computer vs computer, to look for first/second-player ad
   function finish(stopped){
     sim=null;$("sim").textContent="Simulation";
     ["size","vr","mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
-    $("level").disabled=$("side").disabled=$("mode").value==="2p";
+    $("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";
     var mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
     var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
     $("simout").textContent=(stopped?"Stopped after ":"")+done+" games of "+VNAME[VAR]+" on "+N+"×"+N+" at "+lvName+" level (computer vs computer), first "+RND+" moves random.\n"+
@@ -346,7 +353,7 @@ function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").valu
 function start(){
   build(+$("size").value);VAR=+$("vr").value;
   $("gsub").textContent=GAME.subtitle();
-  hist=[newState()];redo=[];view=null;note="";pickOther=false;$("level").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  hist=[newState()];redo=[];view=null;note="";pickOther=false;$("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
   render();maybeAI()}
 function px(r,k){return k+r/2}
 function py(r){return r*HH}
@@ -461,6 +468,8 @@ $("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
 $("nLast").onclick=function(){goto(hist.length-1+redo.length)};
 start();
 })();
+
+document.getElementById("hardT").onchange=function(){this.value=hardSecs()};
 </script>
 </body>
 </html>

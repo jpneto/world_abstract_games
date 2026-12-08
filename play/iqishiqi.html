@@ -55,6 +55,7 @@ details li{margin:4px 0}
 <div class="bar">
   <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
   <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <label class="f" title="Maximum thinking time per move for the Hard level, 1 to 60 seconds">Hard time (s) <input id="hardT" type="number" min="1" max="60" step="1" value="5"></label>
   <select id="side" aria-label="Your colour"><option value="0">You play Red (first)</option><option value="1">You play Blue</option></select>
 </div>
 <div class="bar">
@@ -84,6 +85,19 @@ details li{margin:4px 0}
 </div>
 </main>
 <script>
+// the Hard level's thinking time comes from the "Hard time (s)" box: 1 to 60 seconds (an empty or invalid box means 5)
+function hardSecs(){var e=document.getElementById("hardT"),v=e?parseFloat(e.value):5;if(!isFinite(v))v=5;return Math.max(1,Math.min(60,v))}
+function hardMs(){return hardSecs()*1000-300}   // 0.3 s kept back for drawing the move
+var HDL=0,HT0=0,HTO={};   // Hard: deadline and start time of the extra, deeper search
+function hardDeepen(L,f,d0,pick,dmax){   // Hard: after the normal search (depth d0), search one ply deeper at a time while the "Hard time (s)" box allows
+  var T=hardMs(),d,i,v,b,bp;HDL=HT0+T;
+  try{for(d=d0+1;d<=(dmax||d0+12);d++){
+      if(Date.now()-HT0>T/3)break;   // the next depth would not finish in time
+      b=-1e9;bp=null;
+      for(i=0;i<L.length;i++){v=f(L[i],d);if(v>b){b=v;bp=L[i]}}
+      pick=bp}}
+  catch(e){if(e!==HTO)throw e}
+  HDL=0;return pick}
 (function(){
 /* =====================================================================
    1. GAME DEFINITION  - Iqishiqi rules and move generation
@@ -162,6 +176,7 @@ function ev(b,p){return DIST[1-p][b]-DIST[p][b]}
 function stat(m,p){var e=EDG[m.to];if(e.length)return(e.length>1||e[0]%2===p)?1e5:-1e5;return ev(m.to,p)+Math.random()*.3}
 function ranked(s){var p=s.turn;return moves(s).map(function(m){return{m:m,v:stat(m,p)}}).sort(function(a,b){return b.v-a.v})}
 function nm(s,d,al,be,K){
+  if(HDL&&Date.now()>HDL)throw HTO;
   var mv=moves(s);if(!mv.length)return -1e5-d;
   if(d===0)return ev(s.ball,s.turn);
   var sc=ranked(s),best=-1e9,i,v;
@@ -171,6 +186,7 @@ function nm(s,d,al,be,K){
   for(i=0;i<sc.length;i++){v=-nm(apply(s,sc[i].m),d-1,-be,-al,K);if(v>best)best=v;if(v>al)al=v;if(al>=be)break}
   return best}
 function aiMove(s){
+  HT0=Date.now();
   var lv=+$("level").value,sc=ranked(s),i,v,best=-1e9,pick=null;
   if(sc[0].v>=1e5)return sc[0].m;
   var safe=sc.filter(function(x){return x.v>-1e5});if(!safe.length)return sc[0].m;
@@ -178,20 +194,21 @@ function aiMove(s){
   var D=lv===2?3:5,K=lv===2?8:6;
   safe.slice(0,lv===2?12:10).forEach(function(x){
     v=-nm(apply(s,x.m),D-1,-1e9,-best,K)+Math.random()*.01;if(v>best){best=v;pick=x.m}});
+  if(lv===3&&!sim)pick=hardDeepen(safe.slice(0,10),function(x,d){return -nm(apply(s,x.m),d-1,-1e9,1e9,K)+Math.random()*.01},5,{m:pick},14).m;
   return pick}
 var sim=null;
 function runSim(){   // computer vs computer, to look for first/second-player advantage
   if(sim){sim.stop=true;return}
   var CAP=400,me=sim={stop:false},TOTAL=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?2:+$("simR").value)),
       done=0,wins=[0,0],un=0,g=null,plies=0,len=0,lvName=$("level").options[$("level").selectedIndex].text,
-      ids=["mode","side","level","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast","showHL"];
+      ids=["mode","side","level","hardT","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast","showHL"];
   ids.forEach(function(i){$(i).disabled=true});
   $("sim").textContent="Stop simulation";
   $("simout").textContent="Simulating at "+lvName+" level\u2026 0/"+TOTAL;
   function fin(stopped){
     sim=null;$("sim").textContent="Simulation";
     $("mode").disabled=$("new").disabled=$("simN").disabled=$("simR").disabled=false;
-    $("level").disabled=$("side").disabled=$("mode").value==="2p";
+    $("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";
     var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
     $("simout").textContent=(stopped?"Stopped after ":"")+done+" games at "+lvName+" level (computer vs computer), first "+RND+" moves random.\nRed won "+pc(wins[0])+", Blue won "+pc(wins[1])+". Average game length: "+(done?(len/done).toFixed(0):"n/a")+" turns."+(un?" Unfinished (stopped at "+CAP+" turns): "+un+".":"");
     render()}
@@ -227,7 +244,7 @@ function isHuman(s){return!isAI()||s.turn===hc()}
 function pname(c){return isAI()?(c===hc()?"You":"Computer"):GAME.sides[c].name}
 function pverb(c,a,b){return pname(c)==="You"?b:a}
 function start(){
-  hist=[newGame()];redo=[];view=null;note="";pend=-1;$("level").disabled=$("side").disabled=!isAI();over=false;busy=false;
+  hist=[newGame()];redo=[];view=null;note="";pend=-1;$("level").disabled=$("hardT").disabled=$("side").disabled=!isAI();over=false;busy=false;
   render();maybeAI()}
 var SQ=Math.sqrt(3);
 function X(i){return SQ*(Q[i]+RR[i]/2)}
@@ -326,6 +343,8 @@ $("undo").onclick=function(){
   over=false;note="";pend=-1;render()};
 start();
 })();
+
+document.getElementById("hardT").onchange=function(){this.value=hardSecs()};
 </script>
 </body>
 </html>

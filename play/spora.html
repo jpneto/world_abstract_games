@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Spora</title>
+<meta name="claude:search" content="Spora is an abstract strategy board game played in the browser against other people or the computer at Easy, Medium or Hard level. Click pieces or cells on the board to move; the page shows the rules, board coordinates, move history with undo and redo, and a computer-vs-computer simulation tool.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
 <style>
 :root{--bg:#f1efe9;--ink:#211f1b;--mute:#6a655b;--hi:#e0491b;--panel:#fff;--line:#cfc8b8;
@@ -54,6 +55,7 @@ details li{margin:4px 0}
 <div class="bar">
   <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
   <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <label class="f" title="Maximum thinking time per move for the Hard level, 1 to 60 seconds">Hard time (s) <input id="hardT" type="number" min="1" max="60" step="1" value="5"></label>
   <select id="side" aria-label="Your colour"><option value="0" selected>You play Black (moves first)</option><option value="1">You play White</option></select>
 </div>
 <div class="bar">
@@ -88,6 +90,9 @@ details li{margin:4px 0}
 </div>
 </main>
 <script>
+// the Hard level's thinking time comes from the "Hard time (s)" box: 1 to 60 seconds (an empty or invalid box means 5)
+function hardSecs(){var e=document.getElementById("hardT"),v=e?parseFloat(e.value):5;if(!isFinite(v))v=5;return Math.max(1,Math.min(60,v))}
+function hardMs(){return hardSecs()*1000-300}   // 0.3 s kept back for drawing the move
 (function(){
 /* 1. GAME DEFINITION (rules, move generation)  2. ENGINE (computer, simulation)  3. INTERFACE (SVG board, clicks)
    Board: N x N intersections (N = 13, 15, 19 or 25), cell index c = y*N + x with y counted from the top. Points are named
@@ -309,7 +314,7 @@ function aiMove(s,lv){var ms=gen(s),P=s.turn,k,best,n,dd,mx;
   k=kids(s,P);best=k[0].m;
   if(lv===1){for(n=1;n<3&&n<k.length&&k[n].v>k[0].v-1.2;n++);return k[rn(n)].m}
   if(lv===2){BM={2:10,3:8};mx=3;DEAD=Date.now()+(sim?120:1500)}
-  else{BM={2:12,3:10,4:8,5:6};mx=5;DEAD=Date.now()+(sim?300:5000)}
+  else{BM={2:12,3:10,4:8,5:6};mx=sim?5:9;DEAD=Date.now()+(sim?300:hardMs())}   // Hard: deepens while the "Hard time (s)" box allows
   try{for(dd=2;dd<=mx;dd++)best=search(dd,k,P)}catch(e){if(e!==ABORT)throw e}
   DEAD=0;return best}
 var sim=null;
@@ -317,7 +322,7 @@ function runSim(){
   if(sim){sim.stop=true;return}
   var CAP=5000,me=sim={stop:false},TOTAL=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?2:+$("simR").value)),
       done=0,wc=[0,0],un=0,g=null,plies=0,len=0,mar=0,lvName=$("level").options[$("level").selectedIndex].text,
-      ids=["nFirst","nPrev","nNext","nLast","mode","side","level","size","new","undo","redo","skip","simN","simR"];
+      ids=["nFirst","nPrev","nNext","nLast","mode","side","level","hardT","size","new","undo","redo","skip","simN","simR"];
   ids.forEach(function(i){$(i).disabled=true});
   resetSel();
   $("sim").textContent="Stop simulation";
@@ -325,7 +330,7 @@ function runSim(){
   function fin(stopped){
     sim=null;$("sim").textContent="Simulation";
     $("mode").disabled=$("new").disabled=$("size").disabled=$("simN").disabled=$("simR").disabled=false;
-    $("level").disabled=$("side").disabled=$("mode").value==="2p";
+    $("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";
     var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
     $("simout").textContent=(stopped?"Stopped after ":"")+done+" games ("+N+"×"+N+", "+lvName+" level, computer vs computer), first "+RND+" turns random.\nBlack (first player) won "+pc(wc[0])+", White won "+pc(wc[1])+". Average length: "+(done?(len/done).toFixed(0):"n/a")+" moves (drops and sowings); average margin "+(done?(mar/done).toFixed(1):"n/a")+" points."+(un?" Unfinished (over "+CAP+" moves): "+un+".":"");
     render()}
@@ -378,7 +383,7 @@ function pname(c){return isAI()?(c===hc()?"You":"Computer"):NAMES[c]}
 function pverb(c,a,b){return pname(c)==="You"?b:a}
 function resetSel(){SEL=-1;K=0;PATH=[]}
 function pdMove(s){return PD?gen(s).filter(function(x){return x.t===PD.t&&x.n===PD.n})[0]:null}
-function start(){setup(+$("size").value);hist=[newGame()];redo=[];view=null;note="";resetSel();PD=null;$("level").disabled=$("side").disabled=!isAI();over=false;busy=false;
+function start(){setup(+$("size").value);hist=[newGame()];redo=[];view=null;note="";resetSel();PD=null;$("level").disabled=$("hardT").disabled=$("side").disabled=!isAI();over=false;busy=false;
   $("rules").innerHTML=GAME.rules().map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
   render();maybeAI()}
 // sowings of the stack on f with k pieces whose path starts with PATH
@@ -505,6 +510,8 @@ $("undo").onclick=function(){
   over=false;note="";resetSel();PD=null;render()};
 start();
 })();
+
+document.getElementById("hardT").onchange=function(){this.value=hardSecs()};
 </script>
 </body>
 </html>

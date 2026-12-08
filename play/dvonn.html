@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Dvonn</title>
+<title>DVONN</title>
 <meta name="claude:search" content="A two-player abstract stacking game on a 49-point hexagonal-lattice board, played against the computer or a friend. Players first fill the board with ivory, black and burgundy checker-like pieces, then move stacks exactly as far as they are tall; stacks cut off from the burgundy pieces are removed. Drawn in a tilted isometric view with undo, history and three computer levels.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
 <style>
@@ -57,6 +57,7 @@ details li{margin:4px 0}
 <div class="bar">
   <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
   <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <label class="f" title="Maximum thinking time per move for the Hard level, 1 to 60 seconds">Hard time (s) <input id="hardT" type="number" min="1" max="60" step="1" value="5"></label>
   <select id="side" aria-label="Your side"></select>
   <button class="ctl primary" id="new">New game</button>
   <button class="ctl" id="undo">Undo</button>
@@ -90,6 +91,10 @@ details li{margin:4px 0}
 </div>
 </main>
 <script>
+// the Hard level's thinking time comes from the "Hard time (s)" box: 1 to 60 seconds (an empty or invalid box means 5)
+function hardSecs(){var e=document.getElementById("hardT"),v=e?parseFloat(e.value):5;if(!isFinite(v))v=5;return Math.max(1,Math.min(60,v))}
+function hardMs(){return hardSecs()*1000-300}   // 0.3 s kept back for drawing the move
+
 (function(){
 /* =====================================================================
    1. GAME DEFINITION  - rules, hex-lattice geometry, placement and stacking moves, cut-off removal
@@ -110,11 +115,13 @@ var $=function(i){return document.getElementById(i)};
 var NP=49,PQ=[],PR=[],PX=[],GRID,NB,NBC,RAY,DIST,MAXD=10,PLACE=63;
 var DQ=[1,-1,0,1,0,-1],DR=[0,0,1,1,-1,-1];
 var GAME={
-  title:"Dvonn",
-  subtitle:function(){return "Dvonn is a game designed by Kris Burm (2001). A stacking game for two on a 49-point board. Fill the board, then stack: a stack moves as far as it is tall, and anything that loses touch with the three burgundy pieces is removed. The bigger total under your colour wins."},
+  title:"DVONN",
+  subtitle:function(){return "A stacking game for two on a 49-point board. Fill the board, then stack: a stack moves as far as it is tall, and anything that loses touch with the three burgundy pieces is removed. The bigger total under your colour wins."},
   sides:[{name:"White",top:"#f1e8d0",side:"#d4c49d",edge:"#7f6d48",ring:"#c9b78c"},{name:"Black",top:"#34302d",side:"#1d1b1a",edge:"#000",ring:"#57524d"}],
   red:{name:"Burgundy",top:"#93283a",side:"#6a1626",edge:"#360910",ring:"#b4495a"},
   rules:[
+  {h:"About",items:[
+    "Dvonn is a game designed by Kris Burm (2001)."]},
   {h:"Board and pieces",items:[
     "The board has 49 points in five rows of 9, 10, 11, 10 and 9, each point linked to up to six neighbours. The long sides face the players.",
     "White has 23 white pieces, Black has 23 black pieces, and there are three neutral burgundy pieces. White is the starting player and places two of the burgundy pieces, Black places the third."]},
@@ -278,6 +285,7 @@ function placeScore(s,i,c,L){
 }
 // level settings: maximum depth, node budget, time budget (ms), noise on move values (eval units), placement noise
 var LV=[null,{d:1,nodes:2e4,ms:500,noise:40,pn:3},{d:30,nodes:6e5,ms:2700,noise:3,pn:1},{d:40,nodes:2e6,ms:4700,noise:0,pn:.3}];
+Object.defineProperty(LV[3],"ms",{get:hardMs});Object.defineProperty(LV[3],"nodes",{get:function(){return 2e6*hardSecs()/5}});   // Hard: time from the "Hard time (s)" box (node cap grows with it)
 function aiMove(s,lv,fast){
   var ms=legal(s),P=s.turn,L=LV[lv],i,v,d,al,pick=null,best;
   if(!ms.length)return null;
@@ -307,7 +315,7 @@ function aiMove(s,lv,fast){
   best=-INF;ms.forEach(function(x){if(x.v+x.r>best){best=x.v+x.r;pick=x}});
   return pick;
 }
-var sim=null,LOCK=["mode","side","level","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast"];
+var sim=null,LOCK=["mode","side","level","hardT","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast"];
 function runSim(){   // computer vs computer, to look for first/second-player advantage (each move gets a quarter of the normal thinking budget)
   if(sim){sim.stop=true;return}
   var CAP=400,me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
@@ -318,7 +326,7 @@ function runSim(){   // computer vs computer, to look for first/second-player ad
   function finish(stopped){
     sim=null;$("sim").textContent="Simulation";
     ["mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
-    $("level").disabled=$("side").disabled=$("mode").value==="2p";
+    $("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";
     var mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
     var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
     $("simout").textContent=(stopped?"Stopped after ":"")+done+" games at "+lvName+" level (computer vs computer, a quarter of the normal thinking time per move), first "+RND+" placements random.\n"+
@@ -370,7 +378,7 @@ function unlock(dir){
 function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").value}
 function start(){
   $("gsub").textContent=GAME.subtitle();
-  hist=[newState()];redo=[];view=null;note="";sel=-1;$("level").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  hist=[newState()];redo=[];view=null;note="";sel=-1;$("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
   render();maybeAI();
 }
 function sx(i){return PX[i]}
@@ -399,7 +407,7 @@ function baseRing(h,i,col,w,dash,fill){h.push('<ellipse cx="'+sx(i)+'" cy="'+sy(
 function render(){
   var br=browsing(),s=shown(),sd=GAME.sides,h=[],P=s.turn,i,k,d,j,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,mv=s.mv,HL=$("showLast").checked;
   over=s.w>=0;
-  h.push('<svg viewBox="-3.4 -3.3 26.6 10.3" role="img" aria-label="Dvonn board">');
+  h.push('<svg viewBox="-3.4 -3.3 26.6 10.3" role="img" aria-label="DVONN board">');
   // board slab with a visible front edge
   var y5=0,y3=2*RY,y1=4*RY,poly=[[.4,y5-1.05],[19.6,y5-1.05],[21.8,y3],[19.6,y1+1.05],[.4,y1+1.05],[-1.8,y3]];
   function pts(dy){return poly.map(function(p){return p[0]+","+(p[1]+dy)}).join(" ")}
@@ -509,6 +517,8 @@ $("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
 $("nLast").onclick=function(){goto(hist.length-1+redo.length)};
 start();
 })();
+
+document.getElementById("hardT").onchange=function(){this.value=hardSecs()};
 </script>
 </body>
 </html>

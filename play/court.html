@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Court</title>
+<meta name="claude:search" content="Court is an abstract strategy board game played in the browser against other people or the computer at Easy, Medium or Hard level. Click pieces or cells on the board to move; the page shows the rules, board coordinates, move history with undo and redo, and a computer-vs-computer simulation tool.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
 <style>
 :root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--cell:#dfe3cf;--edge:#b9bfa3;--hi:#e0803a;--panel:#fff;--line:#c5cab4;--wood:#dcb875;--sq1:#E5DFD2;--sq2:#C9C0B0;
@@ -52,6 +53,7 @@ details li{margin:4px 0}
 <div class="bar">
   <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
   <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <label class="f" title="Maximum thinking time per move for the Hard level, 1 to 60 seconds">Hard time (s) <input id="hardT" type="number" min="1" max="60" step="1" value="5"></label>
   <select id="side" aria-label="Your side"></select>
   <button class="ctl primary" id="new">New game</button>
   <button class="ctl" id="undo">Undo</button>
@@ -73,6 +75,19 @@ details li{margin:4px 0}
 </div>
 </main>
 <script>
+// the Hard level's thinking time comes from the "Hard time (s)" box: 1 to 60 seconds (an empty or invalid box means 5)
+function hardSecs(){var e=document.getElementById("hardT"),v=e?parseFloat(e.value):5;if(!isFinite(v))v=5;return Math.max(1,Math.min(60,v))}
+function hardMs(){return hardSecs()*1000-300}   // 0.3 s kept back for drawing the move
+var HDL=0,HT0=0,HTO={};   // Hard: deadline and start time of the extra, deeper search
+function hardDeepen(L,f,d0,pick,dmax){   // Hard: after the normal search (depth d0), search one ply deeper at a time while the "Hard time (s)" box allows
+  var T=hardMs(),d,i,v,b,bp;HDL=HT0+T;
+  try{for(d=d0+1;d<=(dmax||d0+12);d++){
+      if(Date.now()-HT0>T/3)break;   // the next depth would not finish in time
+      b=-1e9;bp=null;
+      for(i=0;i<L.length;i++){v=f(L[i],d);if(v>b){b=v;bp=L[i]}}
+      pick=bp}}
+  catch(e){if(e!==HTO)throw e}
+  HDL=0;return pick}
 (function(){
 /* =====================================================================
    1. GAME DEFINITION  - Court rules, move generation, promotion from reserve, win test
@@ -181,7 +196,7 @@ function qs(b,res,t,alpha,beta,ply,qd){var sg=t?-1:1,stand=sg*evalW(b,res);
     undoMove(b,res,t,m,c);
     if(sc>=beta)return sc;if(sc>alpha)alpha=sc}
   return alpha}
-function ab(b,res,t,d,alpha,beta,ply){var sg=t?-1:1,ms=gen(b,res,t);
+function ab(b,res,t,d,alpha,beta,ply){if(HDL&&Date.now()>HDL)throw HTO;var sg=t?-1:1,ms=gen(b,res,t);
   if(!ms.length)return-WIN+ply;
   if(d<=0)return qs(b,res,t,alpha,beta,ply,0);
   order(ms,b);var best=-INF;
@@ -192,6 +207,7 @@ function ab(b,res,t,d,alpha,beta,ply){var sg=t?-1:1,ms=gen(b,res,t);
     if(sc>best)best=sc;if(sc>alpha)alpha=sc;if(alpha>=beta)break}
   return best}
 function aiMove(s){
+  HT0=Date.now();
   var lv=+$("level").value,t=s.turn,sg=t?-1:1,b=s.b.slice(),res=[s.res[0].slice(),s.res[1].slice()],
       D=[0,1,2,4][lv],NZ=[0,90,12,4][lv],ms=order(gen(b,res,t),b),recent=new Set(),p=s,k;
   for(k=0;k<8&&p;k++){recent.add(posKey(p.b,p.res,p.turn));p=p.prev}
@@ -201,20 +217,24 @@ function aiMove(s){
     else{sc=-ab(b,res,1-t,D-1,-INF,-(raw-NZ-40),1);if(recent.has(posKey(b,res,1-t)))sc-=40}
     undoMove(b,res,t,m,c);
     var v=sc+Math.random()*NZ;if(sc>raw)raw=sc;if(v>best){best=v;bm=m}}
+  if(lv===3&&!simulating)bm=hardDeepen(ms,function(m,d){var c=doMove(b,res,t,m),sc;   // Hard: deeper while time allows
+    if(!pawns(b,-sg))sc=WIN;else if(!pawns(b,sg))sc=-WIN;
+    else{sc=-ab(b,res,1-t,d-1,-INF,INF,1);if(recent.has(posKey(b,res,1-t)))sc-=40}
+    undoMove(b,res,t,m,c);return sc+Math.random()*NZ},4,bm,10);
   return apply(s,bm);
 }
 var sim=null;
 function runSim(){   // computer vs computer, to look for first/second-player advantage
   if(sim){sim.stop=true;return}
   var CAP=300,me=sim={stop:false},TOTAL=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
-      done=0,w=[0,0],why={nopawns:0,nomove:0},un=0,g=newState(),plies=0,lvName=$("level").options[$("level").selectedIndex].text,nm=GAME.sides.map(function(x){return x.name}),ids=["mode","side","level","new","undo","redo","simN","simR"];
+      done=0,w=[0,0],why={nopawns:0,nomove:0},un=0,g=newState(),plies=0,lvName=$("level").options[$("level").selectedIndex].text,nm=GAME.sides.map(function(x){return x.name}),ids=["mode","side","level","hardT","new","undo","redo","simN","simR"];
   ids.forEach(function(i){$(i).disabled=true});simulating=true;sel=-1;render();
   $("sim").textContent="Stop simulation";
   $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTAL;
   function fin2(stopped){
     sim=null;simulating=false;$("sim").textContent="Simulation";
     $("mode").disabled=$("new").disabled=$("simN").disabled=$("simR").disabled=false;
-    $("level").disabled=$("side").disabled=$("mode").value==="2p";
+    $("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";
     var fin=done-un,mg=fin?(196*Math.sqrt((w[0]/fin)*(1-w[0]/fin)/fin)).toFixed(1):"0";
     var pc=function(n){return fin?(100*n/fin).toFixed(1)+"%":"n/a"};
     $("simout").textContent=(stopped?"Stopped after ":"")+done+" games at "+lvName+" level (computer vs computer), first "+RND+" moves random.\n"+
@@ -250,7 +270,7 @@ function humanColor(){return+$("side").value}
 function humanTurn(){return $("mode").value==="2p"||cur().turn===humanColor()}
 function flipped(){return $("mode").value==="ai"&&humanColor()===1}
 function start(){
-  hist=[newState()];redo=[];note="";sel=-1;$("level").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  hist=[newState()];redo=[];note="";sel=-1;$("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
   render();maybeAI();
 }
 function X(i){return .5+(flipped()?7-FX[i]:FX[i])}
@@ -346,6 +366,8 @@ $("undo").onclick=function(){
 };
 start();
 })();
+
+document.getElementById("hardT").onchange=function(){this.value=hardSecs()};
 </script>
 </body>
 </html>

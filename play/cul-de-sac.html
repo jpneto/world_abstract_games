@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Cul-de-Sac</title>
+<title>Blockade</title>
+<meta name="claude:search" content="Blockade is an abstract strategy board game played in the browser against other people or the computer at Easy, Medium or Hard level. Click pieces or cells on the board to move; the page shows the rules, board coordinates, move history with undo and redo, and a computer-vs-computer simulation tool.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
 <style>
 :root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--cell:#dfe3cf;--edge:#b9bfa3;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
@@ -54,11 +55,12 @@ details li{margin:4px 0}
 </div>
 <aside class="right">
 <div class="bar">
-  <select id="vr" aria-label="Variant"><option value="0" selected>Cul-de-Sac · 11×14, two pawns each</option><option value="1">Quoridor variant · 9×9, one pawn each</option></select>
+  <select id="vr" aria-label="Variant"><option value="0" selected>Blockade · 11×14, two pawns each</option><option value="1">Quoridor variant · 9×9, one pawn each</option></select>
 </div>
 <div class="bar">
   <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
   <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <label class="f" title="Maximum thinking time per move for the Hard level, 1 to 60 seconds">Hard time (s) <input id="hardT" type="number" min="1" max="60" step="1" value="5"></label>
   <select id="side" aria-label="Your side"></select>
   <button class="ctl primary" id="new">New game</button>
   <button class="ctl" id="undo">Undo</button>
@@ -92,19 +94,33 @@ details li{margin:4px 0}
 </div>
 </main>
 <script>
+// the Hard level's thinking time comes from the "Hard time (s)" box: 1 to 60 seconds (an empty or invalid box means 5)
+function hardSecs(){var e=document.getElementById("hardT"),v=e?parseFloat(e.value):5;if(!isFinite(v))v=5;return Math.max(1,Math.min(60,v))}
+function hardMs(){return hardSecs()*1000-300}   // 0.3 s kept back for drawing the move
+var HDL=0,HT0=0,HTO={};   // Hard: deadline and start time of the extra, deeper search
+function hardDeepen(L,f,d0,pick,dmax){   // Hard: after the normal search (depth d0), search one ply deeper at a time while the "Hard time (s)" box allows
+  var T=hardMs(),d,i,v,b,bp;HDL=HT0+T;
+  try{for(d=d0+1;d<=(dmax||d0+12);d++){
+      if(Date.now()-HT0>T/3)break;   // the next depth would not finish in time
+      b=-1e9;bp=null;
+      for(i=0;i<L.length;i++){v=f(L[i],d);if(v>b){b=v;bp=L[i]}}
+      pick=bp}}
+  catch(e){if(e!==HTO)throw e}
+  HDL=0;return pick}
+
 (function(){
 /* =====================================================================
-   1. GAME DEFINITION  - Cul-de-Sac / Quoridor rules, board geometry, walls, pawn moves
+   1. GAME DEFINITION  - Blockade / Quoridor rules, board geometry, walls, pawn moves
    2. ENGINE           - minimax (beam-limited) computer opponent on shortest-path distances, simulations
    3. INTERFACE        - SVG board, click handling, controls
    Cells c = y*W+x, x = 0..W-1 west to east, y = 0..H-1 north to south (row number = H-y, row 1 in the south).
    Wall centres are the inner grid corners (i,j), i = 1..W-1, j = 1..H-1, index k = (j-1)*(W-1)+(i-1).
    A horizontal wall (o=0) at (i,j) closes the south sides of cells (i-1,j-1) and (i,j-1); a vertical wall (o=1)
    closes the east sides of cells (i-1,j-1) and (i-1,j). bS[c] / bE[c] = 1 when the south / east side of c is closed.
-   A move is {t:0 (pawn) k:pawn index, to:cell, ns} or {t:1 (wall), o, k:centre, ns}. In Cul-de-Sac a turn is two
+   A move is {t:0 (pawn) k:pawn index, to:cell, ns} or {t:1 (wall), o, k:centre, ns}. In Blockade a turn is two
    history steps (pawn move, then wall); in Quoridor it is one (pawn move or wall).
    A state is {pos:pawn cells (first player's pawns first, -1 = removed), hw, vw:wall centres taken, bS, bE,
-               res:walls left [P0 blue/all, P0 green, P1 blue/all, P1 green], turn, ph (0 pawn, 1 wall: Cul-de-Sac only),
+               res:walls left [P0 blue/all, P0 green, P1 blue/all, P1 green], turn, ph (0 pawn, 1 wall: Blockade only),
                w:winner (-1 none, 0, 1, 2 draw), lm:{k,from,to,wall:[o,k]} last turn's actions, ev:text, f:distance fields}.
    ===================================================================== */
 var $=function(i){return document.getElementById(i)};
@@ -112,7 +128,7 @@ var $=function(i){return document.getElementById(i)};
 /* ============================ 1. GAME DEFINITION ============================ */
 var V=0,W,H,NC,NW,NP,DD,HOMES,GOAL,START;
 var VARS=[
-  {name:"Cul-de-Sac",W:11,H:14,np:2,walls:[9,9],
+  {name:"Blockade",W:11,H:14,np:2,walls:[9,9],
    sides:[{name:"Red",color:"#e2392f",dark:"#7a140e",lite:"#ff9b8f",goal:"Yellow’s home spaces"},{name:"Yellow",color:"#f7c62b",dark:"#8a6400",lite:"#fff3b0",goal:"Red’s home spaces"}],
    board:{rim:"#18181a",groove:"#0a0a0b",sq:"#2f2f33",edge:"#3d3d42"},
    wall:[{f:"#5fc4e8",s:"#24819f",n:"blue"},{f:"#22b46a",s:"#0e6e3e",n:"green"}]},
@@ -121,22 +137,22 @@ var VARS=[
    board:{rim:"#4e2112",groove:"#2e1208",sq:"#6c2f1b",edge:"#7d3a23"},
    wall:[{f:"#e8b46c",s:"#9c6a2c",n:"wood"},{f:"#e8b46c",s:"#9c6a2c",n:"wood"}]}];
 var GAME={
-  title:"Cul-de-Sac",
+  title:"Blockade",
   sides:VARS[0].sides,
-  subtitle:function(){return V===0?"Philip Slater’s maze race (1975), also sold as Blockade. 11×14 board, two pawns and 9 blue + 9 green walls each. Reach one of the opponent’s home spaces first."
+  subtitle:function(){return V===0?"Philip Slater’s maze race (1975), also sold as Cul-de-Sac. 11×14 board, two pawns and 9 blue + 9 green walls each. Reach one of the opponent’s home spaces first."
     :"Quoridor variant, after Mirko Marchesi’s game (1997). 9×9 board, one pawn and 10 walls each. Reach the far row first."},
   rules:[
-  {h:"Cul-de-Sac: board and setup",items:[
+  {h:"Blockade: board and setup",items:[
     "An 11×14 board of squares with grooves between them for walls. Red’s home spaces are d4 and h4, Yellow’s are d11 and h11. Each player starts with both pawns on their own home spaces.",
     "Each player has 9 blue walls, which can only be placed horizontally (east–west), and 9 green walls, which can only be placed vertically (north–south). A wall covers the side of exactly two squares and must line up with them.",
     "Red moves first."]},
-  {h:"Cul-de-Sac: a turn",items:[
+  {h:"Blockade: a turn",items:[
     "On your turn you must move one of your pawns and then place one of your walls in any open groove. When you have no walls left you only move a pawn.",
     "A pawn moves two squares in a straight line (forward, backward or sideways) or one square diagonally. Walls may not be in the way: a diagonal step needs at least one of its two L-shaped routes free of walls.",
     "A pawn may jump over another pawn in its way. If the landing square of a straight move is taken by another pawn, the pawn may move just one square instead. Two pawns never share a square.",
     "Walls may not overlap or cross other walls. There must always be at least one open path, however devious, from every pawn to all four home spaces, so a home space can never be closed in by walls.",
     "If you cannot move either pawn you only place a wall; if you can do neither, you pass."]},
-  {h:"Cul-de-Sac: winning",items:[
+  {h:"Blockade: winning",items:[
     "The first player to move a pawn onto either of the opponent’s home spaces wins. The winning move may be one or two squares.",
     "You may not protect a home space by leaving a pawn on it: the winner may move onto an occupied enemy home space and removes the pawn standing there."]},
   {h:"Variant: Quoridor",items:[
@@ -333,6 +349,7 @@ function val1(ns,P){return ns.w>=0?(ns.w===2?0:ns.w===P?1001:-1001):(P===0?1:-1)
 function term(ns,d,P){return ns.w===2?0:(ns.w===P?1:-1)*(1000+d)}
 // value of state s for the player to move (the wall step of a Blockade turn keeps the same player on move)
 function nega(s,d,al,be){
+  if(HDL&&Date.now()>HDL)throw HTO;
   if(s.w>=0)return term(s,d,s.turn);
   if(d===0)return (s.turn===0?1:-1)*ev(s);
   var ms=legal(s,true),best=-1e9,P=s.turn,i,v;
@@ -348,6 +365,7 @@ function child(ns,d,al,be,P){return ns.w>=0?term(ns,d,P):ns.turn===P?nega(ns,d,a
 // penalised, so the computer does not shuffle back and forth to dodge walls it fears just beyond its search horizon.
 var REP=14,REPN=8;
 function aiMove(s,lv,past){
+  HT0=Date.now();
   var ms=legal(s,false),P=s.turn,best=-1e9,pick=null,i,v,D=DEPTH[V][lv],seen={};
   if(!ms.length)return null;
   for(i=0;i<ms.length;i++)if(ms[i].ns.w===P)return ms[i];    // a move that wins right now
@@ -358,9 +376,10 @@ function aiMove(s,lv,past){
     v=(D===1?ms[i].v:child(ms[i].ns,D-1,-1e9,1e9,P)-ms[i].rep)+Math.random()*NOISE[lv];
     if(v>best){best=v;pick=ms[i]}
   }
+  if(lv===3&&D>1)pick=hardDeepen(ms,function(m,d){return child(m.ns,d,-1e9,1e9,P)-m.rep+Math.random()*NOISE[3]},D-1,pick);
   return pick;
 }
-var sim=null,LOCK=["vr","mode","side","level","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast"];
+var sim=null,LOCK=["vr","mode","side","level","hardT","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast"];
 function runSim(){   // computer vs computer, to look for first/second-player advantage
   if(sim){sim.stop=true;return}
   var CAP=V===0?600:400,me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
@@ -371,7 +390,7 @@ function runSim(){   // computer vs computer, to look for first/second-player ad
   function finish(stopped){
     sim=null;$("sim").textContent="Simulation";
     ["vr","mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
-    $("level").disabled=$("side").disabled=$("mode").value==="2p";
+    $("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";
     var mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
     var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
     $("simout").textContent=(stopped?"Stopped after ":"")+done+" games of "+VARS[V].name+" at "+lvName+" level (computer vs computer), first "+RND+" moves random.\n"+
@@ -431,7 +450,7 @@ function start(){
   $("help").textContent=V===0
     ?"Click one of your pawns, then one of the green dots to move it (a dot that only one pawn can reach works without picking the pawn first). Then click a groove to place a wall: horizontal grooves take a blue wall, vertical grooves a green wall; hovering shows where it would go. The gold rings and outline mark the last turn’s pawn move and wall; the coloured outlines mark the home spaces. Untick “Show highlights” to show only the board and pieces."
     :"Click a green dot to move your pawn, or click a groove between squares to place a wall there; hovering shows where it would go. The gold rings and outline mark the last move; the coloured bars mark each player’s goal row (Light aims north, Dark aims south). Untick “Show highlights” to show only the board and pieces.";
-  hist=[newState()];redo=[];view=null;note="";sel=-1;$("level").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  hist=[newState()];redo=[];view=null;note="";sel=-1;$("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
   render();maybeAI();
 }
 function cxy(c){return[c%W+.5,(c/W|0)+.5]}
@@ -588,6 +607,8 @@ $("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
 $("nLast").onclick=function(){goto(hist.length-1+redo.length)};
 start();
 })();
+
+document.getElementById("hardT").onchange=function(){this.value=hardSecs()};
 </script>
 </body>
 </html>

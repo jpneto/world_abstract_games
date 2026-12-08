@@ -5,6 +5,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>HexSprawl</title>
+<meta name="claude:search" content="HexSprawl is an abstract strategy board game played in the browser against other people or the computer at Easy, Medium or Hard level. Click pieces or cells on the board to move; the page shows the rules, board coordinates, move history with undo and redo, and a computer-vs-computer simulation tool.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
 <style>
 :root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--cell:#dfe3cf;--edge:#b9bfa3;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
@@ -52,6 +53,7 @@ details li{margin:4px 0}
 <div class="bar">
   <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
   <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <label class="f" title="Maximum thinking time per move for the Hard level, 1 to 60 seconds">Hard time (s) <input id="hardT" type="number" min="1" max="60" step="1" value="5"></label>
   <select id="side" aria-label="Your side"></select>
   <button class="ctl primary" id="new">New game</button>
   <button class="ctl" id="undo">Undo</button>
@@ -85,6 +87,19 @@ details li{margin:4px 0}
 </div>
 </main>
 <script>
+// the Hard level's thinking time comes from the "Hard time (s)" box: 1 to 60 seconds (an empty or invalid box means 5)
+function hardSecs(){var e=document.getElementById("hardT"),v=e?parseFloat(e.value):5;if(!isFinite(v))v=5;return Math.max(1,Math.min(60,v))}
+function hardMs(){return hardSecs()*1000-300}   // 0.3 s kept back for drawing the move
+var HDL=0,HT0=0,HTO={};   // Hard: deadline and start time of the extra, deeper search
+function hardDeepen(L,f,d0,pick,dmax){   // Hard: after the normal search (depth d0), search one ply deeper at a time while the "Hard time (s)" box allows
+  var T=hardMs(),d,i,v,b,bp;HDL=HT0+T;
+  try{for(d=d0+1;d<=(dmax||d0+12);d++){
+      if(Date.now()-HT0>T/3)break;   // the next depth would not finish in time
+      b=-1e9;bp=null;
+      for(i=0;i<L.length;i++){v=f(L[i],d);if(v>b){b=v;bp=L[i]}}
+      pick=bp}}
+  catch(e){if(e!==HTO)throw e}
+  HDL=0;return pick}
 (function(){
 /* =====================================================================
    1. GAME DEFINITION  - HexSprawl rules, hex geometry, move generation
@@ -99,25 +114,25 @@ var GAME={
   subtitle:"Stacks that sprawl across a hexhex7 board; keep them supported by lines of sight and control the space between them.",
   sides:[{name:"Red",color:"#c0392b"},{name:"Blue",color:"#2b6cb0"}],
   rules:[
+  {h:"Board and setup",items:[
+    "The board is a hexhex7 (7 hexes per side) with the central hex removed (126 hexes). The hole is not a hex: lines of sight and sprawl paths cannot cross it or land on it.",
+    "Each player starts with three size-1 stacks, each 3 hexes in from a corner towards the centre: Red on the three left-hand positions, Blue on the three right-hand ones. Red moves first."]},
   {h:"Definitions",items:[
     "Stack: 1\u20136 pieces of the same colour.",
-    "A <b>path</b> is a straight line of one or more empty hexes between two friendly stacks. Those two stacks are said to be <b>supported</b>.",
-    "A hex is <b>controlled</b> by a player if it belongs to one of his paths and to none of his opponent's paths.",
-    {t:"When a stack of size N <b>sprawls</b>, it sends its N pieces in N different straight-line directions. The final hexes must be at distance N from the original stack, which disappears.",sub:[
-      "Passing over: a piece may pass only over stacks smaller than the sprawling stack was before the new piece was added (so, smaller than N\u22121), of either colour. A stack that was size 1 can therefore only fly over empty hexes.",
+    "Path: a straight line of one or more empty hexes between two friendly stacks. Those two stacks are said to be supported.",
+    "Controlled hex: a hex is controlled by a player if it belongs to one of his paths and to none of his opponent\u2019s paths.",
+    {t:"Sprawl: when a stack of size N sprawls, it sends its N pieces in N different straight-line directions. The final hexes must be at distance N from the original stack, which disappears.",sub:[
+      "Passing over: a piece may pass only over stacks smaller than the sprawling stack was before the new piece was added (smaller than N\u22121), of either colour. A stack that was size 1 can therefore only fly over empty hexes.",
       "Landing on an empty hex: a new size-1 stack of the mover is created.",
       "Landing on a friendly stack: it grows by one piece; a friendly stack of size 6 blocks the landing.",
       "Landing on an enemy stack: if it is smaller than N\u22121 it is removed and replaced by the incoming piece; an enemy stack of size N\u22121 or more blocks the landing."]}]},
-  {h:"Turn: a sequence of three steps",items:[
-    "1st) Placement: the player either passes, or creates a new size-1 stack on an empty hex (it must be supported once placed), or adds a piece to one of his stacks (maximum size 6).",
-    "2nd) Sprawl: if a piece was added, that stack must sprawl immediately. If no legal sprawl exists, the placement is illegal.",
-    "3rd) Removal: each of the mover\u2019s stacks that is neither supported nor adjacent to a supported friendly stack is removed."]},
+  {h:"Turn: three steps",items:[
+    "1) Placement: the player either passes, or creates a new size-1 stack on an empty hex (it must be supported once placed), or adds a piece to one of his stacks (maximum size 6).",
+    "2) Sprawl: if a piece was added, that stack must sprawl immediately. If no legal sprawl exists, the placement is illegal.",
+    "3) Removal: each of the mover\u2019s stacks that is neither supported nor adjacent to a supported friendly stack is removed."]},
   {h:"End of the game",items:[
     "The game ends when both players pass consecutively.",
-    "Each stone is worth one point (so a stack of size N is worth N points), and so is each controlled hex. The player with the highest score wins."]},
-  {h:"notes",items:[
-    "HexSprawl was inspired by 2025's Detach and 2020's Tumbleweed. The sprawling is a development of Detach's double-split move. Hex control can be seen as a generalization of territory, since it does not involve enclosure, just influence. This is similar to Tumbleweed but requiring unshared influence, not just a majority."
-    ]}],
+    "Each stone is worth one point (so a stack of size N is worth N points), and so is each controlled hex. The player with the highest score wins."]}],
   tally:function(s,i){var c=score(s);return"\u00b7 "+c.st[i]+" stones + "+(c.sc[i]-c.st[i])+" hexes"},
   describe:function(s){return s.ev||""}
 };
@@ -238,6 +253,7 @@ function ev(s){   // value from Red's point of view
 }
 var BEAM=[0,0,10,7],NOISE=[0,1.0,.3,.1];
 function nega(s,d,sign,al,be){
+  if(HDL&&Date.now()>HDL)throw HTO;
   if(d===0||s.passes>=2)return sign*ev(s);
   var ms=legal(s),best=-1e9;
   if(d===1){ms.forEach(function(m){var v=sign*ev(m.ns);if(v>best)best=v});return best}
@@ -247,6 +263,7 @@ function nega(s,d,sign,al,be){
   return best;
 }
 function aiMove(s){
+  HT0=Date.now();
   var ms=legal(s),lv=+$("level").value,sign=s.turn===0?1:-1,best=-1e9,pick=null;
   if(!ms.length)return null;
   if(lv>1){ms.forEach(function(m){m.v=sign*ev(m.ns)+Math.random()*.5});ms.sort(function(a,b){return b.v-a.v});ms=ms.slice(0,BEAM[2]+2)}
@@ -254,6 +271,7 @@ function aiMove(s){
     var v=(lv===1?sign*ev(ms[i].ns):-nega(ms[i].ns,lv-1,-sign,-1e9,1e9))+Math.random()*NOISE[lv];
     if(v>best){best=v;pick=ms[i]}
   }
+  if(lv===3&&!sim)pick=hardDeepen(ms,function(m,d){return -nega(m.ns,d-1,-sign,-1e9,1e9)+Math.random()*NOISE[3]},3,pick,8);
   return pick;
 }
 var sim=null;
@@ -261,13 +279,13 @@ function runSim(){   // computer vs computer, to look for first/second-player ad
   if(sim){sim.stop=true;return}
   var me=sim={stop:false},TOTAL=Math.max(10,Math.min(1000,+$("simN").value||20)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
       done=0,w=[0,0],dw=0,un=0,tot=[0,0],g=newState(),plies=0,lvName=$("level").options[$("level").selectedIndex].text,nm=GAME.sides.map(function(x){return x.name});
-  ["mode","side","level","new","undo","redo","pass","simN","simR","hfirst","hprev","hnext","hlast"].forEach(function(i){$(i).disabled=true});
+  ["mode","side","level","hardT","new","undo","redo","pass","simN","simR","hfirst","hprev","hnext","hlast"].forEach(function(i){$(i).disabled=true});
   $("sim").textContent="Stop simulation";
   $("simout").textContent="Simulating at "+lvName+" level\u2026 0/"+TOTAL;
   function fin(stopped){
     sim=null;$("sim").textContent="Simulation";
     $("mode").disabled=$("new").disabled=$("simN").disabled=$("simR").disabled=false;
-    $("level").disabled=$("side").disabled=$("mode").value==="2p";
+    $("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";
     var mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
     var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
     $("simout").textContent=(stopped?"Stopped after ":"")+done+" games at "+lvName+" level (computer vs computer), first "+RND+" moves random.\n"+
@@ -318,7 +336,7 @@ function lastMark(){
 }
 function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").value}
 function start(){
-  hist=[newState()];redo=[];nav=false;sel=null;note="";$("level").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  hist=[newState()];redo=[];nav=false;sel=null;note="";$("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
   render();maybeAI();
 }
 function render(){
@@ -439,6 +457,8 @@ $("undo").onclick=function(){
 };
 start();
 })();
+
+document.getElementById("hardT").onchange=function(){this.value=hardSecs()};
 </script>
 </body>
 </html>

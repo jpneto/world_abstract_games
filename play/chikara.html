@@ -53,6 +53,7 @@ details li{margin:4px 0}
 <div class="bar">
   <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
   <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <label class="f" title="Maximum thinking time per move for the Hard level, 1 to 60 seconds">Hard time (s) <input id="hardT" type="number" min="1" max="60" step="1" value="5"></label>
   <select id="side" aria-label="Your side"></select>
   <button class="ctl primary" id="new">New game</button>
   <button class="ctl" id="undo">Undo</button>
@@ -87,6 +88,10 @@ details li{margin:4px 0}
 </main>
 <script>
 (function(){
+// the Hard level's thinking time comes from the "Hard time (s)" box: 1 to 60 seconds (an empty or invalid box means 5)
+function hardSecs(){var e=document.getElementById("hardT"),v=e?parseFloat(e.value):5;if(!isFinite(v))v=5;return Math.max(1,Math.min(60,v))}
+function hardMs(){return hardSecs()*1000-300}   // 0.3 s kept back for drawing the move
+var HDL=0,HABORT={};   // deadline for the Hard search
 /* =====================================================================
    1. GAME DEFINITION  - Chikara rules, grid geometry, strongholds, captures, move generation
    2. ENGINE           - minimax (beam-limited) computer opponent, simulations
@@ -331,6 +336,7 @@ var BEAM=[0,0,10,5],NOISE=[0,1.0,.3,.1];
 function val1(ns,P){return ns.w>=0?(ns.w===P?1001:-1001):(P===0?1:-1)*ev(ns)}
 // value of state s for the player to move (a stronghold bonus keeps the same player on move)
 function nega(s,d,al,be){
+  if(HDL&&Date.now()>HDL)throw HABORT;
   if(s.w>=0)return (s.w===s.turn?1:-1)*(1000+d);
   if(d===0)return (s.turn===0?1:-1)*ev(s);
   var ms=legal(s,true),best=-1e9,P=s.turn,i,v;
@@ -343,15 +349,16 @@ function nega(s,d,al,be){
 }
 function child(ns,d,al,be,P){return ns.turn===P&&ns.w<0?nega(ns,d,al,be):(ns.w>=0?(ns.w===P?1:-1)*(1000+d):-nega(ns,d,-be,-al))}
 function aiMove(s){
-  var ms=legal(s,true),lv=+$("level").value,P=s.turn,best=-1e9,pick=null,i,v;
+  var T0=Date.now(),ms=legal(s,true),lv=+$("level").value,P=s.turn,best=-1e9,pick=null,i,v;
   if(!ms.length)return null;
   for(i=0;i<ms.length;i++)if(ms[i].ns.w===P)return ms[i];    // a move that wins right now
   ms.forEach(function(m){m.v=val1(m.ns,P)+Math.random()*.5});
   if(lv>1){ms.sort(function(a,b){return b.v-a.v});ms=ms.slice(0,BEAM[2])}
-  for(i=0;i<ms.length;i++){
-    v=(lv===1?ms[i].v:child(ms[i].ns,lv-1,-1e9,1e9,P))+Math.random()*NOISE[lv];
-    if(v>best){best=v;pick=ms[i]}
-  }
+  function root(D){var best=-1e9,pick=null,i,v;
+    for(i=0;i<ms.length;i++){v=(lv===1?ms[i].v:child(ms[i].ns,D,-1e9,1e9,P))+Math.random()*NOISE[lv];if(v>best){best=v;pick=ms[i]}}
+    return pick}
+  pick=root(lv-1);
+  if(lv===3&&!sim){HDL=T0+hardMs();try{for(var D=3;D<=30;D++)pick=root(D)}catch(e){if(e!==HABORT)throw e}HDL=0}   // Hard: deeper while the "Hard time (s)" lasts
   return pick;
 }
 var sim=null;
@@ -359,13 +366,13 @@ function runSim(){   // computer vs computer, to look for first/second-player ad
   if(sim){sim.stop=true;return}
   var CAP=400,me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
       done=0,w=[0,0],un=0,g=newState(),plies=0,lvName=$("level").options[$("level").selectedIndex].text,nm=GAME.sides.map(function(x){return x.name});
-  ["mode","side","level","new","undo","redo","rem","simN","simR","nFirst","nPrev","nNext","nLast"].forEach(function(i){$(i).disabled=true});
+  ["mode","side","level","hardT","new","undo","redo","rem","simN","simR","nFirst","nPrev","nNext","nLast"].forEach(function(i){$(i).disabled=true});
   $("sim").textContent="Stop simulation";
   $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
   function finish(stopped){
     sim=null;$("sim").textContent="Simulation";
     $("mode").disabled=$("new").disabled=$("simN").disabled=$("simR").disabled=false;
-    $("level").disabled=$("side").disabled=$("mode").value==="2p";
+    $("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";
     var mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
     var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
     $("simout").textContent=(stopped?"Stopped after ":"")+done+" games at "+lvName+" level (computer vs computer), first "+RND+" moves random.\n"+
@@ -416,7 +423,7 @@ function unlock(dir){
 }
 function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").value}
 function start(){
-  hist=[newState()];redo=[];view=null;sel=null;note="";$("level").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  hist=[newState()];redo=[];view=null;sel=null;note="";$("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
   render();maybeAI();
 }
 function seg(i,sh){var d=E[i],ax=d.a%W,ay=Math.floor(d.a/W),bx=d.b%W,by=Math.floor(d.b/W),ux=(bx-ax)*sh,uy=(by-ay)*sh;
@@ -553,6 +560,7 @@ $("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
 $("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
 $("nLast").onclick=function(){goto(hist.length-1+redo.length)};
 start();
+document.getElementById("hardT").onchange=function(){this.value=hardSecs()};
 })();
 </script>
 </body>

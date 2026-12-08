@@ -5,6 +5,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Stiletto</title>
+<meta name="claude:search" content="Stiletto is an abstract strategy board game played in the browser against other people or the computer at Easy, Medium or Hard level. Click pieces or cells on the board to move; the page shows the rules, board coordinates, move history with undo and redo, and a computer-vs-computer simulation tool.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
 <style>
 :root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--cell:#dfe3cf;--edge:#b9bfa3;--hi:#e0803a;--panel:#fff;--line:#c5cab4;--wood:#dcb875;
@@ -52,6 +53,7 @@ details li{margin:4px 0}
 <div class="bar">
   <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
   <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <label class="f" title="Maximum thinking time per move for the Hard level, 1 to 60 seconds">Hard time (s) <input id="hardT" type="number" min="1" max="60" step="1" value="5"></label>
   <select id="side" aria-label="Your colour"><option value="0">You play Black (first)</option><option value="1">You play White (dagger)</option></select>
 </div>
 <div class="bar">
@@ -77,6 +79,9 @@ details li{margin:4px 0}
 </div>
 </main>
 <script>
+// the Hard level's thinking time comes from the "Hard time (s)" box: 1 to 60 seconds (an empty or invalid box means 5)
+function hardSecs(){var e=document.getElementById("hardT"),v=e?parseFloat(e.value):5;if(!isFinite(v))v=5;return Math.max(1,Math.min(60,v))}
+function hardMs(){return hardSecs()*1000-300}   // 0.3 s kept back for drawing the move
 (function(){
 /* =====================================================================
    1. GAME DEFINITION  - Stiletto rules and move generation
@@ -180,6 +185,8 @@ var simulating=false,T=[0,1,5,30,300,100000,100000],WINS=[],WOF=[],N2=[],GA=0;
 })();
 var NW=WINS.length;
 function rn(n){return Math.floor(Math.random()*n)}
+// Hard: more candidates with more time (HK = seconds / 5, at least 1), and the search stops when the "Hard time (s)" box runs out
+var t0h=0,HX=false,HK=1;function hOut(){return HX&&Date.now()-t0h>hardMs()}
 function putSt(st,i,col){st.b[i]=col;var cc=st.c[col-1],ws=WOF[i],k;for(k=0;k<ws.length;k++)cc[ws[k]]++;var nb=N2[i];for(k=0;k<nb.length;k++)st.nr[nb[k]]++;st.n++}
 function mkSt(b){var st={b:new Uint8Array(N),c:[new Uint8Array(NW),new Uint8Array(NW)],nr:new Uint8Array(N),n:0};for(var i=0;i<N;i++)if(b[i])putSt(st,i,b[i]);return st}
 function cloneSt(st){return{b:st.b.slice(),c:[st.c[0].slice(),st.c[1].slice()],nr:st.nr.slice(),n:st.n}}
@@ -194,8 +201,8 @@ function winPoint(st,col){for(var i=0;i<N;i++)if(!st.b[i]&&st.nr[i]){scSt(st,i,c
 function threatPts(st,col){var r=[];for(var i=0;i<N;i++)if(!st.b[i]&&st.nr[i]){scSt(st,i,col);if(GA>=1e5)r.push(i)}return r}
 function bestPair(s,st,c,o,K1,K2){
   var best=null,o4=$("o4").checked;
-  topCands(st,c,K1).forEach(function(x){
-    if(x.a>=1e5)return;
+  topCands(st,c,K1).forEach(function(x,ix){
+    if(x.a>=1e5||(ix>=2&&hOut()))return;
     var st2=cloneSt(st);putSt(st2,x.i,c);
     topCands(st2,c,K2).forEach(function(y){
       if(y.a>=1e5)return;
@@ -207,15 +214,16 @@ function bestPair(s,st,c,o,K1,K2){
       var v=x.v+y.v;if(!best||v>best.v)best={a:x.i,x:y.i,v:v}})});
   return best}
 function pickSingle(st,c,o,lv){
-  var cand=topCands(st,c,lv===3?8:lv===2?1:3),i;
+  var cand=topCands(st,c,lv===3?Math.round(8*HK):lv===2?1:3),i;
   if(!cand.length){for(i=0;i<N;i++)if(!st.b[i])return i}
   if(lv===1)return cand[rn(cand.length)].i;
   if(lv===2)return cand[0].i;
   var best=null;
-  cand.forEach(function(x){var s2=cloneSt(st);putSt(s2,x.i,c);var oc=topCands(s2,o,1),v=x.v-.6*(oc.length?oc[0].v:0)+Math.random()*.01;if(!best||v>best.v)best={i:x.i,v:v}});
+  cand.forEach(function(x,ix){if(ix>=2&&hOut())return;var s2=cloneSt(st);putSt(s2,x.i,c);var oc=topCands(s2,o,1),v=x.v-.6*(oc.length?oc[0].v:0)+Math.random()*.01;if(!best||v>best.v)best={i:x.i,v:v}});
   return best.i}
 function aiMove(s){
   var lv=+$("level").value,c=s.turn,o=3-c,st=mkSt(s.b),r;
+  t0h=Date.now();HX=lv===3&&!simulating;HK=HX?Math.max(1,hardSecs()/5):1;
   if(!st.n)return applyMove(s,180,-1).ns;
   var wp=winPoint(st,c);if(wp>=0)return applyMove(s,wp,-1).ns;
   var tp=threatPts(st,o);
@@ -224,7 +232,7 @@ function aiMove(s){
     return applyMove(s,tp[0],-1).ns}
   if(tp.length===1)return applyMove(s,tp[0],-1).ns;
   if(lv>=2&&s.dg===c&&!s.lu[c]){
-    var p=bestPair(s,st,c,o,lv===3?10:6,lv===3?8:5),top=topCands(st,c,1);
+    var p=bestPair(s,st,c,o,lv===3?Math.round(10*HK):6,lv===3?Math.round(8*HK):5),top=topCands(st,c,1);
     if(p&&p.v>=(lv===3?250:600)&&p.v>=1.3*(top.length?top[0].v:0)){r=applyMove(s,p.a,p.x);if(r.ns)return r.ns}}
   return applyMove(s,pickSingle(st,c,o,lv),-1).ns}
 // random opening move: a single stone near the centre
@@ -236,14 +244,14 @@ function runSim(){   // computer vs computer, to look for first/second-player ad
   if(sim){sim.stop=true;return}
   var CAP=300,me=sim={stop:false},TOTAL=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
       done=0,wins=[0,0,0],un=0,g=null,plies=0,dag=0,len=0,lvName=$("level").options[$("level").selectedIndex].text,
-      ids=["mode","side","level","new","undo","redo","simN","simR","dg","o4"];
+      ids=["mode","side","level","hardT","new","undo","redo","simN","simR","dg","o4"];
   ids.forEach(function(i){if($(i))$(i).disabled=true});simulating=true;
   $("sim").textContent="Stop simulation";
   $("simout").textContent="Simulating at "+lvName+" level\u2026 0/"+TOTAL;
   function fin2(stopped){
     sim=null;simulating=false;$("sim").textContent="Simulation";
     $("mode").disabled=$("new").disabled=$("simN").disabled=$("simR").disabled=$("o4").disabled=false;
-    $("level").disabled=$("side").disabled=$("mode").value==="2p";
+    $("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";
     var pb=done?wins[1]/done:0,mg=done?(196*Math.sqrt(pb*(1-pb)/done)).toFixed(1):"0";
     var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
     $("simout").textContent=(stopped?"Stopped after ":"")+done+" games at "+lvName+" level (computer vs computer), open-4 restriction "+($("o4").checked?"on":"off")+", first "+RND+" moves random.\n"+
@@ -281,7 +289,7 @@ function pname(c){return isAI()?(c===hc()?"You":"Computer"):GAME.sides[c].name}
 function pverb(c,a,b){return pname(c)==="You"?b:a}
 function resetPending(){dagMode=false;pend=-1}
 function start(){
-  hist=[newGame()];redo=[];note="";resetPending();$("level").disabled=$("side").disabled=!isAI();over=false;busy=false;
+  hist=[newGame()];redo=[];note="";resetPending();$("level").disabled=$("hardT").disabled=$("side").disabled=!isAI();over=false;busy=false;
   render();maybeAI();
 }
 function X(i){return FX[i]+1}
@@ -377,6 +385,8 @@ $("undo").onclick=function(){
 };
 start();
 })();
+
+document.getElementById("hardT").onchange=function(){this.value=hardSecs()};
 </script>
 </body>
 </html>

@@ -54,6 +54,7 @@ details li{margin:4px 0}
 <div class="bar">
   <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
   <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <label class="f" title="Maximum thinking time per move for the Hard level, 1 to 60 seconds">Hard time (s) <input id="hardT" type="number" min="1" max="60" step="1" value="5"></label>
   <select id="side" aria-label="Your side"></select>
   <button class="ctl primary" id="new">New game</button>
   <button class="ctl" id="undo">Undo</button>
@@ -242,12 +243,15 @@ function nega(ply,depth,al,be,P){
 // level settings: root candidates, inner and leaf candidates, root beam, inner beam, time (ms), max depth, noise on move values
 var LV=[null,{cr:160,ci:0,cl:0,br:1,bi:0,ms:400,d:1,noise:70},
   {cr:1500,ci:300,cl:200,br:18,bi:7,ms:2700,d:12,noise:4},
-  {cr:3000,ci:500,cl:320,br:28,bi:10,ms:4700,d:16,noise:0}];
+  {cr:3000,ci:500,cl:320,br:28,bi:10,ms:4700,d:22,noise:0}];
+// the Hard level's time comes from the "Hard time (s)" box: 1 to 60 seconds, 0.3 s kept back for drawing the move
+function hardSecs(){var v=parseFloat($("hardT").value);if(!isFinite(v))v=5;v=Math.max(1,Math.min(60,v));return v}
+function levelMs(lv){return lv===3?hardSecs()*1000-300:LV[lv].ms}
 function slotMove(i){var pool=MV[0],o=i*SL,h=pool[o+1],p=[];for(var k=0;k<h;k++)p.push(pool[o+2+k]);return{f:pool[o],p:p}}
 function aiMove(s,lv,fast){
   if(s.w>=0)return null;
   var L=LV[lv],P=s.turn,o=1-P,n,i,j,d,v,sc=SC[0],ord=[],val,best,pick;
-  load(s);nodes=0;abort=false;deadline=Date.now()+(fast?L.ms/4:L.ms);CAPI=L.ci;CAPL=L.cl;BI=L.bi;
+  load(s);nodes=0;abort=false;var LMS=levelMs(lv);deadline=Date.now()+(fast?LMS/4:LMS);CAPI=L.ci;CAPL=L.cl;BI=L.bi;
   n=gen(0,P,fast?Math.ceil(L.cr/2):L.cr);if(!n)return null;
   for(i=0;i<n;i++){make(0,i);if(topsE(o)===0){unmake(0,i);var mw=slotMove(i);return{m:mw,ns:apply(s,mw)}}
     sc[i]=evalP(P)+Math.random()*L.noise;unmake(0,i);ord.push(i)}
@@ -262,7 +266,7 @@ function aiMove(s,lv,fast){
   }
   var m=slotMove(ord[0]);return{m:m,ns:apply(s,m)};
 }
-var sim=null,LOCK=["mode","side","level","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast"];
+var sim=null,LOCK=["mode","side","level","hardT","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast"];
 function runSim(){   // computer vs computer, to look for first/second-player advantage (each move gets a quarter of the normal thinking budget)
   if(sim){sim.stop=true;return}
   var me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
@@ -274,7 +278,7 @@ function runSim(){   // computer vs computer, to look for first/second-player ad
   function finish(stopped){
     sim=null;$("sim").textContent="Simulation";
     ["mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
-    $("level").disabled=$("side").disabled=$("mode").value==="2p";
+    $("level").disabled=$("side").disabled=$("hardT").disabled=$("mode").value==="2p";
     var mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
     var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
     $("simout").textContent=(stopped?"Stopped after ":"")+done+" games at "+lvName+" level (computer vs computer, a quarter of the normal thinking time per move), first "+RND+" moves random.\n"+
@@ -321,7 +325,7 @@ function unlock(dir){
 function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").value}
 function start(){
   $("gsub").textContent=GAME.subtitle();
-  hist=[newState()];redo=[];view=null;note="";sel=-1;path=[];$("level").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  hist=[newState()];redo=[];view=null;note="";sel=-1;path=[];$("level").disabled=$("side").disabled=$("hardT").disabled=$("mode").value==="2p";over=false;busy=false;
   render();maybeAI();
 }
 // projection: a perspective camera in front of the board, looking down at it; X across (0..12), Y depth (0 = front edge)
@@ -455,6 +459,7 @@ $("side").innerHTML=GAME.sides.map(function(x,i){return'<option value="'+i+'">Yo
 for(var i=0;i<2;i++)$("n"+i).textContent=GAME.sides[i].name;
 $("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
 document.addEventListener("keydown",function(e){if(e.key==="Escape"&&sel>=0){sel=-1;path=[];note="";render()}});
+$("hardT").onchange=function(){$("hardT").value=hardSecs()};
 $("new").onclick=start;$("sim").onclick=runSim;$("showLast").onchange=render;
 $("mode").onchange=$("side").onchange=start;
 function aiSide(){return $("mode").value==="ai"&&cur().turn!==+$("side").value}

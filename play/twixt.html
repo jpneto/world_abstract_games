@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Twixt</title>
+<meta name="claude:search" content="Twixt is an abstract strategy board game played in the browser against other people or the computer at Easy, Medium or Hard level. Click pieces or cells on the board to move; the page shows the rules, board coordinates, move history with undo and redo, and a computer-vs-computer simulation tool.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
 <style>
 :root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--cell:#dfe3cf;--edge:#b9bfa3;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
@@ -60,6 +61,7 @@ details li{margin:4px 0}
 <div class="bar">
   <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
   <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <label class="f" title="Maximum thinking time per move for the Hard level, 1 to 60 seconds">Hard time (s) <input id="hardT" type="number" min="1" max="60" step="1" value="5"></label>
   <select id="side" aria-label="Your side"></select>
   <button class="ctl primary" id="new">New game</button>
   <button class="ctl" id="undo">Undo</button>
@@ -97,6 +99,10 @@ details li{margin:4px 0}
 </div>
 </main>
 <script>
+// the Hard level's thinking time comes from the "Hard time (s)" box: 1 to 60 seconds (an empty or invalid box means 5)
+function hardSecs(){var e=document.getElementById("hardT"),v=e?parseFloat(e.value):5;if(!isFinite(v))v=5;return Math.max(1,Math.min(60,v))}
+function hardMs(){return hardSecs()*1000-300}   // 0.3 s kept back for drawing the move
+
 (function(){
 /* =====================================================================
    1. GAME DEFINITION  - Twixt rules, hole grid, knight links, crossing test, turn actions
@@ -286,7 +292,7 @@ function firstPeg(s){   // Red's opening peg: central without swap, off-centre (
 }
 function wantSwap(s){var h=s.pt.peg,c=HC[h],r=HR[h];return c>=5&&c<=W-6&&r>=5&&r<=H-6}
 function aiMove(s){
-  var lv=+$("level").value,P=s.turn,i,v,best=-1e9,pick=null,ms;
+  var t0h=Date.now(),lv=+$("level").value,P=s.turn,i,v,best=-1e9,pick=null,ms;
   if(s.swapOK&&P===1&&wantSwap(s))return{ns:swapState(s)};
   if(s.nt===0)return{ns:fullTurn(s,firstPeg(s))};
   ms=cands(s,P,0,-1).map(function(h){var ns=fullTurn(s,h,true);return{h:h,ns:ns,v:val(ns,P)+Math.random()*NOISE[lv]}});
@@ -294,8 +300,9 @@ function aiMove(s){
   for(i=0;i<ms.length;i++)if(ms[i].ns.w===P)return{ns:fullTurn(s,ms[i].h)};
   ms.sort(function(x,y){return y.v-x.v});
   if(lv<3)return{ns:fullTurn(s,ms[0].h)};
-  ms=ms.slice(0,AIW.B);
+  ms=ms.slice(0,AIW.B*4);   // past its usual candidates, more are looked at while the "Hard time (s)" box allows
   for(i=0;i<ms.length;i++){   // Hard: look at every reply, never allow an immediate loss, and blend in the worst reply's value
+    if(i>=AIW.B&&(Date.now()-t0h)*(i+1)/i>hardMs())break;   // the next candidate would not finish in time
     var ns=ms[i].ns,Q=1-P,rs=cands(ns,Q,REPLY,ms[i].h),worst=1e9;
     for(var k=0;k<rs.length;k++){var r=fullTurn(ns,rs[k],true);v=r.w===Q?-1001:-val(r,Q);if(v<worst)worst=v}
     v=worst<=-1000||!rs.length?(rs.length?worst:ms[i].v):ms[i].v+AIW.L*(worst-ms[i].v);
@@ -303,7 +310,7 @@ function aiMove(s){
   }
   return{ns:fullTurn(s,pick.h)};
 }
-var sim=null,LOCK=["hc","auto","mode","side","level","new","undo","redo","endt","swap","simN","simR","nFirst","nPrev","nNext","nLast"];
+var sim=null,LOCK=["hc","auto","mode","side","level","hardT","new","undo","redo","endt","swap","simN","simR","nFirst","nPrev","nNext","nLast"];
 function runSim(){   // computer vs computer, to look for first/second-player advantage
   if(sim){sim.stop=true;return}
   var CAP=NH+10,me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
@@ -314,7 +321,7 @@ function runSim(){   // computer vs computer, to look for first/second-player ad
   function finish(stopped){
     sim=null;$("sim").textContent="Simulation";
     ["hc","auto","mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
-    $("level").disabled=$("side").disabled=$("mode").value==="2p";
+    $("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";
     var mg=done?(196*Math.sqrt((fw/done)*(1-fw/done)/done)).toFixed(1):"0";
     var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
     $("simout").textContent=(stopped?"Stopped after ":"")+done+" games on "+W+"×"+H+(SWAP?" with swap":" without swap")+" at "+lvName+" level (computer vs computer), first "+RND+" turns random, "+(done?(L/done).toFixed(0):0)+" pegs per game on average.\n"+
@@ -368,7 +375,7 @@ function humanTurn(){return $("mode").value==="2p"||cur().turn===hcol(cur())}
 function start(){
   var v=$("hc").value;HCAP=/\d/.test(v)?+v:0;H=24-HCAP;SWAP=v==="s";build();
   $("gsub").textContent=GAME.subtitle();
-  hist=[newState()];redo=[];view=null;note="";sel=-1;$("level").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  hist=[newState()];redo=[];view=null;note="";sel=-1;$("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
   render();maybeAI();
 }
 function seg(id,extra){return'x1="'+HC[LA[id]]+'" y1="'+HR[LA[id]]+'" x2="'+HC[LB[id]]+'" y2="'+HR[LB[id]]+'"'+(extra||"")}
@@ -512,6 +519,8 @@ $("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
 $("nLast").onclick=function(){goto(hist.length-1+redo.length)};
 start();
 })();
+
+document.getElementById("hardT").onchange=function(){this.value=hardSecs()};
 </script>
 </body>
 </html>

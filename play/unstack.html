@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Unstack</title>
+<meta name="claude:search" content="Unstack is an abstract strategy board game played in the browser against other people or the computer at Easy, Medium or Hard level. Click pieces or cells on the board to move; the page shows the rules, board coordinates, move history with undo and redo, and a computer-vs-computer simulation tool.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
 <style>
 :root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--cell:#dfe3cf;--edge:#b9bfa3;--hi:#e0803a;--panel:#fff;--line:#c5cab4;--sq1:#ece8d6;--sq2:#a9b58a;--bd:#4f4b46;--bdl:#2f2c29;
@@ -51,6 +52,7 @@ details li{margin:4px 0}
 <div class="bar">
   <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
   <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <label class="f" title="Maximum thinking time per move for the Hard level, 1 to 60 seconds">Hard time (s) <input id="hardT" type="number" min="1" max="60" step="1" value="5"></label>
   <select id="side" aria-label="Your side"></select>
   <select id="view" aria-label="Stack view"><option value="num">View: numbers</option><option value="pile">View: piles of disks</option></select>
   <button class="ctl primary" id="new">New game</button>
@@ -73,6 +75,9 @@ details li{margin:4px 0}
 </div>
 </main>
 <script>
+// the Hard level's thinking time comes from the "Hard time (s)" box: 1 to 60 seconds (an empty or invalid box means 5)
+function hardSecs(){var e=document.getElementById("hardT"),v=e?parseFloat(e.value):5;if(!isFinite(v))v=5;return Math.max(1,Math.min(60,v))}
+function hardMs(){return hardSecs()*1000-300}   // 0.3 s kept back for drawing the move
 (function(){
 /* =====================================================================
    1. GAME DEFINITION  - Unstack rules, sowing move generation and validation, passing, end test
@@ -213,7 +218,7 @@ function evalFor(b,t){var sg=t?-1:1,m=0,st=0,i,v,o=1-t;
   if(!oo)return 100*m+85*capScan(b,t,false)+4*st;
   return 100*m-85*capScan(b,o,false)+20*capScan(b,t,false)+4*st}
 function aiMove(s){
-  var lv=+$("level").value,t=s.turn,b=s.b,ms=gen(b,t,5),recent=new Set(),p=s,k;
+  var t0h=Date.now(),lv=+$("level").value,t=s.turn,b=s.b,ms=gen(b,t,5),recent=new Set(),p=s,k;
   for(k=0;k<8&&p;k++){recent.add(posKey(p.b,p.turn));p=p.prev}
   var sc=ms.map(function(m){var b1=b.slice(),v;doSow(b1,t,m);
     v=lv===1?100*mat(b1,t)+Math.random()*150:evalFor(b1,t)+Math.random()*(lv===2?8:2);
@@ -222,7 +227,8 @@ function aiMove(s){
   sc.sort(function(a,c){return c.v-a.v});
   if(lv<3)return apply(s,sc[0].m);
   var best=-INF,bm=sc[0].m;
-  sc.slice(0,12).forEach(function(x){var b1=x.b,o=1-t,v,j;
+  sc.slice(0,simulating?12:Math.max(12,Math.round(12*hardSecs()/5))).forEach(function(x,ix){var b1=x.b,o=1-t,v,j;   // more time: more moves checked
+    if(!simulating&&ix>=3&&Date.now()-t0h>hardMs())return;   // out of time for the "Hard time (s)" box
     if(!hasMove(b1,o))v=evalFor(b1,t);
     else{var rs=gen(b1,o,3),bo=-INF;
       for(j=0;j<rs.length;j++){var b2=b1.slice();doSow(b2,o,rs[j]);var w=evalFor(b2,o);if(w>bo)bo=w}
@@ -236,14 +242,14 @@ var sim=null;
 function runSim(){   // computer vs computer, to look for first/second-player advantage
   if(sim){sim.stop=true;return}
   var CAP=300,me=sim={stop:false},TOTAL=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
-      done=0,w=[0,0,0],un=0,g=newState(),plies=0,lvName=$("level").options[$("level").selectedIndex].text,nm=GAME.sides.map(function(x){return x.name}),ids=["mode","side","level","new","undo","redo","simN","simR"];
+      done=0,w=[0,0,0],un=0,g=newState(),plies=0,lvName=$("level").options[$("level").selectedIndex].text,nm=GAME.sides.map(function(x){return x.name}),ids=["mode","side","level","hardT","new","undo","redo","simN","simR"];
   ids.forEach(function(i){$(i).disabled=true});simulating=true;sow=null;render();
   $("sim").textContent="Stop simulation";
   $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTAL;
   function fin2(stopped){
     sim=null;simulating=false;$("sim").textContent="Simulation";
     $("mode").disabled=$("new").disabled=$("simN").disabled=$("simR").disabled=false;
-    $("level").disabled=$("side").disabled=$("mode").value==="2p";
+    $("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";
     var fin=done-un,dec=w[0]+w[1],mg=dec?(196*Math.sqrt((w[0]/dec)*(1-w[0]/dec)/dec)).toFixed(1):"0";
     var pc=function(n){return fin?(100*n/fin).toFixed(1)+"%":"n/a"};
     $("simout").textContent=(stopped?"Stopped after ":"")+done+" games at "+lvName+" level (computer vs computer), first "+RND+" moves random.\n"+
@@ -279,7 +285,7 @@ function humanColor(){return+$("side").value}
 function humanTurn(){return $("mode").value==="2p"||cur().turn===humanColor()}
 function flipped(){return $("mode").value==="ai"&&humanColor()===1}
 function start(){
-  hist=[newState()];redo=[];note="";sow=null;$("level").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  hist=[newState()];redo=[];note="";sow=null;$("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
   render();maybeAI();
 }
 function X(i){return .5+(flipped()?6-FX[i]:FX[i])}
@@ -393,8 +399,7 @@ $("side").innerHTML=GAME.sides.map(function(x,i){return'<option value="'+i+'">Yo
 $("side").value="0";
 $("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
 $("promo").onclick=function(e){var t=e.target.closest("[data-a]");if(t&&!t.disabled)action(t.getAttribute("data-a"))};
-try{if(localStorage.getItem("unstack-view")==="pile")$("view").value="pile"}catch(e){}
-$("view").onchange=function(){try{localStorage.setItem("unstack-view",$("view").value)}catch(e){}render()};
+$("view").onchange=render;
 $("new").onclick=start;$("sim").onclick=runSim;
 $("mode").onchange=$("side").onchange=start;
 $("redo").onclick=function(){
@@ -411,6 +416,8 @@ $("undo").onclick=function(){
 };
 start();
 })();
+
+document.getElementById("hardT").onchange=function(){this.value=hardSecs()};
 </script>
 </body>
 </html>

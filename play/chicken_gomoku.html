@@ -5,6 +5,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Chicken Gomoku</title>
+<meta name="claude:search" content="Chicken Gomoku is an abstract strategy board game played in the browser against other people or the computer at Easy, Medium or Hard level. Click pieces or cells on the board to move; the page shows the rules, board coordinates, move history with undo and redo, and a computer-vs-computer simulation tool.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
 <style>
 :root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--cell:#dfe3cf;--edge:#b9bfa3;--hi:#e0803a;--panel:#fff;--line:#c5cab4;--wood:#dcb875;
@@ -50,6 +51,7 @@ details li{margin:4px 0}
 <div class="bar">
   <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
   <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <label class="f" title="Maximum thinking time per move for the Hard level, 1 to 60 seconds">Hard time (s) <input id="hardT" type="number" min="1" max="60" step="1" value="5"></label>
   <select id="side" aria-label="Auction order"><option value="0">You start the auction</option><option value="1">Computer starts the auction</option></select>
   <button class="ctl primary" id="new">New game</button>
   <button class="ctl" id="undo">Undo</button>
@@ -70,6 +72,9 @@ details li{margin:4px 0}
 </div>
 </main>
 <script>
+// the Hard level's thinking time comes from the "Hard time (s)" box: 1 to 60 seconds (an empty or invalid box means 5)
+function hardSecs(){var e=document.getElementById("hardT"),v=e?parseFloat(e.value):5;if(!isFinite(v))v=5;return Math.max(1,Math.min(60,v))}
+function hardMs(){return hardSecs()*1000-300}   // 0.3 s kept back for drawing the move
 (function(){
 /* =====================================================================
    1. GAME DEFINITION  - Chicken Gomoku rules and move generation
@@ -98,7 +103,7 @@ var GAME={
   {h:"Auction",items:[
     "The game starts with an auction on the empty board. Players alternate, starting with the first player. On their turn a player either places a black stone on any empty point, or declares to be Black, which counts as a pass.",
     "The player who declares becomes Black for the rest of the game; the other player becomes White. All the black stones placed during the auction stay on the board.",
-    "note: a stone that would make five in a row is not allowed during the auction."]},
+    "Clarifications: a stone that would make five in a row is not allowed during the auction, and if the board is full the player to move must declare."]},
   {h:"Play",items:[
     "After the declaration White places a white stone, then the players alternate placing one stone of their colour per turn, as in Gomoku."]}],
   describe:function(s){var l=s.lm;if(!l)return"";var by=pname(l.p);
@@ -175,17 +180,24 @@ function rollout(st0,mover){
 function bw(st,mover,n){var s=0;for(var k=0;k<n;k++)s+=rollout(st,mover);return s/n}
 function pv(p){return p>.5?1-p:.25+.5*p}   // value for the player who placed the stone, p = Black's win rate afterwards
 function aiAuction(s){
-  var lv=+$("level").value,f=simulating?.3:1,pr=[0,[2,0,8],[6,30,50],[10,70,120]][lv],
+  var t0h=Date.now(),lv=+$("level").value,f=simulating?.3:1,pr=[0,[2,0,8],[6,30,50],[10,70,120]][lv],
       n1=Math.max(1,pr[0]*f|0),n2=pr[1]*f|0,nd=Math.max(4,pr[2]*f|0);
   if(stoneCount(s.b)>=N)return declare(s);
   var st=mkSt(s.b),pd=bw(st,1,nd),cs=[],i,st2;
   for(i=0;i<N;i++)if(!s.b[i]){st2=cloneSt(st);putSt(st2,i,2);if(winSt(st2,i,2))continue;cs.push({i:i,st:st2,v:pv(bw(st2,1,n1))+Math.random()*.001})}
   cs.sort(function(a,b){return b.v-a.v});
-  if(n2>0){cs=cs.slice(0,5);cs.forEach(function(c){c.v=pv(bw(c.st,1,n2))+Math.random()*.001});cs.sort(function(a,b){return b.v-a.v})}
+  if(n2>0){cs=cs.slice(0,5);
+    if(lv===3&&!simulating){   // Hard: playouts for the 5 best stones and for declaring, in rounds, while the "Hard time (s)" box allows
+      var H={w:pd*nd,n:nd},k;cs.forEach(function(c){c.w=0;c.n=0});
+      do{cs.forEach(function(c){for(var k2=0;k2<10;k2++){c.w+=rollout(c.st,1);c.n++}});for(k=0;k<10;k++){H.w+=rollout(st,1);H.n++}}
+      while(cs.length&&Date.now()-t0h<hardMs()&&cs[0].n<3000);
+      pd=H.w/H.n;cs.forEach(function(c){c.v=pv(c.w/c.n)+Math.random()*.001})}
+    else cs.forEach(function(c){c.v=pv(bw(c.st,1,n2))+Math.random()*.001});
+    cs.sort(function(a,b){return b.v-a.v})}
   if(!cs.length||pd>=cs[0].v)return declare(s);
   return auctionPlace(s,cs[0].i).ns}
 function aiPlay(s){
-  var lv=+$("level").value,f=simulating?.3:1,c=s.turn===s.bp?2:1,st=mkSt(s.b),cand=[],i;
+  var t0h=Date.now(),lv=+$("level").value,f=simulating?.3:1,c=s.turn===s.bp?2:1,st=mkSt(s.b),cand=[],i;
   if(!st.n)return playAt(s,40).ns;
   for(i=0;i<N;i++)if(!st.b[i]&&st.nr[i])cand.push({i:i,v:scSt(st,i,c)});
   if(!cand.length){for(i=0;i<N;i++)if(!st.b[i])return playAt(s,i).ns}
@@ -193,6 +205,11 @@ function aiPlay(s){
   if(cand[0].v>=1e5)return playAt(s,cand[0].i).ns;
   if(lv===1){var top=cand.slice(0,3);return playAt(s,top[rn(top.length)].i).ns}
   var K=lv===2?8:12,n=Math.max(4,(lv===2?24:70)*f|0),best=null;
+  if(lv===3&&!simulating){   // Hard: playouts in rounds for the 12 best candidates while the "Hard time (s)" box allows
+    var C=cand.slice(0,K).map(function(x){var st2=cloneSt(st);putSt(st2,x.i,c);return{i:x.i,st:st2,w:0,n:0}});
+    do{C.forEach(function(x){for(var k=0;k<5;k++){x.w+=rollout(x.st,3-c);x.n++}})}while(Date.now()-t0h<hardMs()&&C[0].n<3000);
+    C.forEach(function(x){var r=x.w/x.n,v=(c===2?r:1-r)+Math.random()*.001;if(!best||v>best.v)best={i:x.i,v:v}});
+    return playAt(s,best.i).ns}
   cand.slice(0,K).forEach(function(x){var st2=cloneSt(st);putSt(st2,x.i,c);var r=bw(st2,3-c,n),v=(c===2?r:1-r)+Math.random()*.001;if(!best||v>best.v)best={i:x.i,v:v}});
   return playAt(s,best.i).ns}
 function aiMove(s){return s.ph===0?aiAuction(s):aiPlay(s)}
@@ -202,14 +219,14 @@ var sim=null;
 function runSim(){   // computer vs computer, to look for first/second-player advantage
   if(sim){sim.stop=true;return}
   var CAP=200,me=sim={stop:false},TOTAL=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
-      done=0,byCol=[0,0],fw=0,un=0,g=null,plies=0,ast=-1,astTot=0,astN=0,lvName=$("level").options[$("level").selectedIndex].text,ids=["mode","side","level","new","undo","redo","simN","simR","cb"];
+      done=0,byCol=[0,0],fw=0,un=0,g=null,plies=0,ast=-1,astTot=0,astN=0,lvName=$("level").options[$("level").selectedIndex].text,ids=["mode","side","level","hardT","new","undo","redo","simN","simR","cb"];
   ids.forEach(function(i){if($(i))$(i).disabled=true});simulating=true;
   $("sim").textContent="Stop simulation";
   $("simout").textContent="Simulating at "+lvName+" level\u2026 0/"+TOTAL;
   function fin2(stopped){
     sim=null;simulating=false;$("sim").textContent="Simulation";
     $("mode").disabled=$("new").disabled=$("simN").disabled=$("simR").disabled=false;
-    $("level").disabled=$("side").disabled=$("mode").value==="2p";
+    $("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";
     var mg=done?(196*Math.sqrt((fw/done)*(1-fw/done)/done)).toFixed(1):"0";
     var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
     $("simout").textContent=(stopped?"Stopped after ":"")+done+" games at "+lvName+" level (computer vs computer), first "+RND+" moves random.\n"+
@@ -246,7 +263,7 @@ function pname(p){return $("mode").value==="2p"?"Player "+(p+1):(p===humanIdx()?
 function pverb(p,a,b){return pname(p)==="You"?b:a}
 function role(p,s){return s.bp<0?"undecided":(p===s.bp?"Black":"White")}
 function start(){
-  hist=[newGame()];redo=[];note="";$("level").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  hist=[newGame()];redo=[];note="";$("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
   render();maybeAI();
 }
 /* Go-stone style: intersections at integer coordinates 0..8, wood board with grain, glossy shaded stones. */
@@ -325,6 +342,8 @@ $("undo").onclick=function(){
 };
 start();
 })();
+
+document.getElementById("hardT").onchange=function(){this.value=hardSecs()};
 </script>
 </body>
 </html>

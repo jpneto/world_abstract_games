@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Stapeldammen II</title>
+<meta name="claude:search" content="Stapeldammen II is an abstract strategy board game played in the browser against other people or the computer at Easy, Medium or Hard level. Click pieces or cells on the board to move; the page shows the rules, board coordinates, move history with undo and redo, and a computer-vs-computer simulation tool.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
 <style>
 :root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--cell:#dfe3cf;--edge:#b9bfa3;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
@@ -56,6 +57,7 @@ details li{margin:4px 0}
 <div class="bar">
   <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
   <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <label class="f" title="Maximum thinking time per move for the Hard level, 1 to 60 seconds">Hard time (s) <input id="hardT" type="number" min="1" max="60" step="1" value="5"></label>
   <select id="side" aria-label="Your side"></select>
   <button class="ctl primary" id="new">New game</button>
   <button class="ctl" id="undo">Undo</button>
@@ -89,6 +91,10 @@ details li{margin:4px 0}
 </div>
 </main>
 <script>
+// the Hard level's thinking time comes from the "Hard time (s)" box: 1 to 60 seconds (an empty or invalid box means 5)
+function hardSecs(){var e=document.getElementById("hardT"),v=e?parseFloat(e.value):5;if(!isFinite(v))v=5;return Math.max(1,Math.min(60,v))}
+function hardMs(){return hardSecs()*1000-300}   // 0.3 s kept back for drawing the move
+
 (function(){
 /* =====================================================================
    1. GAME DEFINITION  - Stapeldammen II rules, board geometry, move generation
@@ -208,11 +214,11 @@ function ev(s){   // value from Red's point of view
   }
   return v+(s.turn?-1:1)*AIW.M*gen(s).length;
 }
-var NOISE=[0,1.2,.15,.03],LIM=[0,0,0,60000],QX=6,nodes=0,limit=1e9,abort=false;
+var NOISE=[0,1.2,.15,.03],LIM=[0,0,0,60000],QX=6,nodes=0,limit=1e9,abort=false,hdl=0;
 function nega(s,d,al,be,ply){
   if(s.w>=0){if(s.w===2)return 0;var df=Math.abs(s.pts[0]-s.pts[1])*.01;return s.w===s.turn?1000-ply+df:-(1000-ply+df)}
   var ms=gen(s),sg=s.turn?-1:1;
-  if(++nodes>limit){abort=true;return 0}
+  if(++nodes>limit||((nodes&255)===0&&hdl&&Date.now()>hdl)){abort=true;return 0}
   if(d<=0&&(!ms[0].c.length||d<=-QX))return sg*ev(s);   // forced captures are searched to the end (up to QX extra plies)
   var kids=ms.map(function(m){return apply(s,m)}),best=-1e9,i,v;
   if(d>=2){kids.forEach(function(k){k.o=-(k.turn?-1:1)*ev(k)});kids.sort(function(a,b){return b.o-a.o})}
@@ -221,14 +227,14 @@ function nega(s,d,al,be,ply){
   return best;
 }
 function aiMove(s){
-  var ms=legal(s),lv=+$("level").value,P=s.turn,i,v,best,pick=null,d;
+  var t0h=Date.now(),ms=legal(s),lv=+$("level").value,P=s.turn,i,v,best,pick=null,d;
   if(!ms.length)return null;
   if(ms.length===1)return ms[0];
   for(i=0;i<ms.length;i++)if(ms[i].ns.w===P)return ms[i];    // a move that wins right now
-  nodes=0;limit=1e9;abort=false;
+  nodes=0;limit=1e9;abort=false;hdl=0;
   ms.forEach(function(m){m.v=-nega(m.ns,0,-1e9,1e9,1);m.r=Math.random()*NOISE[lv]});
   if(lv===1){best=-1e9;ms.forEach(function(m){if(m.v+m.r>best){best=m.v+m.r;pick=m}});return pick}
-  var maxD=lv===2?4:20;nodes=0;limit=lv===2?1e9:LIM[3];
+  var maxD=lv===2?4:20;nodes=0;limit=1e9;hdl=lv===3?t0h+hardMs():0;   // Hard: stops at the "Hard time (s)" box (it used a node budget before)
   for(d=lv===2?4:2;d<=maxD;d++){
     ms.sort(function(a,b){return b.v-a.v});
     var al=-1e9,res=[];
@@ -236,11 +242,13 @@ function aiMove(s){
     if(abort)break;
     for(i=0;i<ms.length;i++)ms[i].v=res[i];
     if(al>900||al<-900)break;   // a forced result is found
+    if(hdl&&Date.now()-t0h>hardMs()*.4)break;   // the next depth would not finish in time
   }
+  hdl=0;
   best=-1e9;ms.forEach(function(m){if(m.v+m.r>best){best=m.v+m.r;pick=m}});
   return pick;
 }
-var sim=null,LOCK=["mode","side","level","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast"];
+var sim=null,LOCK=["mode","side","level","hardT","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast"];
 function runSim(){   // computer vs computer, to look for first/second-player advantage
   if(sim){sim.stop=true;return}
   var CAP=400,me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
@@ -251,7 +259,7 @@ function runSim(){   // computer vs computer, to look for first/second-player ad
   function finish(stopped){
     sim=null;$("sim").textContent="Simulation";
     ["mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
-    $("level").disabled=$("side").disabled=$("mode").value==="2p";
+    $("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";
     var mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
     var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
     $("simout").textContent=(stopped?"Stopped after ":"")+done+" games at "+lvName+" level (computer vs computer), first "+RND+" moves random.\n"+
@@ -304,7 +312,7 @@ function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").valu
 function start(){
   build();
   $("gsub").textContent=GAME.subtitle();
-  hist=[newState()];redo=[];view=null;note="";sel=[];$("level").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  hist=[newState()];redo=[];view=null;note="";sel=[];$("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
   render();maybeAI();
 }
 function px(i){return SQC[i]+.5}
@@ -437,6 +445,8 @@ $("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
 $("nLast").onclick=function(){goto(hist.length-1+redo.length)};
 start();
 })();
+
+document.getElementById("hardT").onchange=function(){this.value=hardSecs()};
 </script>
 </body>
 </html>

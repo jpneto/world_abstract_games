@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Amazons</title>
+<meta name="claude:search" content="Amazons is an abstract strategy board game played in the browser against other people or the computer at Easy, Medium or Hard level. Click pieces or cells on the board to move; the page shows the rules, board coordinates, move history with undo and redo, and a computer-vs-computer simulation tool.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
 <style>
 :root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--cell:#dfe3cf;--edge:#b9bfa3;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
@@ -59,6 +60,7 @@ details li{margin:4px 0}
 <div class="bar">
   <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
   <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <label class="f" title="Maximum thinking time per move for the Hard level, 1 to 60 seconds">Hard time (s) <input id="hardT" type="number" min="1" max="60" step="1" value="5"></label>
   <select id="side" aria-label="Your side"></select>
   <button class="ctl primary" id="new">New game</button>
   <button class="ctl" id="undo">Undo</button>
@@ -92,6 +94,10 @@ details li{margin:4px 0}
 </div>
 </main>
 <script>
+// the Hard level's thinking time comes from the "Hard time (s)" box: 1 to 60 seconds (an empty or invalid box means 5)
+function hardSecs(){var e=document.getElementById("hardT"),v=e?parseFloat(e.value):5;if(!isFinite(v))v=5;return Math.max(1,Math.min(60,v))}
+function hardMs(){return hardSecs()*1000-300}   // 0.3 s kept back for drawing the move
+
 (function(){
 /* =====================================================================
    1. GAME DEFINITION  - Amazons rules and variants (Partisans, Cowboys, 134*), board geometry, move generation
@@ -118,7 +124,7 @@ var VARS=[
   {name:"Amazons",piece:"amazon",pieces:"amazons",sub:"Walter Zamkauskas’s territory game (1988). 10×10 board, four amazons each, queen moves and neutral arrows. The last player able to move wins."},
   {name:"Partisans",piece:"partisan",pieces:"partisans",sub:"Partisans, Luis Bolaños Mures’s Amazons variant (2020). Arrows take the shooter’s colour, and partisans move and shoot through their own colour."},
   {name:"Cowboys",piece:"cowboy",pieces:"cowboys",sub:"Cowboys, Chris Huntoon’s Amazons variant (2003). Pieces move and shoot like chess knights, leaping over anything in the way."},
-  {name:"134* Amazons",piece:"amazon",pieces:"amazons",sub:"134* Amazons: one move for Blue’s first turn, three for Green’s reply, then all four amazons move and shoot every turn."}];
+  {name:"134* Amazons",piece:"amazon",pieces:"amazons",sub:"134* Amazons, Bill Taylor and João Pedro Neto’s Amazons variant (2004): one move for Blue’s first turn, three for Green’s reply, then all four amazons move and shoot every turn."}];
 var GAME={
   title:"Amazons",
   sides:[{name:"Blue",color:"#1F3A8A",ink:"#F4F1E6",ring:"#0f1f4f"},{name:"Green",color:"#9ACD32",ink:"#24330A",ring:"#4f6e14"}],
@@ -142,7 +148,7 @@ var GAME={
     "The amazons are cowboys, which move and shoot like chess knights: to a square two steps in one direction and one step to the side.",
     "Like a knight, a cowboy leaps, so it moves and shoots over other cowboys and arrows in its path. Only the landing square must be empty. The arrow is neutral.",
     "The last player able to move and shoot wins."]},
-  {h:"Variant: 134* Amazons",items:[
+  {h:"Variant: 134* Amazons (Bill Taylor and João Pedro Neto, 2004)",items:[
     "Blue’s first turn is one move-and-shoot. Green then makes three move-and-shoots, each with a different amazon. In every later turn a player must move and shoot with all four amazons, one after another, in any order.",
     "Amazons that already moved this turn are marked with a small dot and cannot move again until the next turn.",
     "The first player unable to finish their turn loses the game. So an amazon that is shut in loses for its owner as soon as its turn comes."]}],
@@ -298,7 +304,7 @@ var STAGE=[0,3,0,8],NOISE=[0,4,.3,.05],BUDGET=1700;
 // move) to each candidate, best first, for as long as the time budget allows (shared by all moves of a turn).
 function aiMove(s,lv,budget){
   var P=s.turn,b=s.b.slice(),am=arrowOf(P),ms=[],i,j,k,c,D,X,t,v,best=-1e9,pick=null,t0=Date.now();
-  budget=(budget||BUDGET)/turnSize(s.tn);
+  budget=(budget||hardMs())/turnSize(s.tn);
   if(V===3&&turnSize(s.tn)>1)budget*=s.left===1?2.4:.6;   // 134*: the turn's last move gets the most time (see answerTurn)
   if(lv===1){
     var mv=[],sg=P===0?1:-1;
@@ -332,7 +338,7 @@ function aiMove(s,lv,budget){
   return pick||ms[0];
 }
 
-var sim=null,LOCK=["vr","mode","side","level","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast"],SIMB=400;
+var sim=null,LOCK=["vr","mode","side","level","hardT","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast"],SIMB=400;
 function runSim(){   // computer vs computer, to look for first/second-player advantage
   if(sim){sim.stop=true;return}
   var CAP=200,me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
@@ -343,7 +349,7 @@ function runSim(){   // computer vs computer, to look for first/second-player ad
   function finish(stopped){
     sim=null;$("sim").textContent="Simulation";
     ["vr","mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
-    $("level").disabled=$("side").disabled=$("mode").value==="2p";
+    $("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";
     var mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
     var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
     $("simout").textContent=(stopped?"Stopped after ":"")+done+" games of "+VARS[V].name+" at "+lvName+" level (computer vs computer"+(lv===3?", Hard thinking "+SIMB/1000+" s per turn instead of 1.7 s":"")+"), first "+RND+" moves random.\n"+
@@ -397,7 +403,7 @@ function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").valu
 function start(){
   V=+$("vr").value;
   $("gsub").textContent=GAME.subtitle();
-  hist=[newState()];redo=[];view=null;clr();$("level").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  hist=[newState()];redo=[];view=null;clr();$("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
   render();maybeAI();
 }
 function sq(c,ins,attrs){var x=c%W,y=(c-x)/W;return'<rect x="'+(x+ins)+'" y="'+(y+ins)+'" width="'+(1-2*ins)+'" height="'+(1-2*ins)+'" '+attrs+'/>'}
@@ -545,6 +551,8 @@ $("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
 $("nLast").onclick=function(){goto(hist.length-1+redo.length)};
 start();
 })();
+
+document.getElementById("hardT").onchange=function(){this.value=hardSecs()};
 </script>
 </body>
 </html>

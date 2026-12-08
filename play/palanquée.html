@@ -53,6 +53,7 @@ details li{margin:4px 0}
 <div class="bar">
   <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
   <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <label class="f" title="Maximum thinking time per move for the Hard level, 1 to 60 seconds">Hard time (s) <input id="hardT" type="number" min="1" max="60" step="1" value="5"></label>
   <select id="side" aria-label="Your side"></select>
   <button class="ctl primary" id="new">New game</button>
   <button class="ctl" id="undo">Undo</button>
@@ -90,6 +91,10 @@ details li{margin:4px 0}
 </main>
 <script>
 (function(){
+// the Hard level's thinking time comes from the "Hard time (s)" box: 1 to 60 seconds (an empty or invalid box means 5)
+function hardSecs(){var e=document.getElementById("hardT"),v=e?parseFloat(e.value):5;if(!isFinite(v))v=5;return Math.max(1,Math.min(60,v))}
+function hardMs(){return hardSecs()*1000-300}   // 0.3 s kept back for drawing the move
+var HDL=0,HABORT={};   // deadline for the Hard search
 /* =====================================================================
    1. GAME DEFINITION  - Palanquée rules, hex geometry, plants, actions, captures
    2. ENGINE           - computer opponent (greedy / lookahead), simulations
@@ -475,14 +480,14 @@ function aiAction(s,lv){
   C.forEach(function(c){c.v=sg*evalS(c.ns,lv>1)+Math.random()*(lv===1?4:lv===2?.6:.15)});
   C.sort(function(a,b){return b.v-a.v});
   if(lv<3)return C[0];
-  var top=C.slice(0,6);
-  top.forEach(function(c){
+  var dl=sim?0:Date.now()+hardMs(),top=dl?C:C.slice(0,6);   // Hard: more actions while the "Hard time (s)" lasts
+  top.forEach(function(c,j){if(j>=6&&Date.now()>=dl){c.skip=1;return}
     var ns=c.ns;if(ns.w>=0||ns.acts.length>=ns.toks.length)return;
     var D=gen(ns,false,true),b=-1e9;
     D.forEach(function(d){var v=sg*evalS(d.ns,true);if(v>b)b=v});
     if(D.length)c.v=b+Math.random()*.15;
   });
-  top.sort(function(a,b){return b.v-a.v});
+  top=top.filter(function(c){return!c.skip});top.sort(function(a,b){return b.v-a.v});
   return top[0];
 }
 function aiStep(s,lv){var m=aiAction(s,lv);return m?finalize(m.ns):finalize(s,true)}
@@ -491,13 +496,13 @@ function runSim(){   // computer vs computer, to look for first/second-player ad
   if(sim){sim.stop=true;return}
   var CAP=800,me=sim={stop:false},TOTAL=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
       done=0,w=[0,0,0],un=0,g=newState(),plies=0,lv=+$("level").value,lvName=$("level").options[$("level").selectedIndex].text,nm=GAME.sides.map(function(x){return x.name});
-  ["mode","side","level","new","undo","redo","rem","ptype","simN","simR","nFirst","nPrev","nNext","nLast"].forEach(function(i){$(i).disabled=true});
+  ["mode","side","level","hardT","new","undo","redo","rem","ptype","simN","simR","nFirst","nPrev","nNext","nLast"].forEach(function(i){$(i).disabled=true});
   $("sim").textContent="Stop simulation";
   $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTAL;
   function fin(stopped){
     sim=null;$("sim").textContent="Simulation";
     $("mode").disabled=$("new").disabled=$("simN").disabled=$("simR").disabled=false;
-    $("level").disabled=$("side").disabled=$("mode").value==="2p";
+    $("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";
     var dec=w[0]+w[1],mg=dec?(196*Math.sqrt((w[0]/dec)*(1-w[0]/dec)/dec)).toFixed(1):"0";
     var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
     $("simout").textContent=(stopped?"Stopped after ":"")+done+" games at "+lvName+" level (computer vs computer), first "+RND+" actions random.\n"+
@@ -556,7 +561,7 @@ function unlock(dir){
 }
 function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").value}
 function start(){
-  hist=[newState()];redo=[];view=null;clearSel();ptype="seed";$("level").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  hist=[newState()];redo=[];view=null;clearSel();ptype="seed";$("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
   render();maybeAI();
 }
 // legal placements of the current kind of piece (cached on the state)
@@ -696,6 +701,7 @@ $("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
 $("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
 $("nLast").onclick=function(){goto(hist.length-1+redo.length)};
 start();
+document.getElementById("hardT").onchange=function(){this.value=hardSecs()};
 })();
 </script>
 </body>
