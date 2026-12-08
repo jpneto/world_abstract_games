@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Thrall</title>
+<meta name="claude:search" content="Thrall, a two-player blocking game by L. Lynn Smith (2005) on a board of 37 hexagons and 72 triangles, played against the computer or a friend. Slide your stone along a line of hexagons, then drop a black wall on a triangle; leave your opponent's stone unable to move to win. Undo, history and three computer levels.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--cell:#dfe3cf;--edge:#b9bfa3;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1080px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:860px){.layout{grid-template-columns:minmax(0,600px) minmax(300px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:100%;max-width:600px;margin:0 auto;touch-action:manipulation}
+#board .tr.open:hover .tv{fill:#1a1a1a;fill-opacity:.45}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend">On your first turn click any empty hexagon to place your stone; after that, click a hexagon marked with a green dot to slide your stone there. Then click an empty triangle (green dots) to drop a black wall and end your turn. Click the stone again, or press Esc, to take the slide back. Hexagons are named by row (A at the bottom to G at the top) and position in the row, counted from the left. Gold marks the last turn: the slide and the new wall. Untick “Show highlights” to show only the board and pieces, without the hexagon names (moves are entered the same way).</p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <label class="f" title="Maximum thinking time per move for the Hard level, 1 to 60 seconds">Hard time (s) <input id="hardT" type="number" min="1" max="60" step="1" value="5"></label>
+  <select id="side" aria-label="Your side"></select>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+  <label class="f"><input type="checkbox" id="showLast" checked> Show highlights</label>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="status" aria-live="polite"></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening moves <input id="simR" type="number" min="0" max="20" value="2"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - rules, geometry of 37 hexagons and 72 triangles, slides, walls, win condition
+   2. ENGINE           - move generation (slide x wall), beam alpha-beta with iterative deepening, simulations
+   3. INTERFACE        - flat SVG board, two-click move entry (slide, then wall), controls
+   Hexagons: axial coordinates (q,r), |q|,|r|,|q+r| <= 3; r = -3 is row A (bottom), r = 3 is row G (top).
+   Hexagons are flat-topped with side 1 and touch only at corners: centre x = 2q + r, y = -sqrt(3) r.
+   Directions 0..5: E, NE, NW, W, SW, SE (the opposite of d is (d+3)%6).
+   Each pair of corner-touching hexagons is an "edge" e: the stone may pass it unless both triangles
+   at that corner (ET1[e], ET2[e]) hold a wall.
+   A move is {d: destination hexagon, t: triangle that gets the wall (-1 if none is left)}.
+   A state is {pin: 72 x 0/1, st: [Blue hexagon, Red hexagon] (-1 = not yet placed), turn (0 Blue, 1 Red),
+               ply (turns made), w: winner (-1 none, 0 Blue, 1 Red), mv: last move {f,d,t,by}, ev: text}.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var R3=Math.sqrt(3),DIRS=[[1,0],[0,1],[-1,1],[-1,0],[0,-1],[1,-1]];
+var NH=0,HQ=[],HR=[],HX=[],HY=[],HNAME=[],NBR,EDG,NE=0,EA=[],EB=[],ET1,ET2,NT=0,TX=[],TY=[],TV=[],THEX=[],TNAME=[],HTRI=[];
+var GAME={
+  title:"Thrall",
+  subtitle:function(){return "A blocking game for two by L. Lynn Smith (2005). Slide your stone through the corners of the hexagons, then drop a wall on a triangle. The player whose stone cannot move loses."},
+  sides:[{name:"Blue",top:"#2f6fd0",side:"#1c4c99",edge:"#0d2a5c",ring:"#7aa6ec"},{name:"Red",top:"#d0392b",side:"#a3261c",edge:"#5e130c",ring:"#ee7a6e"}],
+  board:{hex:"#B99570",hexLine:"#000",tri:"#E8D5B7",outline:"#000",wall:"#111"},
+  rules:[
+  {h:"About",items:["Thrall was designed by L. Lynn Smith in 2005."]},
+  {h:"Board and pieces",items:[
+    "The board is a large hexagon made of 37 tan hexagons and 72 light triangles. The hexagons touch each other only at their corners; at every such corner two triangles meet.",
+    "Each player has one stone (Blue and Red). There is a common pool of 72 black walls, one for every triangle."]},
+  {h:"A turn",items:[
+    "Blue moves first, then the players alternate. Each turn has two parts: first move your stone, then place a wall. Both are compulsory.",
+    "On your first turn you simply place your stone on any empty hexagon.",
+    "On later turns your stone slides in a straight line, through the corners of the hexagons, in one of the six directions (left, right or diagonally), over any number of empty hexagons. It must move at least one hexagon.",
+    "The stone cannot pass a corner where both triangles hold walls, and it cannot enter or jump over the other stone. A single wall at a corner does not stop it.",
+    "Then place a wall on any empty triangle, anywhere on the board."]},
+  {h:"End of the game",items:[
+    "If at the start of your turn your stone cannot move, you lose: the winner is the player who stalemates the opponent.",
+    "There are no draws: walls are never removed, and once every triangle is filled no stone can move."]}],
+  stats:function(s,i){if(s.st[i]<0)return{big:"–",text:"· not placed yet ·"};
+    loadE(s);var mv=countMoves(i),rg=region(i);return{big:mv,text:"· region "+rg+" · moves:"}},
+  describe:function(s){return s.ev||""}
+};
+function build(){
+  var q,r,i,j,d,map={},k,tri={};
+  for(r=-3;r<=3;r++)for(q=-3;q<=3;q++)if(Math.abs(q+r)<=3){map[q+","+r]=NH;HQ.push(q);HR.push(r);HX.push(2*q+r);HY.push(-R3*r);NH++}
+  // names: row letter (A bottom .. G top) + position counted from the left
+  for(i=0;i<NH;i++){var n=1;for(j=0;j<NH;j++)if(HR[j]===HR[i]&&HQ[j]<HQ[i])n++;HNAME.push(String.fromCharCode(65+HR[i]+3)+n)}
+  NBR=new Int16Array(NH*6).fill(-1);EDG=new Int16Array(NH*6).fill(-1);
+  for(i=0;i<NH;i++)for(d=0;d<6;d++){j=map[(HQ[i]+DIRS[d][0])+","+(HR[i]+DIRS[d][1])];if(j===undefined)continue;NBR[i*6+d]=j;
+    if(i<j){EDG[i*6+d]=NE;EA.push(i);EB.push(j);NE++}else EDG[i*6+d]=EDG[j*6+(d+3)%6]}
+  var t1=[],t2=[];
+  for(var e=0;e<NE;e++){var a=EA[e],b=EB[e],vx=(HX[a]+HX[b])/2,vy=(HY[a]+HY[b])/2,ux=(HX[b]-HX[a])/2,uy=(HY[b]-HY[a])/2,nx=-uy,ny=ux,sg;
+    for(sg=-1;sg<=1;sg+=2){var cx=vx+sg*nx/R3,cy=vy+sg*ny/R3,key=Math.round(cx*100)+","+Math.round(cy*100);
+      if(tri[key]===undefined){tri[key]=NT;TX.push(cx);TY.push(cy);
+        var bx=vx+sg*nx*R3/2,by=vy+sg*ny*R3/2;TV.push([[vx,vy],[bx+ux/2,by+uy/2],[bx-ux/2,by-uy/2]]);NT++}
+      (sg<0?t1:t2).push(tri[key])}}
+  ET1=new Int16Array(t1);ET2=new Int16Array(t2);
+  for(k=0;k<NT;k++){var hs=[];for(i=0;i<NH;i++)if(Math.abs(Math.hypot(HX[i]-TX[k],HY[i]-TY[k])-2/R3)<1e-6)hs.push(i);
+    hs.sort(function(a,b){return HR[a]-HR[b]||HQ[a]-HQ[b]});THEX.push(hs);TNAME.push(hs.map(function(h){return HNAME[h]}).join("/"))}
+  for(i=0;i<NH;i++)HTRI.push([]);for(k=0;k<NT;k++)THEX[k].forEach(function(h){HTRI[h].push(k)});
+}
+function nameOf(P){return GAME.sides[P].name}
+function newState(){var pin=[];for(var k=0;k<NT;k++)pin.push(0);return{pin:pin,st:[-1,-1],turn:0,ply:0,w:-1,mv:null,ev:""}}
+// engine working board (also used by the rules): EP walls, ES stones
+var EP,ES=new Int16Array(2);
+function loadE(s){for(var k=0;k<NT;k++)EP[k]=s.pin[k];ES[0]=s.st[0];ES[1]=s.st[1]}
+function slideList(P){   // destinations of P's stone on the working board
+  var f=ES[P],o=ES[1-P],out=[],d,h,e,n;
+  if(f<0){for(h=0;h<NH;h++)if(h!==o)out.push(h);return out}
+  for(d=0;d<6;d++){h=f;for(;;){e=EDG[h*6+d];if(e<0||(EP[ET1[e]]&&EP[ET2[e]]))break;n=NBR[h*6+d];if(n===o)break;out.push(n);h=n}}
+  return out}
+function countMoves(P){
+  var f=ES[P],o=ES[1-P],c=0,d,h,e,n;
+  if(f<0)return NH-(o>=0?1:0);
+  for(d=0;d<6;d++){h=f;for(;;){e=EDG[h*6+d];if(e<0||(EP[ET1[e]]&&EP[ET2[e]]))break;n=NBR[h*6+d];if(n===o)break;c++;h=n}}
+  return c}
+var QB=new Int16Array(64),DST=[new Int16Array(64),new Int16Array(64)];
+function bfs(P,D){   // step distances from P's stone (corner by corner), the other stone blocks
+  var f=ES[P],o=ES[1-P],hd=0,tl=0,h,d,e,n;D.fill(999);if(f<0)return 0;D[f]=0;QB[tl++]=f;
+  while(hd<tl){h=QB[hd++];for(d=0;d<6;d++){e=EDG[h*6+d];if(e<0||(EP[ET1[e]]&&EP[ET2[e]]))continue;n=NBR[h*6+d];if(n===o||D[n]<999)continue;D[n]=D[h]+1;QB[tl++]=n}}
+  return tl}
+function region(P){return Math.max(0,bfs(P,DST[P])-1)}
+function apply(s,m){
+  var P=s.turn,O=1-P,pin=s.pin.slice(),st=s.st.slice(),f=st[P],txt,ns;
+  st[P]=m.d;if(m.t>=0)pin[m.t]=1;
+  txt=nameOf(P)+(f<0?" placed the stone on "+HNAME[m.d]:" slid "+HNAME[f]+" → "+HNAME[m.d])+(m.t>=0?" and put a wall on "+TNAME[m.t]+".":"; no triangle was left for a wall.");
+  ns={pin:pin,st:st,turn:O,ply:s.ply+1,w:-1,mv:{f:f,d:m.d,t:m.t,by:P},ev:txt};
+  if(st[O]>=0){loadE(ns);if(countMoves(O)===0){ns.w=P;ns.ev+=" "+nameOf(O)+"’s stone cannot move: "+nameOf(P)+" wins!"}}
+  return ns;
+}
+function legalDests(s,P){loadE(s);return slideList(P)}
+function randomMove(s){
+  var ds=legalDests(s,s.turn),t=[],k;if(!ds.length)return null;
+  for(k=0;k<NT;k++)if(!s.pin[k])t.push(k);
+  return{d:ds[Math.floor(Math.random()*ds.length)],t:t.length?t[Math.floor(Math.random()*t.length)]:-1};
+}
+
+/* ================================ 2. ENGINE ================================ */
+// Moves live in per-ply pools: MD destination, MT triangle, MS static score. Every slide is combined with every free triangle.
+var MAXD=30,MAXC=2800,MD=[],MT=[],MS=[],IX=[];
+for(var _k=0;_k<MAXD;_k++){MD.push(new Int16Array(MAXC));MT.push(new Int16Array(MAXC));MS.push(new Float64Array(MAXC));IX.push(new Int32Array(MAXC))}
+var WIN=100000,INF=1e9,nodes=0,deadline=0,abort=false,BI=8;
+// Evaluation weights: territory (hexagons you reach first), mobility (slides now), open corners around the stone, own stone trapped
+var AIW={ter:10,mob:3,lib:6,trap:4000};
+function tick(){if((++nodes&255)===0&&Date.now()>deadline)abort=true}
+function libs(P){   // open corners around P's stone: 2 per corner with no wall, 1 per corner with one wall
+  var f=ES[P],o=ES[1-P],c=0,d,e;if(f<0)return 6;
+  for(d=0;d<6;d++){e=EDG[f*6+d];if(e<0||NBR[f*6+d]===o)continue;c+=2-EP[ET1[e]]-EP[ET2[e]]}
+  return c}
+function evalP(P){   // P has just moved; the opponent is to move
+  var O=1-P,mO=countMoves(O),mP,dp=DST[0],dq=DST[1],t=0,h,a,b;
+  if(ES[O]>=0&&mO===0)return WIN;
+  mP=countMoves(P);bfs(P,dp);bfs(O,dq);
+  for(h=0;h<NH;h++){a=dp[h];b=dq[h];if(a<b)t++;else if(b<a)t--}
+  return AIW.ter*t+AIW.mob*(mP-mO)+AIW.lib*(libs(P)-libs(O))-(mP===0&&ES[P]>=0?AIW.trap:0);
+}
+var DL=[];
+function gen(ply,P){   // all moves of P, each scored by the static evaluation
+  var md=MD[ply],mt=MT[ply],ms=MS[ply],ds=slideList(P),f=ES[P],n=0,i,k,v,free=[];
+  for(k=0;k<NT;k++)if(!EP[k])free.push(k);
+  for(i=0;i<ds.length;i++){ES[P]=ds[i];
+    if(!free.length){md[n]=ds[i];mt[n]=-1;ms[n]=evalP(P);n++;continue}
+    for(k=0;k<free.length&&n<MAXC;k++){EP[free[k]]=1;v=evalP(P);EP[free[k]]=0;md[n]=ds[i];mt[n]=free[k];ms[n]=v;n++;tick()}}
+  ES[P]=f;return n;
+}
+var UNDO=new Int16Array(MAXD);
+function make(ply,P,i){UNDO[ply]=ES[P];ES[P]=MD[ply][i];if(MT[ply][i]>=0)EP[MT[ply][i]]=1}
+function unmake(ply,P,i){ES[P]=UNDO[ply];if(MT[ply][i]>=0)EP[MT[ply][i]]=0}
+function topSort(ply,n,b){var ms=MS[ply],ix=IX[ply],i,j,bi,v;for(i=0;i<n;i++)ix[i]=i;
+  for(i=0;i<b;i++){bi=i;for(j=i+1;j<n;j++)if(ms[ix[j]]>ms[ix[bi]])bi=j;v=ix[i];ix[i]=ix[bi];ix[bi]=v}}
+// negamax with a beam: every candidate is scored by the static evaluation, only the best BI are searched deeper
+function nega(ply,depth,al,be,P){
+  var o=1-P,n,i,j,best=-INF,v,b,ms=MS[ply];
+  if(ES[P]>=0&&countMoves(P)===0)return -WIN+ply;
+  n=gen(ply,P);if(abort)return 0;
+  for(i=0;i<n;i++)if(ms[i]>=WIN)return WIN-ply-1;
+  if(depth<=1){for(i=0;i<n;i++)if(ms[i]>best)best=ms[i];return best}
+  b=Math.min(BI,n);topSort(ply,n,b);
+  for(j=0;j<b;j++){i=IX[ply][j];make(ply,P,i);v=-nega(ply+1,depth-1,-be,-al,o);unmake(ply,P,i);
+    if(abort)return 0;
+    if(v>best){best=v;if(v>al){al=v;if(al>=be)break}}}
+  return best;
+}
+// level settings: root beam, inner beam, time (ms), max depth, noise on move values
+var LV=[null,{br:1,bi:0,ms:400,d:1,noise:40},
+  {br:14,bi:6,ms:2700,d:12,noise:3},
+  {br:22,bi:8,ms:4700,d:24,noise:0}];
+// the Hard level's time comes from the "Hard time (s)" box: 1 to 60 seconds, 0.3 s kept back for drawing the move
+function hardSecs(){var v=parseFloat($("hardT").value);if(!isFinite(v))v=5;v=Math.max(1,Math.min(60,v));return v}
+function levelMs(lv){return lv===3?hardSecs()*1000-300:LV[lv].ms}
+function aiMove(s,lv,fast){
+  if(s.w>=0)return null;
+  var L=LV[lv],P=s.turn,o=1-P,n,i,j,d,v,ord=[],val,sc,pr;
+  loadE(s);nodes=0;abort=false;var LMS=levelMs(lv);deadline=Date.now()+(fast?LMS/4:LMS);BI=L.bi;
+  var save=deadline;deadline=Infinity;n=gen(0,P);deadline=save;if(!n)return null;
+  sc=MS[0];
+  for(i=0;i<n;i++){if(sc[i]>=WIN){var mw={d:MD[0][i],t:MT[0][i]};return{m:mw,ns:apply(s,mw)}}ord.push(i)}
+  var noisy=ord.map(function(i){return sc[i]+Math.random()*L.noise});
+  ord.sort(function(a,b){return noisy[b]-noisy[a]});ord=ord.slice(0,L.br);
+  for(d=2;d<=L.d&&ord.length>1;d++){
+    var res=[],al=-INF;
+    for(j=0;j<ord.length;j++){make(0,P,ord[j]);v=-nega(1,d-1,-INF,-al,o);unmake(0,P,ord[j]);if(abort)break;res.push(v);if(v>al)al=v}
+    if(abort)break;
+    pr=ord.map(function(x,k){return{i:x,v:res[k]+(L.noise?Math.random()*L.noise:0)+(k===0?.01:0)}});
+    pr.sort(function(a,b){return b.v-a.v});ord=pr.map(function(x){return x.i});val=pr.map(function(x){return x.v});
+    if(Math.abs(val[0])>WIN/2)break;   // a forced result is found
+  }
+  var m={d:MD[0][ord[0]],t:MT[0][ord[0]]};return{m:m,ns:apply(s,m)};
+}
+var sim=null,LOCK=["mode","side","level","hardT","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast"];
+function runSim(){   // computer vs computer, to look for first/second-player advantage (each move gets a quarter of the normal thinking budget)
+  if(sim){sim.stop=true;return}
+  var me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?2:+$("simR").value)),
+      done=0,w=[0,0,0],g=[newState()],lv=+$("level").value,lvName=$("level").options[$("level").selectedIndex].text,nm=GAME.sides.map(function(x){return x.name}),len=0;
+  LOCK.forEach(function(i){$(i).disabled=true});
+  sel=-1;
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function finish(stopped){
+    sim=null;$("sim").textContent="Simulation";
+    ["mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("side").disabled=$("hardT").disabled=$("mode").value==="2p";
+    var mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games at "+lvName+" level (computer vs computer, a quarter of the normal thinking time per move), first "+RND+" moves random.\n"+
+      "First player ("+nm[0]+") won "+pc(w[0])+" ("+w[0]+" games, margin ±"+mg+" points at 95% confidence). Second player ("+nm[1]+") won "+pc(w[1])+" ("+w[1]+" games)."+(done?" Average length: "+(len/done).toFixed(0)+" turns.":"");
+    render();
+  }
+  function stepSim(){
+    if(me.stop){finish(true);return}
+    var t0=Date.now(),s,m;
+    while(Date.now()-t0<40){
+      s=g[g.length-1];
+      if(s.w>=0){w[s.w]++;done++;len+=s.ply;g=[newState()];if(done>=TOTALG){finish(false);return}continue}
+      if(s.ply<RND){m=randomMove(s);g.push(apply(s,m))}
+      else{m=aiMove(s,lv,true);g.push(m.ns)}
+    }
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG;
+    setTimeout(stepSim,0);
+  }
+  stepSim();
+}
+
+/* =============================== 3. INTERFACE =============================== */
+var hist,redo=[],view=null,over,busy,note="",sel=-1;   // view: null = live position, otherwise the index being reviewed; sel: chosen destination of the slide
+var GREEN="#3ddc6a",GOLD="#e0a800",HI="#e0803a";
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";sel=-1;render();
+}
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if($("mode").value==="ai"){
+    j=k;while(j>=0&&j<Ln.length&&Ln[j].w<0&&Ln[j].turn!==+$("side").value)j+=dir;
+    if(j>=0&&j<Ln.length)k=j;
+  }
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";sel=-1;over=false;render();maybeAI();
+}
+function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").value}
+function start(){
+  $("gsub").textContent=GAME.subtitle();
+  hist=[newState()];redo=[];view=null;note="";sel=-1;$("level").disabled=$("side").disabled=$("hardT").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI();
+}
+function f3(v){return v.toFixed(3)}
+function hexPts(h,k){var x=HX[h],y=HY[h],a,p=[];k=k||1;for(a=0;a<6;a++)p.push(f3(x+k*Math.cos(a*Math.PI/3))+","+f3(y+k*Math.sin(a*Math.PI/3)));return p.join(" ")}
+function triPts(t,k){var c=[TX[t],TY[t]];k=k||1;return TV[t].map(function(v){return f3(c[0]+(v[0]-c[0])*k)+","+f3(c[1]+(v[1]-c[1])*k)}).join(" ")}
+var HULL=(function(){   // outline of the whole board: convex hull of all corners
+  var pts=[],i;
+  return function(){if(pts.length)return pts;var all=[];
+    for(i=0;i<NH;i++)for(var a=0;a<6;a++)all.push([HX[i]+Math.cos(a*Math.PI/3),HY[i]+Math.sin(a*Math.PI/3)]);
+    for(i=0;i<NT;i++)TV[i].forEach(function(v){all.push(v)});
+    all.sort(function(a,b){return a[0]-b[0]||a[1]-b[1]});
+    function cr(o,a,b){return (a[0]-o[0])*(b[1]-o[1])-(a[1]-o[1])*(b[0]-o[0])}
+    var lo=[],up=[];all.forEach(function(p){while(lo.length>=2&&cr(lo[lo.length-2],lo[lo.length-1],p)<=1e-9)lo.pop();lo.push(p)});
+    for(i=all.length-1;i>=0;i--){var p=all[i];while(up.length>=2&&cr(up[up.length-2],up[up.length-1],p)<=1e-9)up.pop();up.push(p)}
+    pts=lo.slice(0,-1).concat(up.slice(0,-1));return pts}})();
+function stone(h,P,ghost){
+  var p=GAME.sides[P],x=HX[h],y=HY[h],r=.66,o=[];
+  o.push('<g pointer-events="none"'+(ghost?' opacity=".35"':'')+'>');
+  if(!ghost)o.push('<circle cx="'+f3(x+.05)+'" cy="'+f3(y+.12)+'" r="'+r+'" fill="#000" fill-opacity=".35"/>');
+  o.push('<circle cx="'+x+'" cy="'+f3(y+.08)+'" r="'+r+'" fill="'+p.side+'" stroke="'+p.edge+'" stroke-width=".035"/>');
+  o.push('<circle cx="'+x+'" cy="'+y+'" r="'+r+'" fill="'+p.top+'" stroke="'+p.edge+'" stroke-width=".035"/>');
+  o.push('<circle cx="'+x+'" cy="'+y+'" r="'+(r*.7)+'" fill="none" stroke="'+p.ring+'" stroke-width=".06"/>');
+  o.push('<circle cx="'+x+'" cy="'+y+'" r="'+(r*.42)+'" fill="none" stroke="'+p.ring+'" stroke-width=".035" stroke-opacity=".8"/>');
+  o.push('<ellipse cx="'+f3(x-r*.32)+'" cy="'+f3(y-r*.38)+'" rx="'+f3(r*.3)+'" ry="'+f3(r*.15)+'" fill="#fff" fill-opacity=".25" transform="rotate(-25 '+f3(x-r*.32)+' '+f3(y-r*.38)+')"/>');
+  o.push('</g>');return o.join("");
+}
+function wall(t,col){   // a black wall cut to the shape of its triangle
+  return '<g pointer-events="none"><polygon points="'+triPts(t,.84)+'" fill="'+(col||GAME.board.wall)+'" stroke="#000" stroke-width=".04" stroke-linejoin="round"/>'+
+    '<polygon points="'+triPts(t,.58)+'" fill="none" stroke="#fff" stroke-opacity=".14" stroke-width=".035" stroke-linejoin="round"/></g>';
+}
+function dot(x,y,r){return '<circle cx="'+f3(x)+'" cy="'+f3(y)+'" r="'+r+'" fill="'+GREEN+'" fill-opacity=".95" stroke="#fff" stroke-width=".05" pointer-events="none"/>'}
+function render(){
+  var br=browsing(),s=shown(),sd=GAME.sides,h=[],P=s.turn,i,k,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,mv=s.mv,HL=$("showLast").checked,B=GAME.board;
+  over=s.w>=0;
+  var canAct=!br&&!over&&humanTurn()&&!busy&&!sim,ds=canAct?legalDests(s,P):[],st=s.st.slice();
+  if(!canAct)sel=-1;
+  if(sel>=0)st[P]=sel;
+  var hp=HULL(),xs=hp.map(function(p){return p[0]}),ys=hp.map(function(p){return p[1]});
+  var x0=Math.min.apply(0,xs)-1.1,x1=Math.max.apply(0,xs)+1.1,y0=Math.min.apply(0,ys)-.5,y1=Math.max.apply(0,ys)+.5;
+  h.push('<svg viewBox="'+[x0,y0,x1-x0,y1-y0].map(f3).join(" ")+'" role="img" aria-label="Thrall board">');
+  h.push('<polygon points="'+hp.map(function(p){return f3(p[0])+","+f3(p[1])}).join(" ")+'" fill="'+B.tri+'" stroke="'+B.outline+'" stroke-width=".14" stroke-linejoin="miter"/>');
+  // triangles (clickable when a wall may go there)
+  var wallStep=canAct&&sel>=0;
+  for(k=0;k<NT;k++){var open=wallStep&&!s.pin[k];
+    h.push('<g class="tr'+(open?' open':'')+'" data-t="'+k+'"'+(open?' style="cursor:pointer"':'')+'><polygon class="tv" points="'+triPts(k)+'" fill="'+B.tri+'" stroke="'+B.hexLine+'" stroke-width=".03"/></g>')}
+  // hexagons
+  for(i=0;i<NH;i++){h.push('<polygon data-h="'+i+'" points="'+hexPts(i)+'" fill="'+B.hex+'" stroke="'+B.hexLine+'" stroke-width=".03" style="cursor:pointer"/>');
+    if(HL)h.push('<text x="'+HX[i]+'" y="'+f3(HY[i]+.66)+'" font-size=".27" text-anchor="middle" fill="#3b2a17" fill-opacity=".6" pointer-events="none">'+HNAME[i]+'</text>')}
+  // row letters on both sides
+  for(var r=-3;r<=3;r++){var cnt=7-Math.abs(r),xl=-cnt+1-1.75,xr=cnt-1+1.75,yy=f3(-R3*r);
+    [xl,xr].forEach(function(x){h.push('<text x="'+f3(x)+'" y="'+yy+'" font-size=".5" text-anchor="middle" dominant-baseline="central" fill="var(--mute)" pointer-events="none">'+String.fromCharCode(68+r)+'</text>')})}
+  // walls
+  for(k=0;k<NT;k++)if(s.pin[k])h.push(wall(k));
+  // last move markers
+  if(HL&&mv&&sel<0){
+    if(mv.f>=0){h.push('<polygon points="'+hexPts(mv.f,.86)+'" fill="none" stroke="'+GOLD+'" stroke-width=".09" stroke-dasharray=".16 .11" pointer-events="none"/>');
+      h.push('<line x1="'+HX[mv.f]+'" y1="'+f3(HY[mv.f])+'" x2="'+HX[mv.d]+'" y2="'+f3(HY[mv.d])+'" stroke="'+GOLD+'" stroke-width=".1" stroke-linecap="round" stroke-opacity=".85" pointer-events="none"/>')}
+    if(mv.t>=0)h.push('<polygon points="'+triPts(mv.t,.9)+'" fill="none" stroke="'+GOLD+'" stroke-width=".1" stroke-linejoin="round" pointer-events="none"/>');
+  }
+  // stones
+  if(sel>=0&&HL&&s.st[P]>=0)h.push(stone(s.st[P],P,true));
+  for(i=0;i<2;i++)if(st[i]>=0)h.push(stone(st[i],i));
+  if(HL&&mv&&sel<0)h.push('<circle cx="'+HX[mv.d]+'" cy="'+f3(HY[mv.d])+'" r=".8" fill="none" stroke="'+GOLD+'" stroke-width=".09" pointer-events="none"/>');
+  if(HL&&canAct&&sel<0)ds.forEach(function(d){h.push(dot(HX[d],HY[d],.18))});
+  if(HL&&sel>=0){h.push('<circle cx="'+HX[sel]+'" cy="'+f3(HY[sel])+'" r=".8" fill="none" stroke="'+HI+'" stroke-width=".09" stroke-dasharray=".16 .1" pointer-events="none"/>');
+    if(s.st[P]>=0)h.push('<line x1="'+HX[s.st[P]]+'" y1="'+f3(HY[s.st[P]])+'" x2="'+HX[sel]+'" y2="'+f3(HY[sel])+'" stroke="'+HI+'" stroke-width=".08" stroke-dasharray=".16 .1" pointer-events="none"/>');
+    for(k=0;k<NT;k++)if(!s.pin[k])h.push(dot(TX[k],TY[k],.1))}
+  // stones are clickable too (to take back the slide)
+  for(i=0;i<2;i++)if(st[i]>=0)h.push('<circle data-h="'+st[i]+'" cx="'+HX[st[i]]+'" cy="'+f3(HY[st[i]])+'" r=".66" fill="#000" fill-opacity="0" style="cursor:pointer"/>');
+  h.push('</svg>');
+  $("board").innerHTML=h.join("");
+  var names=sd.map(function(x){return x.name}),stt;
+  for(i=0;i<2;i++){var tt=GAME.stats(s,i);$("s"+i).textContent=tt.big;$("d"+i).textContent=tt.text;
+    $("p"+i).className="pl"+(!over&&s.turn===i?" on":"")}
+  if(br)stt="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)stt="Game over: "+names[s.w]+" wins.";
+  else if(!humanTurn())stt=names[P]+" to move (computer thinking…)";
+  else if(sel>=0)stt=names[P]+": now click an empty triangle to place a wall.";
+  else if(s.st[P]<0)stt=names[P]+" to move: place your stone on any empty hexagon.";
+  else stt=names[P]+" to move: slide your stone to a hexagon with a green dot.";
+  $("status").textContent=stt;
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT;
+}
+function play(ns){hist.push(ns);redo=[];note="";sel=-1;render();maybeAI()}
+function clickHex(i){
+  if(over||busy||sim||browsing()||!humanTurn())return;
+  var s=cur(),P=s.turn,ds=legalDests(s,P);note="";
+  if(sel>=0&&i===sel){sel=-1;render();return}
+  if(ds.indexOf(i)>=0){sel=i;
+    var free=0;for(var k=0;k<NT;k++)if(!s.pin[k])free++;
+    if(!free){play(apply(s,{d:sel,t:-1}));return}
+    render();return}
+  if(sel>=0){note="Now place a wall on an empty triangle, or click your stone to take the slide back.";render();return}
+  if(i===s.st[1-P])note="That hexagon holds "+nameOf(1-P)+"’s stone.";
+  else if(i===s.st[P])note="Your stone must move: click a hexagon with a green dot.";
+  else note="Your stone cannot reach "+HNAME[i]+": it slides in a straight line and cannot pass a corner closed by two walls or the other stone.";
+  render();
+}
+function clickTri(t){
+  if(over||busy||sim||browsing()||!humanTurn())return;
+  var s=cur();note="";
+  if(sel<0){note="First move your stone, then place the wall.";render();return}
+  if(s.pin[t]){note="That triangle already has a wall.";render();return}
+  play(apply(s,{d:sel,t:t}));
+}
+function maybeAI(){
+  if(over||sim||$("mode").value!=="ai"||cur().turn===+$("side").value)return;
+  busy=true;render();
+  setTimeout(function(){
+    var c=cur(),m=aiMove(c,+$("level").value);busy=false;
+    if(m){hist.push(m.ns);redo=[]}
+    render();maybeAI();
+  },60);
+}
+build();EP=new Int8Array(NT);
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+function li(x){return"<li>"+(typeof x==="string"?x:x.t+"<ul>"+x.sub.map(li).join("")+"</ul>")+"</li>"}
+$("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+$("side").innerHTML=GAME.sides.map(function(x,i){return'<option value="'+i+'">You are '+x.name+(i?"":" (first)")+'</option>'}).join("");
+for(var i=0;i<2;i++)$("n"+i).textContent=GAME.sides[i].name;
+$("board").onclick=function(e){var t=e.target.closest("[data-h],[data-t]");if(!t)return;
+  if(t.hasAttribute("data-h"))clickHex(+t.getAttribute("data-h"));else clickTri(+t.getAttribute("data-t"))};
+document.addEventListener("keydown",function(e){if(e.key==="Escape"&&sel>=0){sel=-1;note="";render()}});
+$("hardT").onchange=function(){$("hardT").value=hardSecs()};
+$("new").onclick=start;$("sim").onclick=runSim;$("showLast").onchange=render;
+$("mode").onchange=$("side").onchange=start;
+function aiSide(){return $("mode").value==="ai"&&cur().turn!==+$("side").value}
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  hist.push(redo.pop());
+  while(redo.length&&aiSide())hist.push(redo.pop());
+  note="";sel=-1;render();
+};
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;note="";sel=-1;render();maybeAI();
+};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+start();
+})();
+</script>
+</body>
+</html>
