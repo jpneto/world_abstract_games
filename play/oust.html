@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Oust</title>
+<meta name="claude:search" content="Oust is an abstract strategy board game played in the browser against other people or the computer at Easy, Medium or Hard level. Click pieces or cells on the board to move; the page shows the rules, board coordinates, move history with undo and redo, and a computer-vs-computer simulation tool.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--panel:#1f271c;--line:#37422f}
+[hidden]{display:none!important}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1140px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:880px){.layout{grid-template-columns:minmax(0,720px) minmax(290px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:90%;max-width:648px;margin:0 auto;touch-action:manipulation}
+#board .sl{cursor:pointer}
+#board .sl .pv{opacity:0;transition:opacity .08s}
+#board .sl:hover .pv{opacity:.6}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+.ctl[aria-pressed="true"]{border-color:var(--hi);box-shadow:inset 0 0 0 1px var(--hi);font-weight:600}
+.dot{display:inline-block;width:.8em;height:.8em;border-radius:50%;vertical-align:-.05em;margin-right:4px}
+</style>
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend">Click an empty cell to place a stone of your colour; hovering shows where it would go. Letters name the slanting columns (along the bottom edges), numbers the horizontal rows (left edges). Small dots mark the cells where the player to move may place; a dot with a ring is a capturing placement. Gold rings mark the stones placed in the latest turn and crosses mark the stones it captured. Untick “Show highlights” to show only the board and stones.</p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="size" aria-label="Board size"><option value="6">Hexhex 6 · 91 cells</option><option value="7" selected>Hexhex 7 · 127 cells</option><option value="8">Hexhex 8 · 169 cells</option><option value="9">Hexhex 9 · 217 cells</option><option value="10">Hexhex 10 · 271 cells</option><option value="11">Hexhex 11 · 331 cells</option></select>
+</div>
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <label class="f" title="Maximum thinking time per placement for the Hard level, 1 to 60 seconds">Hard time (s) <input id="hardT" type="number" min="1" max="60" step="1" value="5"></label>
+  <select id="side" aria-label="Your side"></select>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+  <label class="f"><input type="checkbox" id="showHL" checked> Show highlights</label>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="status" aria-live="polite"></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening stones <input id="simR" type="number" min="0" max="20" value="2"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+// the Hard level's thinking time comes from the "Hard time (s)" box: 1 to 60 seconds (an empty or invalid box means 5)
+function hardSecs(){var e=typeof document!=="undefined"&&document.getElementById("hardT"),v=e?parseFloat(e.value):5;if(!isFinite(v))v=5;return Math.max(1,Math.min(60,v))}
+function hardMs(){return hardSecs()*1000-300}   // 0.3 s kept back for drawing the move
+
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - Oust rules, hexhex geometry, groups, legal placements
+   2. ENGINE           - evaluation, iterative-deepening alpha-beta with a transposition table, simulations
+   3. INTERFACE        - SVG board, click handling, controls
+   Board: hexhex of side N (6 to 11) in axial coordinates (q,r), s=-q-r, |q|,|r|,|s| <= N-1; cell c indexes Q[c],R[c].
+   Cells hold 0 empty, 1 red, 2 blue. Player 0 (Red, first) places red stones, player 1 (Blue) blue stones.
+   A state is {b, turn: player to place, cnt: stones of each player, cont: the last placement captured (same turn goes on),
+   w: winner (-1 none), mv: {by, to: cells placed this turn, cap: cells captured this turn, capCol}, ev}.
+   Every placement is one history step; a turn with captures is several steps by the same player.
+   Passing is automatic: when the player due to move has no legal placement, the turn goes to the other player.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var N=7,M=6,NN,Q,R,NBL,IDX,ZA,ZB,DQ=[1,0,-1,-1,0,1],DR=[0,1,1,0,-1,-1];
+var GAME={
+  title:"Oust",
+  subtitle:function(){return "Mark Steere’s capture game (2007). Hexhex-"+N+" board, "+NN+" cells. Clear the board of every enemy stone."},
+  sides:[{name:"Red",color:"#c62828",dark:"#7c1212",lite:"#e86a5f"},{name:"Blue",color:"#1f63c6",dark:"#0e3577",lite:"#6aa0ea"}],
+  rules:[
+  {h:"Board and sides",items:[
+    "A hexagonal board of hexagonal cells, 7 cells per side (127 cells, about the size the author suggests). Boards from 6 to 11 cells per side (91 to 331 cells) are offered as options. The board starts empty.",
+    "Red and Blue take turns placing stones of their own colour on empty cells. Red moves first. Stones never move once placed, but they can be captured."]},
+  {h:"Groups",items:[
+    "A group is a set of same-coloured stones connected through adjacent cells. A single stone with no friendly neighbour is a group of one (a singleton).",
+    "Two stones (or groups) are connected when they occupy adjacent cells."]},
+  {h:"Non-capturing placements",items:[
+    "A non-capturing placement is a stone that touches none of your own stones: it touches no stones at all, or only enemy stones.",
+    "A non-capturing placement is always allowed, and it ends your turn."]},
+  {h:"Capturing placements",items:[
+    "A stone that touches one or more of your own groups joins them into a new, larger group.",
+    "Such a placement is allowed only if the new group touches at least one enemy group and every enemy group it touches is smaller than the new group.",
+    "All the enemy groups the new group touches are then removed from the board.",
+    "After a capture you must place again, and you keep placing until you make a non-capturing placement, which ends your turn. If after a capture you have no legal placement left, your turn simply ends."]},
+  {h:"Passing and winning",items:[
+    "If you have a legal placement you must make one. If you have none you pass (the page does this for you). There is always a placement for at least one player.",
+    "You win by making a capture that removes the last enemy stone from the board. There are no draws."]},
+  {h:"Strategy hints",items:[
+    "Big groups are safe: a group can only be captured by a bigger one. Scattered singletons are easy prey.",
+    "A non-capturing stone next to an enemy stone is a bait as well as a threat: the enemy may capture it by growing a group onto it, so place where the counter-capture costs your opponent more than it gains.",
+    "A chain of captures in one turn can swing the game completely; before placing, look at what each enemy group could swallow next turn."]}],
+  stats:function(s,i){var L=labels(s.b),n=0,mx=0,g;for(g=0;g<L.sz.length;g++)if(L.col[g]===i+1){n++;if(L.sz[g]>mx)mx=L.sz[g]}
+    return{big:s.cnt[i],text:"· "+n+" group"+(n===1?"":"s")+(n?", largest "+mx:"")}},
+  describe:function(s){return s.ev||""}
+};
+function build(n){
+  N=n;M=n-1;Q=[];R=[];IDX={};var q,r,c,i,l,x;
+  for(r=-M;r<=M;r++)for(q=Math.max(-M,-M-r);q<=Math.min(M,M-r);q++){IDX[q+","+r]=Q.length;Q.push(q);R.push(r)}
+  NN=Q.length;NBL=[];
+  for(c=0;c<NN;c++){l=[];for(i=0;i<6;i++){x=id(Q[c]+DQ[i],R[c]+DR[i]);if(x>=0)l.push(x)}NBL[c]=l}
+  ZA=[];ZB=[];for(i=0;i<3*NN+2;i++){ZA.push((Math.random()*4294967296)>>>0);ZB.push(Math.floor(Math.random()*2097152))}}
+function id(q,r){var v=IDX[q+","+r];return v===undefined?-1:v}
+function cn(c){return String.fromCharCode(97+Q[c]+M)+(M-R[c]+1)}
+var CNAME=["","red","blue"];
+// label every group of both colours: g[c] = group index of cell c (-1 if empty), sz/col/cl per group
+function labels(b){
+  var g=new Int16Array(NN).fill(-1),sz=[],col=[],cl=[],c,h,x,L,i,y,k,st;
+  for(c=0;c<NN;c++)if(b[c]&&g[c]<0){k=sz.length;st=[c];g[c]=k;
+    for(h=0;h<st.length;h++){x=st[h];L=NBL[x];for(i=0;i<L.length;i++){y=L[i];if(b[y]===b[c]&&g[y]<0){g[y]=k;st.push(y)}}}
+    sz.push(st.length);col.push(b[c]);cl.push(st)}
+  return{g:g,sz:sz,col:col,cl:cl}}
+// legal placements of player P: {c, cap: captured cells or null for a non-capturing placement}.
+// With first=true, stop at the first legal placement found (used to test whether P must pass).
+function genMoves(b,P,first,L0){
+  var me=P+1,op=2-P,L=L0||labels(b),g=L.g,out=[],adj=[],c,nb,fr,en,i,j,y,S,A,ok,cells;
+  function adjOf(f){   // enemy groups touching friendly group f
+    if(adj[f])return adj[f];
+    var a=[],cs=L.cl[f],i,j,y,nb;
+    for(i=0;i<cs.length;i++){nb=NBL[cs[i]];for(j=0;j<nb.length;j++){y=nb[j];if(b[y]===op&&a.indexOf(g[y])<0)a.push(g[y])}}
+    return adj[f]=a}
+  for(c=0;c<NN;c++){
+    if(b[c])continue;
+    nb=NBL[c];fr=[];en=[];
+    for(i=0;i<nb.length;i++){y=nb[i];if(b[y]===me){if(fr.indexOf(g[y])<0)fr.push(g[y])}else if(b[y]===op){if(en.indexOf(g[y])<0)en.push(g[y])}}
+    if(!fr.length){out.push({c:c,cap:null});if(first)return out;continue}
+    S=1;for(i=0;i<fr.length;i++){S+=L.sz[fr[i]];A=adjOf(fr[i]);for(j=0;j<A.length;j++)if(en.indexOf(A[j])<0)en.push(A[j])}
+    if(!en.length)continue;
+    ok=true;for(i=0;i<en.length;i++)if(L.sz[en[i]]>=S){ok=false;break}
+    if(!ok)continue;
+    cells=[];for(i=0;i<en.length;i++)cells=cells.concat(L.cl[en[i]]);
+    out.push({c:c,cap:cells});if(first)return out}
+  return out}
+function hasMove(b,P){return genMoves(b,P,true).length>0}
+// why placing at c is not allowed for P (for the status line), or "" if it is allowed
+function whyNot(b,P,c){
+  if(b[c])return "That cell is already taken.";
+  var ms=genMoves(b,P),i;for(i=0;i<ms.length;i++)if(ms[i].c===c)return "";
+  var L=labels(b),me=P+1,op=2-P,fr=[],en=[],S=1,nb=NBL[c],y,j,k,cs;
+  for(i=0;i<nb.length;i++){y=nb[i];if(b[y]===me&&fr.indexOf(L.g[y])<0)fr.push(L.g[y])}
+  for(i=0;i<fr.length;i++){S+=L.sz[fr[i]];cs=L.cl[fr[i]].concat([c]);
+    for(j=0;j<cs.length;j++)for(k=0;k<NBL[cs[j]].length;k++){y=NBL[cs[j]][k];if(b[y]===op&&en.indexOf(L.g[y])<0)en.push(L.g[y])}}
+  nb.forEach(function(y){if(b[y]===op&&en.indexOf(L.g[y])<0)en.push(L.g[y])});
+  if(!en.length)return "Not allowed: that stone would join your stones into a group of "+S+" that touches no enemy stone.";
+  var big=0;en.forEach(function(e){if(L.sz[e]>big)big=L.sz[e]});
+  return "Not allowed: the new group of "+S+" would touch an enemy group of "+big+", which is not smaller."}
+// core transition (shared by the engine and the interface): returns {b, cnt, turn, cont, w, pass}
+// pass: 1 = the opponent had no placement and passed; 2 = after the capture the mover had no placement left
+function step(b0,cnt0,P,m){
+  var b=b0.slice(),cnt=cnt0.slice(),i,cap=m.cap,r={b:b,cnt:cnt,turn:P,cont:false,w:-1,pass:0};
+  b[m.c]=P+1;cnt[P]++;
+  if(cap){for(i=0;i<cap.length;i++)b[cap[i]]=0;cnt[1-P]-=cap.length;
+    if(!cnt[1-P]){r.w=P;return r}
+    if(hasMove(b,P)){r.cont=true;return r}
+    r.pass=2;
+    if(hasMove(b,1-P)){r.turn=1-P;return r}
+    r.w=P;return r}   // neither side can place (never seen in testing): the capturer wins
+  if(hasMove(b,1-P)){r.turn=1-P;return r}
+  if(hasMove(b,P)){r.pass=1;return r}
+  r.w=cnt[P]>=cnt[1-P]?P:1-P;return r}   // safety net only: the rules say this cannot happen
+function newState(){return{b:new Uint8Array(NN),cnt:[0,0],turn:0,cont:false,w:-1,mv:null,ev:"",n:0}}
+function place(s,m){
+  var P=s.turn,r=step(s.b,s.cnt,P,m),nm=GAME.sides[P].name,on=GAME.sides[1-P].name,mv,ns,t;
+  mv=s.cont&&s.mv&&s.mv.by===P?{by:P,to:s.mv.to.concat(m.c),cap:s.mv.cap.concat(m.cap||[])}:{by:P,to:[m.c],cap:(m.cap||[]).slice()};
+  ns={b:r.b,cnt:r.cnt,turn:r.turn,cont:r.cont,w:r.w,mv:mv,ev:"",n:s.n+1};
+  t=nm+" placed on "+cn(m.c)+(m.cap?", capturing "+m.cap.length+" "+CNAME[2-P]+" stone"+(m.cap.length>1?"s":""):"")+".";
+  if(ns.w>=0)t+=ns.cnt[1-ns.w]?" Neither side can place: "+GAME.sides[ns.w].name+" wins.":" Every "+CNAME[2-ns.w]+" stone is gone: "+GAME.sides[ns.w].name+" wins!";
+  else if(r.cont)t+=" "+nm+" must place again.";
+  else if(r.pass===2)t+=" "+nm+" has no placement left, so the turn ends.";
+  else if(r.pass===1)t+=" "+on+" has no legal placement and passes; "+nm+" moves again.";
+  ns.ev=t;return ns}
+function randMove(s){var ms=genMoves(s.b,s.turn);return ms.length?place(s,ms[Math.floor(Math.random()*ms.length)]):null}
+
+/* ================================ 2. ENGINE ================================ */
+/* Evaluation (for the player to move): stone difference, plus weight on the largest group (only a bigger group can
+   capture, so the largest group decides who can eat whom), minus a penalty for small groups that touch a bigger
+   enemy group (they are prey). Search: one placement per ply (a capture keeps the same player on move, so that ply
+   does not change sides), iterative-deepening alpha-beta with a transposition table, captures searched first.
+   Easy looks one placement ahead with noise; Medium searches up to 2.7 s; Hard uses the "Hard time (s)" box. */
+var WIN=1e6,W_MAX=.6,W_PREY=.5,W_GRP=.15,HTO={},HDL=0,NODES=0,TT=new Map(),TTMAX=600000;
+function evalS(b,cnt,P){
+  var L=labels(b),me=P+1,i,j,k,y,mx=[0,0,0],ng=[0,0,0],prey=[0,0,0],cs,big;
+  for(i=0;i<L.sz.length;i++){ng[L.col[i]]++;if(L.sz[i]>mx[L.col[i]])mx[L.col[i]]=L.sz[i]}
+  for(i=0;i<L.sz.length;i++){big=0;cs=L.cl[i];
+    for(j=0;j<cs.length;j++)for(k=0;k<NBL[cs[j]].length;k++){y=NBL[cs[j]][k];if(L.col[L.g[y]]!==undefined&&L.g[y]>=0&&L.col[L.g[y]]!==L.col[i]&&L.sz[L.g[y]]>big)big=L.sz[L.g[y]]}
+    if(big>=L.sz[i])prey[L.col[i]]+=L.sz[i]}
+  var op=3-me;
+  return (cnt[P]-cnt[1-P])+W_MAX*(mx[me]-mx[op])-W_PREY*(prey[me]-prey[op])-W_GRP*(ng[me]-ng[op])+.3}
+function hkey(b,P){var a=P?ZA[3*NN]:0,z=P?ZB[3*NN]:0,c;for(c=0;c<NN;c++)if(b[c]){a^=ZA[3*c+b[c]];z^=ZB[3*c+b[c]]}return(a>>>0)+z*4294967296}
+function order(ms,tb){   // TT move first, then captures (largest first), then the rest
+  ms.forEach(function(m){m.o=(m.c===tb?1e4:0)+(m.cap?100+m.cap.length:0)});
+  ms.sort(function(a,b){return b.o-a.o})}
+function child(b,cnt,P,m,d,al,be,ply){   // value of placement m for player P, searched d plies further
+  var r=step(b,cnt,P,m);
+  if(r.w>=0)return r.w===P?WIN-ply:-WIN+ply;
+  return r.turn===P?nega(r.b,r.cnt,P,d,al,be,ply+1):-nega(r.b,r.cnt,r.turn,d,-be,-al,ply+1)}
+function nega(b,cnt,P,d,al,be,ply){
+  if(HDL&&(++NODES&127)===0&&Date.now()>HDL)throw HTO;
+  if(d<=0)return evalS(b,cnt,P);
+  var k=hkey(b,P),e=TT.get(k),a0=al,tb=-1,ms,i,v,best=-Infinity,bm=-1;
+  if(e){tb=e.m;if(e.d>=d){if(e.f===0)return e.v;if(e.f===1&&e.v>al)al=e.v;else if(e.f===2&&e.v<be)be=e.v;if(al>=be)return e.v}}
+  ms=genMoves(b,P);
+  if(!ms.length)return evalS(b,cnt,P);
+  order(ms,tb);
+  for(i=0;i<ms.length;i++){v=child(b,cnt,P,ms[i],d-1,al,be,ply);if(v>best){best=v;bm=ms[i].c}if(v>al)al=v;if(al>=be)break}
+  if(TT.size>TTMAX)TT.clear();
+  TT.set(k,{d:d,v:best,f:best<=a0?2:best>=be?1:0,m:bm});
+  return best}
+var LAST={d:0,t:0};
+// returns the placement {c, cap} chosen by the computer for state s, or null
+function aiMove(s,lv,tms){
+  var P=s.turn,ms=genMoves(s.b,P),i,v,best,pick,d,t0=Date.now(),T,nz,sc;
+  LAST={d:0,t:0};
+  if(s.w>=0||!ms.length)return null;
+  if(ms.length===1)return ms[0];
+  if(lv===1){   // Easy: one placement ahead, plus noise; it always takes an immediate win
+    nz=1.6;best=-Infinity;
+    for(i=0;i<ms.length;i++){v=child(s.b,s.cnt,P,ms[i],0,-Infinity,Infinity,0);v+=v>WIN/2?0:Math.random()*nz;if(v>best){best=v;pick=ms[i]}}
+    LAST={d:1,t:Date.now()-t0};return pick}
+  T=tms||(lv===2?2700:hardMs());HDL=t0+T;NODES=0;TT.clear();
+  order(ms,-1);pick=ms[0];
+  try{for(d=1;d<=60;d++){
+    best=-Infinity;var bm=null;sc=[];
+    for(i=0;i<ms.length;i++){v=child(s.b,s.cnt,P,ms[i],d-1,best,Infinity,0);ms[i].v=v;if(v>best){best=v;bm=ms[i]}}
+    pick=bm;LAST.d=d;
+    // move the best placement to the front for the next iteration
+    ms.sort(function(a,b){return b.v-a.v});
+    if(Math.abs(best)>WIN/2)break;   // a forced win or loss has been found
+    if(Date.now()-t0>T*.4)break}}    // the next depth would very likely not finish in time
+  catch(e){if(e!==HTO)throw e}
+  HDL=0;LAST.t=Date.now()-t0;return pick}
+var sim=null,LOCK=["size","mode","side","level","hardT","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast"],MAXPLY=4000;
+function runSim(){   // computer vs computer, to look for first/second-player advantage
+  if(sim){sim.stop=true;return}
+  var me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?2:+$("simR").value)),
+      lv=+$("level").value,done=0,w=[0,0],cut=0,len=0,g=newState(),plies=0,lvName=$("level").options[$("level").selectedIndex].text,nm=GAME.sides.map(function(x){return x.name});
+  LOCK.forEach(function(i){$(i).disabled=true});
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function finish(stopped){
+    sim=null;$("sim").textContent="Simulation";
+    LOCK.forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";
+    var dn=done-cut,mg=dn?(196*Math.sqrt((w[0]/dn)*(1-w[0]/dn)/dn)).toFixed(1):"0";
+    var pc=function(n){return dn?(100*n/dn).toFixed(1)+"%":"n/a"};
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games on hexhex "+N+" at "+lvName+" level (computer vs computer), first "+RND+" placements random.\n"+
+      "First player ("+nm[0]+") won "+pc(w[0])+" ("+w[0]+" games, margin ±"+mg+" points at 95% confidence). Second player ("+nm[1]+") won "+pc(w[1])+" ("+w[1]+" games).\n"+
+      "Average game length: "+(done?(len/done).toFixed(1):"n/a")+" placements"+(cut?"; "+cut+" games stopped unfinished after "+MAXPLY+" placements.":".");
+    render()}
+  function stepSim(){
+    if(me.stop){finish(true);return}
+    var t0=Date.now(),m;
+    while(Date.now()-t0<40){
+      if(g.w>=0||plies>=MAXPLY){
+        if(g.w>=0)w[g.w]++;else cut++;
+        len+=plies;done++;g=newState();plies=0;
+        if(done>=TOTALG){finish(false);return}
+        continue}
+      if(plies<RND)g=randMove(g);
+      else{m=aiMove(g,lv);g=place(g,m)}
+      plies++}
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG;
+    setTimeout(stepSim,0)}
+  stepSim()}
+if(typeof document==="undefined"){globalThis.OUST={build:build,newState:newState,place:place,aiMove:aiMove,genMoves:genMoves,randMove:randMove,whyNot:whyNot,step:step,
+  setW:function(a,b,c){W_MAX=a;W_PREY=b;W_GRP=c},nn:function(){return NN},last:function(){return LAST}};return}
+
+/* =============================== 3. INTERFACE =============================== */
+var hist,redo=[],view=null,over,busy,note="";   // view: null = live position, otherwise the index being reviewed
+var GOLD="#e0a800",HH=Math.sqrt(3)/2,HR=1/Math.sqrt(3),BOARD="#2b2d31",BOARD2="#1c1d20",CELL="#C6CACC",CELLE="#8d9396",SR=.4;
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}   // every position, including those that can still be redone
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";render()}
+// Undo/Redo while reviewing: leave review and play on from the reviewed position (in computer mode, from the nearest position where it is the human's turn)
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if($("mode").value==="ai"){
+    j=k;while(j>=0&&j<Ln.length&&Ln[j].w<0&&Ln[j].turn!==+$("side").value)j+=dir;
+    if(j>=0&&j<Ln.length)k=j}
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";over=false;render();maybeAI()}
+function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").value}
+function start(){
+  build(+$("size").value);
+  $("gsub").textContent=GAME.subtitle();
+  hist=[newState()];redo=[];view=null;note="";$("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI()}
+function px(q,r){return q+r/2}
+function py(r){return r*HH}
+function X(c){return px(Q[c],R[c])}
+function Y(c){return py(R[c])}
+function f3(v){return Math.round(v*1000)/1000}
+function hexPts(x,y,r){var p=[],i,a;for(i=0;i<6;i++){a=Math.PI/180*(60*i-30);p.push(f3(x+r*Math.cos(a))+","+f3(y+r*Math.sin(a)))}return p.join(" ")}
+function ring(c,r,clr,w){return'<circle cx="'+f3(X(c))+'" cy="'+f3(Y(c))+'" r="'+r+'" fill="none" stroke="'+clr+'" stroke-width="'+w+'" pointer-events="none"/>'}
+// a disk: shadow, body, raised rim and two grooves
+function stone(c,v,cls){
+  var sd=GAME.sides[v-1],x=f3(X(c)),y=f3(Y(c)),o=['<g'+(cls?' class="'+cls+'"':'')+' pointer-events="none">'];
+  o.push('<circle cx="'+f3(X(c)+.03)+'" cy="'+f3(Y(c)+.05)+'" r="'+SR+'" fill="#000" fill-opacity=".45"/>');
+  o.push('<circle cx="'+x+'" cy="'+y+'" r="'+SR+'" fill="'+sd.color+'" stroke="'+sd.dark+'" stroke-width=".035"/>');
+  o.push('<circle cx="'+x+'" cy="'+y+'" r="'+f3(SR*.8)+'" fill="none" stroke="'+sd.dark+'" stroke-opacity=".7" stroke-width=".03"/>');
+  o.push('<circle cx="'+x+'" cy="'+y+'" r="'+f3(SR*.74)+'" fill="none" stroke="'+sd.lite+'" stroke-opacity=".55" stroke-width=".02"/>');
+  o.push('<circle cx="'+x+'" cy="'+y+'" r="'+f3(SR*.5)+'" fill="none" stroke="'+sd.dark+'" stroke-opacity=".55" stroke-width=".025"/>');
+  o.push('</g>');return o.join("")}
+function render(){
+  var br=browsing(),s=shown(),sd=GAME.sides,g=[],P=s.turn,c,i,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,mv=s.mv,HL=$("showHL").checked,
+      x0=-M-1.75,y0=-M*HH-1.3,canAct,st,legal={},ms;
+  over=s.w>=0;
+  canAct=!br&&!over&&humanTurn()&&!lock;
+  if(!over){ms=genMoves(s.b,P);ms.forEach(function(m){legal[m.c]=m})}
+  g.push('<svg viewBox="'+f3(x0)+' '+f3(y0)+' '+f3(2*M+3.3)+' '+f3(2*M*HH+2.85)+'" role="img" aria-label="Oust board" font-family="system-ui,sans-serif">');
+  // the charcoal board: a hexagon a little larger than the outermost cells, then the cells
+  var k=(M+.95)/M,hp=[[M,0],[0,M],[-M,M],[-M,0],[0,-M],[M,-M]].map(function(a){return f3(px(a[0],a[1])*k)+","+f3(py(a[1])*k)});
+  g.push('<polygon points="'+hp.join(" ")+'" fill="'+BOARD+'" stroke="'+BOARD2+'" stroke-width=".2" stroke-linejoin="round"/>');
+  for(c=0;c<NN;c++)g.push('<polygon data-i="'+c+'" points="'+hexPts(X(c),Y(c),HR*.97)+'" fill="'+CELL+'" stroke="'+CELLE+'" stroke-width=".05"/>');
+  // coordinates: letters at the lower end of each slanting column, numbers at the left end of each row
+  (function(){var tx=function(x,y,t){g.push('<text x="'+f3(x)+'" y="'+f3(y)+'" font-size=".34" text-anchor="middle" dominant-baseline="central" fill="var(--mute)" pointer-events="none">'+t+'</text>')},q,r,o=1.2;
+    for(q=-M;q<=M;q++){r=Math.min(M,M-q);tx(px(q,r)+.5*o,py(r)+HH*o,String.fromCharCode(97+q+M))}
+    for(r=-M;r<=M;r++){q=Math.max(-M,-M-r);tx(px(q,r)-o,py(r),M-r+1)}})();
+  // captured stones of the latest turn: small crosses in the captured colour (under any stone placed there since)
+  if(HL&&mv&&mv.cap.length)mv.cap.forEach(function(c){if(s.b[c])return;var x=X(c),y=Y(c),d=.16,cl=sd[1-mv.by].color;
+    g.push('<path d="M'+f3(x-d)+' '+f3(y-d)+'L'+f3(x+d)+' '+f3(y+d)+'M'+f3(x-d)+' '+f3(y+d)+'L'+f3(x+d)+' '+f3(y-d)+'" stroke="'+cl+'" stroke-width=".06" stroke-linecap="round" opacity=".8" pointer-events="none"/>')});
+  // legal placements of the player to move: small dots (ringed when the placement captures)
+  if(HL&&!over&&!br)for(c in legal){c=+c;
+    g.push('<circle cx="'+f3(X(c))+'" cy="'+f3(Y(c))+'" r=".08" fill="'+sd[P].color+'" pointer-events="none"/>');
+    if(legal[c].cap)g.push(ring(c,.17,sd[P].color,.04))}
+  for(c=0;c<NN;c++){
+    if(s.b[c])continue;
+    if(canAct)g.push('<g class="sl" data-i="'+c+'">'+(HL&&legal[c]?stone(c,P+1,"pv"):'')+'<polygon points="'+hexPts(X(c),Y(c),HR)+'" fill="#000" fill-opacity="0"/></g>')}
+  for(c=0;c<NN;c++)if(s.b[c])g.push('<g data-i="'+c+'">'+stone(c,s.b[c])+'</g>');
+  if(HL&&mv)mv.to.forEach(function(c){if(s.b[c]===mv.by+1)g.push(ring(c,SR+.05,GOLD,.07))});
+  g.push('</svg>');
+  $("board").innerHTML=g.join("");
+  var names=sd.map(function(x){return x.name});
+  for(i=0;i<2;i++){var t=GAME.stats(s,i);$("s"+i).textContent=t.big;$("d"+i).textContent=t.text;
+    $("p"+i).className="pl"+(!over&&s.turn===i?" on":"");$("p"+i).style.borderLeft="8px solid "+sd[i].color;
+    $("n"+i).textContent=names[i]}
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)st="Game over: "+names[s.w]+" wins.";
+  else if(!humanTurn())st=names[P]+" to move (computer thinking…)";
+  else st=names[P]+(s.cont?" captured and must place again.":" to move: place a "+CNAME[P+1]+" stone.");
+  $("status").textContent=st;
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT;
+}
+function play(ns){hist.push(ns);redo=[];note="";render();maybeAI()}
+function click(i){
+  if(over||busy||sim||browsing()||!humanTurn())return;
+  var s=cur(),ms=genMoves(s.b,s.turn),j;
+  for(j=0;j<ms.length;j++)if(ms[j].c===i){play(place(s,ms[j]));return}
+  note=whyNot(s.b,s.turn,i);render()}
+function maybeAI(){
+  if(over||sim||$("mode").value!=="ai"||cur().turn===+$("side").value)return;
+  busy=true;render();
+  setTimeout(function(){
+    var c=cur(),m=aiMove(c,+$("level").value);busy=false;
+    if(m){hist.push(place(c,m));redo=[];
+      note="(Computer: "+(LAST.t/1000).toFixed(1)+" s"+(LAST.d>1?", depth "+LAST.d:"")+".)"}
+    render();maybeAI()},60)}
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+function li(x){return"<li>"+x+"</li>"}
+$("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+$("side").innerHTML=GAME.sides.map(function(x,i){return'<option value="'+i+'">You are '+x.name+(i?"":" (first)")+'</option>'}).join("");
+$("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
+$("new").onclick=start;$("sim").onclick=runSim;$("showHL").onchange=render;
+$("mode").onchange=$("side").onchange=$("size").onchange=start;
+function aiSide(){return $("mode").value==="ai"&&cur().turn!==+$("side").value}
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  hist.push(redo.pop());
+  while(redo.length&&aiSide())hist.push(redo.pop());
+  note="";render()};
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;note="";render();maybeAI()};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+start();
+})();
+
+if(typeof document!=="undefined")document.getElementById("hardT").onchange=function(){this.value=hardSecs()};
+</script>
+</body>
+</html>

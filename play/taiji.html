@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Taiji</title>
+<meta name="claude:search" content="Taiji is an abstract strategy tile-laying board game played in the browser against other people or the computer at Easy, Medium or Hard level. Click two neighbouring squares to place a domino-shaped tile, half dark red and half light wood, on an engraved plywood board; the page shows the rules, board coordinates, move history with undo and redo, and a computer-vs-computer simulation tool.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--cell:#dfe3cf;--edge:#b9bfa3;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1080px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:860px){.layout{grid-template-columns:minmax(0,600px) minmax(300px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:100%;max-width:600px;margin:0 auto;touch-action:manipulation}
+#board .sl{cursor:pointer}
+#board .sl .pv{opacity:0;transition:opacity .08s}
+#board .sl:hover .pv{opacity:.55}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend">Click a free square for the first half of your tile: it takes your own colour, and clicking it again swaps it to the other colour. Then click a free neighbouring square (green dot) for the other half; hovering a dot previews the tile. Press Esc or click an occupied square to cancel. The gold outline marks the last tile placed, and small dots mark the squares of each player's counted groups. Untick Show highlights to see only the board and tiles.</p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="size" aria-label="Board size"><option value="7">7×7 board</option><option value="9" selected>9×9 board</option><option value="11">11×11 board</option></select>
+  <select id="grp" aria-label="Groups counted"><option value="1">Score: largest group</option><option value="2" selected>Score: 2 largest groups</option><option value="3">Score: 3 largest groups</option><option value="4">Score: 4 largest groups</option><option value="5">Score: 5 largest groups</option></select>
+</div>
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <label class="f" title="Maximum thinking time per move for the Hard level, 1 to 60 seconds">Hard time (s) <input id="hardT" type="number" min="1" max="60" step="1" value="5"></label>
+  <select id="side" aria-label="Your side"></select>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+  <label class="f"><input type="checkbox" id="showHL" checked> Show highlights</label>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="status" aria-live="polite"></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening moves <input id="simR" type="number" min="0" max="20" value="4"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+// the Hard level's thinking time comes from the "Hard time (s)" box: 1 to 60 seconds (an empty or invalid box means 5)
+function hardSecs(){var e=document.getElementById("hardT"),v=e?parseFloat(e.value):5;if(!isFinite(v))v=5;return Math.max(1,Math.min(60,v))}
+function hardMs(){return hardSecs()*1000-300}   // 0.3 s kept back for drawing the move
+
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - Taiji rules, square grid, groups and scoring, move generation
+   2. ENGINE           - iterative-deepening alpha-beta (beam-limited) computer opponent, simulations
+   3. INTERFACE        - SVG board, click handling, controls
+   Squares: index i = r*N + k, r = 0 is the top row, k = 0 the left column (a1 is bottom left).
+   A cell holds 0 (free), 1 (light half) or 2 (dark half). Light (player 0) owns colour 1, Dark (player 1) colour 2.
+   A move is {a:square of the light half, b:square of the dark half}; every tile is one history step.
+   A state is {c:cells, t:tiles [[a,b],...], turn, w:winner (-1 none, 0 Light, 1 Dark), mv, ev}.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var N=9,NG=2,NC=81,NB=[],NBR=[];   // NB: orthogonal neighbours of each square; NBR: only right and down (each pair once)
+var GAME={
+  title:"Taiji",
+  subtitle:function(){return "Néstor Romeral Andrés’s tile-laying game (2007). "+N+"×"+N+" board; each player scores the "+(NG>1?NG+" largest groups":"largest group")+" of their colour. Light starts, Dark wins ties."},
+  sides:[{name:"Light",col:1},{name:"Dark",col:2}],
+  rules:[
+  {h:"Board and tiles",items:[
+    "A square board of 7×7, 9×9 or 11×11 squares (choose above; 9×9 is the default). It starts empty.",
+    "The pieces are TAIJITUS: domino-shaped tiles covering two squares, one half light and one half dark. Both players use the same tiles, so every tile you place plays both colours.",
+    "One player is Light, the other Dark (in the original the colours are drawn at random; here you choose your side)."]},
+  {h:"Play",items:[
+    "Light moves first and the players alternate.",
+    "On your turn you must place one tile on two free, orthogonally adjacent squares, horizontally or vertically, with either half on either square.",
+    "The game ends when no two adjacent free squares are left. Single free squares stay empty."]},
+  {h:"Scoring",items:[
+    "A group is a set of squares of one colour connected horizontally or vertically (not diagonally), whatever tiles they belong to. Its size is its number of squares.",
+    "Each player scores the sum of the sizes of the n largest groups of their own colour. n is chosen before the game (above; 2 is the default). The designer recommends 1 group on 7×7, 2 on 9×9 and 3 on 11×11; the rules use 1 to 3, and 4 and 5 are offered here as extras.",
+    "The higher score wins. In case of a tie, Dark wins."]}],
+  stats:function(s,i){var g=groupSizes(s.c,i+1),top=g.slice(0,NG),sum=0;top.forEach(function(x){sum+=x});
+    return{big:sum,text:top.length?"· "+top.join("+"):"· no groups"}},
+  describe:function(s){return s.ev||""}
+};
+function build(n,g){
+  N=n;NG=g;NC=n*n;NB=[];NBR=[];
+  for(var i=0;i<NC;i++){var r=i/N|0,k=i%N,a=[],b=[];
+    if(r>0)a.push(i-N);if(k>0)a.push(i-1);if(k<N-1){a.push(i+1);b.push(i+1)}if(r<N-1){a.push(i+N);b.push(i+N)}
+    NB.push(a);NBR.push(b)}
+}
+function cname(i){return String.fromCharCode(97+i%N)+(N-(i/N|0))}
+function nameOf(s){return GAME.sides[s.turn].name}
+// sizes of every group of colour col, largest first
+function groupSizes(c,col){
+  var seen=new Uint8Array(NC),out=[],q=[],i,h,j,A;
+  for(i=0;i<NC;i++)if(c[i]===col&&!seen[i]){seen[i]=1;q=[i];
+    for(h=0;h<q.length;h++){A=NB[q[h]];for(j=0;j<A.length;j++)if(c[A[j]]===col&&!seen[A[j]]){seen[A[j]]=1;q.push(A[j])}}
+    out.push(q.length)}
+  return out.sort(function(x,y){return y-x});
+}
+// the squares of the n largest groups of colour col (for the highlight dots)
+function topGroups(c,col){
+  var seen=new Uint8Array(NC),gs=[],q,i,h,j,A;
+  for(i=0;i<NC;i++)if(c[i]===col&&!seen[i]){seen[i]=1;q=[i];
+    for(h=0;h<q.length;h++){A=NB[q[h]];for(j=0;j<A.length;j++)if(c[A[j]]===col&&!seen[A[j]]){seen[A[j]]=1;q.push(A[j])}}
+    gs.push(q)}
+  gs.sort(function(x,y){return y.length-x.length});
+  return gs.slice(0,NG);
+}
+function score(c,P){var g=groupSizes(c,P+1),s=0;for(var i=0;i<NG&&i<g.length;i++)s+=g[i];return s}
+function anyMove(c){for(var i=0;i<NC;i++)if(!c[i]){var A=NBR[i];for(var j=0;j<A.length;j++)if(!c[A[j]])return true}return false}
+function newState(){return{c:new Uint8Array(NC),t:[],turn:0,w:-1,mv:null,ev:""}}
+function place(s,a,b){   // a: square of the light half, b: square of the dark half
+  var P=s.turn,c=s.c.slice(),t=s.t.concat([[a,b]]),ns;
+  c[a]=1;c[b]=2;
+  ns={c:c,t:t,turn:1-P,w:-1,mv:{a:a,b:b,by:P},ev:nameOf(s)+" placed a tile: light on "+cname(a)+", dark on "+cname(b)+"."};
+  if(!anyMove(c))finish(ns);
+  return ns;
+}
+function finish(ns){
+  var L=score(ns.c,0),D=score(ns.c,1),gl=groupSizes(ns.c,1).slice(0,NG),gd=groupSizes(ns.c,2).slice(0,NG);
+  ns.w=L>D?0:1;
+  ns.ev+=" No two adjacent free squares are left. Light "+L+(gl.length>1?" ("+gl.join("+")+")":"")+", Dark "+D+(gd.length>1?" ("+gd.join("+")+")":"")+": "+
+    (L===D?"a tie, so Dark wins.":GAME.sides[ns.w].name+" wins.");
+}
+function legal(s){   // every tile placement as {a,b}
+  var out=[],c=s.c,i,j,A,b;if(s.w>=0)return out;
+  for(i=0;i<NC;i++)if(!c[i]){A=NBR[i];for(j=0;j<A.length;j++){b=A[j];if(!c[b]){out.push({a:i,b:b});out.push({a:b,b:i})}}}
+  return out;
+}
+
+/* ================================ 2. ENGINE ================================ */
+// Estimate of a colour's final score: the n largest values of (group size + LIB x (live liberties + RING x live
+// squares one step further out)), where a live square is a free square that still has a free neighbour (so a tile
+// can still cover it). Weights tuned by computer-vs-computer games; Easy and Medium ignore the outer ring.
+var AIW={LIB:.7,RING:.3},RING=.3;
+var MK,LMK,STK,LIVE,LBUF,stp=1,lstp=1,TOP=new Float64Array(8);
+function initEng(){MK=new Int32Array(NC);LMK=new Int32Array(NC);STK=new Int16Array(NC);LIVE=new Uint8Array(NC);LBUF=new Int16Array(NC)}
+function est(c,col,lam){
+  var i,n,j,A,v,x,sz,lb,l2,nl,t,k,sum=0;stp++;
+  for(k=0;k<NG;k++)TOP[k]=0;
+  for(i=0;i<NC;i++)if(c[i]===col&&MK[i]!==stp){
+    MK[i]=stp;STK[0]=i;n=1;sz=0;nl=0;lstp++;
+    while(n){x=STK[--n];sz++;A=NB[x];
+      for(j=0;j<A.length;j++){v=A[j];
+        if(c[v]===col){if(MK[v]!==stp){MK[v]=stp;STK[n++]=v}}
+        else if(!c[v]&&LIVE[v]&&LMK[v]!==lstp){LMK[v]=lstp;LBUF[nl++]=v}}}
+    lb=nl;l2=0;
+    if(lam&&RING)for(t=0;t<lb;t++){A=NB[LBUF[t]];for(j=0;j<A.length;j++){v=A[j];if(!c[v]&&LIVE[v]&&LMK[v]!==lstp){LMK[v]=lstp;l2++}}}
+    v=sz+lam*(lb+RING*l2);
+    if(v>TOP[NG-1]){for(k=NG-1;k>0&&TOP[k-1]<v;k--)TOP[k]=TOP[k-1];TOP[k]=v}
+  }
+  for(k=0;k<NG;k++)sum+=TOP[k];
+  return sum;
+}
+// value of the cells for player P (Light 0 / Dark 1); final positions are exact (with the tie rule) and dominate
+function evalP(c,P){
+  var i,j,A,any=0;
+  for(i=0;i<NC;i++){LIVE[i]=0;if(!c[i]){A=NB[i];for(j=0;j<A.length;j++)if(!c[A[j]]){LIVE[i]=1;any=1;break}}}
+  if(!any){var L=est(c,1,0),D=est(c,2,0),d=L-D;if(d===0)d=-.5;return (P===0?1:-1)*(10000+100*d)}
+  var l=est(c,1,AIW.LIB),dk=est(c,2,AIW.LIB);
+  return P===0?l-dk:dk-l;
+}
+var DL=0,TO={},NODES=0;
+function gen(c){var out=[],i,j,A,b;for(i=0;i<NC;i++)if(!c[i]){A=NBR[i];for(j=0;j<A.length;j++){b=A[j];if(!c[b]){out.push(i,b,b,i)}}}return out}   // flat list of (light, dark) pairs
+var BEAMS={2:[0,0,20],3:[0,0,12,10,12,10,10,8,8,6]};   // moves searched per inner node, by plies left
+// negamax value for player P to move; d plies left
+function nega(c,P,d,al,be,BM){
+  if(DL&&(++NODES&63)===0&&Date.now()>DL)throw TO;
+  var ms=gen(c),n=ms.length>>1,i,a,b,v,best=-1e9,col=P+1,q=1-P;
+  if(!n)return evalP(c,P);
+  if(d===1){
+    for(i=0;i<n;i++){a=ms[2*i];b=ms[2*i+1];c[a]=1;c[b]=2;v=evalP(c,P);c[a]=c[b]=0;if(v>best)best=v}
+    return best;
+  }
+  var L=[];
+  for(i=0;i<n;i++){a=ms[2*i];b=ms[2*i+1];c[a]=1;c[b]=2;L.push({a:a,b:b,v:evalP(c,P)});c[a]=c[b]=0}
+  L.sort(function(x,y){return y.v-x.v});
+  var w=BM[Math.min(d,BM.length-1)]||6;
+  if(L.length>w)L.length=w;
+  for(i=0;i<L.length;i++){a=L[i].a;b=L[i].b;c[a]=1;c[b]=2;
+    try{v=-nega(c,q,d-1,-be,-al,BM)}finally{c[a]=c[b]=0}
+    if(v>best)best=v;if(best>al)al=best;if(al>=be)break}
+  return best;
+}
+// lv: 1 Easy, 2 Medium, 3 Hard; ms: time limit in milliseconds
+function aiMove(s,lv,ms){
+  if(s.w>=0)return null;
+  var c=s.c.slice(),P=s.turn,L=[],i,v,a,b,pick=null,mv=gen(c),n=mv.length>>1,t0=Date.now();
+  if(!n)return null;
+  initEng();RING=lv===3?AIW.RING:0;
+  for(i=0;i<n;i++){a=mv[2*i];b=mv[2*i+1];c[a]=1;c[b]=2;L.push({a:a,b:b,v:evalP(c,P)});c[a]=c[b]=0}
+  if(lv===1){   // Easy: one ply, with plenty of noise
+    L.forEach(function(m){m.r=m.v+Math.random()*2.5});
+    L.sort(function(x,y){return y.r-x.r});return{a:L[0].a,b:L[0].b}}
+  L.forEach(function(m){m.v+=Math.random()*.05});
+  L.sort(function(x,y){return y.v-x.v});
+  var BM=BEAMS[lv],R=Math.min(L.length,lv===2?20:24+Math.round(6*Math.min(4,ms/4700))),root=L.slice(0,R),d,best,bm,
+      maxD=lv===2?2:n<=20?14:4;   // Hard: two moves each, deeper once at most 10 free pairs are left
+  pick=root[0];
+  DL=t0+ms;NODES=0;
+  try{
+    for(d=2;d<=maxD;d+=2){   // even depths only: odd ones end on the searcher's own move and over-rate it
+      if(d>2&&Date.now()-t0>ms*.25)break;   // the next depth would not finish in time
+      best=-1e9;bm=null;
+      for(i=0;i<root.length;i++){a=root[i].a;b=root[i].b;c[a]=1;c[b]=2;
+        try{v=-nega(c,1-P,d-1,-1e9,-best,BM)+Math.random()*.02}finally{c[a]=c[b]=0}
+        root[i].s=v;if(v>best){best=v;bm=root[i]}}
+      pick=bm;
+      root.sort(function(x,y){return y.s-x.s});   // best first for the next depth
+      if(Math.abs(best)>=5000)break;   // the end of the game is in sight
+    }
+  }catch(e){if(e!==TO)throw e}
+  DL=0;
+  return{a:pick.a,b:pick.b};
+}
+function aiLimit(lv){return lv===1?0:lv===2?2700:(sim?1500:hardMs())}   // Medium at most 3 s (it needs far less); Hard uses the "Hard time (s)" box, 1.5 s a move in simulations
+var sim=null,LOCK=["size","grp","mode","side","level","hardT","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast"];
+function runSim(){   // computer vs computer, to look for first/second-player advantage
+  if(sim){sim.stop=true;return}
+  var me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
+      lv=+$("level").value,done=0,w=[0,0],ties=0,mg=[0,0],g=newState(),plies=0,lvName=$("level").options[$("level").selectedIndex].text,nm=GAME.sides.map(function(x){return x.name});
+  LOCK.forEach(function(i){$(i).disabled=true});
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function finishSim(stopped){
+    sim=null;$("sim").textContent="Simulation";
+    ["size","grp","mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";
+    var m=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games on "+N+"×"+N+", "+NG+" group"+(NG>1?"s":"")+" counted, at "+lvName+" level (computer vs computer"+(lv>1?", at most "+(aiLimit(lv)/1000)+" s a move":"")+"), first "+RND+" moves random.\n"+
+      "First player ("+nm[0]+") won "+pc(w[0])+" ("+w[0]+" games, margin ±"+m+" points at 95% confidence). Second player ("+nm[1]+") won "+pc(w[1])+" ("+w[1]+" games"+(ties?", "+ties+" of them on a tie":"")+").\n"+
+      "Average final score: "+nm[0]+" "+(done?(mg[0]/done).toFixed(1):"n/a")+", "+nm[1]+" "+(done?(mg[1]/done).toFixed(1):"n/a")+".";
+    render();
+  }
+  function stepSim(){
+    if(me.stop){finishSim(true);return}
+    var t0=Date.now(),m,ms;
+    while(Date.now()-t0<40){
+      if(g.w>=0){
+        var A=score(g.c,0),B=score(g.c,1);w[g.w]++;mg[0]+=A;mg[1]+=B;if(A===B)ties++;
+        done++;g=newState();plies=0;
+        if(done>=TOTALG){finishSim(false);return}
+        continue;
+      }
+      if(plies<RND){ms=legal(g);m=ms[Math.floor(Math.random()*ms.length)]}
+      else m=aiMove(g,lv,aiLimit(lv));
+      g=place(g,m.a,m.b);plies++;
+    }
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG;
+    setTimeout(stepSim,0);
+  }
+  stepSim();
+}
+
+/* =============================== 3. INTERFACE =============================== */
+var hist,redo=[],view=null,over,busy,note="",sel=-1,selCol=1;   // view: null = live position, otherwise the index being reviewed; sel: first half chosen
+var GREEN="#2e9e4f",GOLD="#e0a800",WOOD="#f0dbb4",LINE="#a88a5c",LT="#d1aa6c",DK="#9c2b22";
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}   // every position, including those that can still be redone
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";sel=-1;render();
+}
+// Undo/Redo while reviewing: leave review and play on from the reviewed position (in computer mode, from the nearest position where it is the human's turn)
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if($("mode").value==="ai"){
+    j=k;while(j>=0&&j<Ln.length&&Ln[j].w<0&&Ln[j].turn!==+$("side").value)j+=dir;
+    if(j>=0&&j<Ln.length)k=j;
+  }
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";sel=-1;over=false;render();maybeAI();
+}
+function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").value}
+function start(){
+  build(+$("size").value,+$("grp").value);
+  $("gsub").textContent=GAME.subtitle();
+  hist=[newState()];redo=[];view=null;note="";sel=-1;$("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI();
+}
+// rounded rectangle with its own radius at each corner (top-left, top-right, bottom-right, bottom-left)
+function rr(x0,y0,x1,y1,tl,tr,br,bl){
+  return'M'+(x0+tl)+','+y0+'H'+(x1-tr)+(tr?'Q'+x1+','+y0+' '+x1+','+(y0+tr):'')+'V'+(y1-br)+(br?'Q'+x1+','+y1+' '+(x1-br)+','+y1:'')+
+    'H'+(x0+bl)+(bl?'Q'+x0+','+y1+' '+x0+','+(y1-bl):'')+'V'+(y0+tl)+(tl?'Q'+x0+','+y0+' '+(x0+tl)+','+y0:'')+'Z';
+}
+var G=.055,RAD=.2;
+function tileSvg(a,b,op,cls){   // a: light half, b: dark half
+  var ra=a/N|0,ka=a%N,rb=b/N|0,kb=b%N,x0=Math.min(ka,kb)+G,y0=Math.min(ra,rb)+G,x1=Math.max(ka,kb)+1-G,y1=Math.max(ra,rb)+1-G,o=[],dp,R=RAD;
+  if(ra===rb)dp=kb>ka?rr((x0+x1)/2,y0,x1,y1,0,R,R,0):rr(x0,y0,(x0+x1)/2,y1,R,0,0,R);
+  else dp=rb>ra?rr(x0,(y0+y1)/2,x1,y1,0,0,R,R):rr(x0,y0,x1,(y0+y1)/2,R,R,0,0);
+  o.push('<g'+(cls?' class="'+cls+'"':'')+(op<1?' opacity="'+op+'"':'')+' pointer-events="none">');
+  if(op>=1)o.push('<path d="'+rr(x0+.03,y0+.05,x1+.03,y1+.05,R,R,R,R)+'" fill="#000" fill-opacity=".28"/>');
+  o.push('<path d="'+rr(x0,y0,x1,y1,R,R,R,R)+'" fill="'+LT+'"/>');
+  o.push('<path d="'+dp+'" fill="'+DK+'"/>');
+  o.push('<path d="'+rr(x0,y0,x1,y1,R,R,R,R)+'" fill="url(#tgrain)"/>');
+  o.push('<path d="'+rr(x0,y0,x1,y1,R,R,R,R)+'" fill="url(#tshade)" stroke="#5a3a1c" stroke-opacity=".45" stroke-width=".02"/>');
+  o.push('</g>');
+  return o.join("");
+}
+function halfSvg(i,col){var r=i/N|0,k=i%N;
+  return'<rect x="'+(k+G)+'" y="'+(r+G)+'" width="'+(1-2*G)+'" height="'+(1-2*G)+'" rx="'+RAD+'" fill="'+(col===1?LT:DK)+'" opacity=".9" pointer-events="none"/>'}
+function render(){
+  var br=browsing(),s=shown(),sd=GAME.sides,h=[],P=s.turn,i,j,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,mv=s.mv,M=1.25,HL=$("showHL").checked;
+  over=s.w>=0;
+  var canAct=!br&&!over&&humanTurn()&&!busy;if(!canAct)sel=-1;
+  h.push('<svg viewBox="'+(-M)+' '+(-M)+' '+(N+2*M)+' '+(N+2*M)+'" role="img" aria-label="Taiji board">');
+  h.push('<defs><pattern id="bgrain" width="3" height=".23" patternUnits="userSpaceOnUse" patternTransform="rotate(-2)"><path d="M0,.07 Q.75,.03 1.5,.08 T3,.06" fill="none" stroke="#b08a50" stroke-opacity=".12" stroke-width=".02"/><path d="M0,.17 Q1,.2 2,.15 T3,.18" fill="none" stroke="#b08a50" stroke-opacity=".08" stroke-width=".015"/></pattern>'+
+    '<pattern id="tgrain" width="2" height=".16" patternUnits="userSpaceOnUse" patternTransform="rotate(3)"><path d="M0,.05 Q.5,.02 1,.06 T2,.05" fill="none" stroke="#3a1e08" stroke-opacity=".13" stroke-width=".018"/><path d="M0,.12 Q.7,.15 1.3,.11 T2,.12" fill="none" stroke="#fff" stroke-opacity=".07" stroke-width=".02"/></pattern>'+
+    '<linearGradient id="tshade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".16"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".1"/></linearGradient></defs>');
+  // plywood board with engraved grid lines
+  h.push('<rect x="-.32" y="-.26" width="'+(N+.64)+'" height="'+(N+.64)+'" rx=".22" fill="#000" fill-opacity=".22"/>');
+  h.push('<rect x="-.35" y="-.35" width="'+(N+.7)+'" height="'+(N+.7)+'" rx=".22" fill="'+WOOD+'" stroke="#c9a978" stroke-width=".04"/>');
+  h.push('<rect x="-.35" y="-.35" width="'+(N+.7)+'" height="'+(N+.7)+'" rx=".22" fill="url(#bgrain)"/>');
+  for(i=0;i<=N;i++){
+    h.push('<line x1="'+i+'" y1="0" x2="'+i+'" y2="'+N+'" stroke="'+LINE+'" stroke-width=".025"/><line x1="'+(i+.022)+'" y1="0" x2="'+(i+.022)+'" y2="'+N+'" stroke="#fff" stroke-opacity=".45" stroke-width=".015"/>');
+    h.push('<line x1="0" y1="'+i+'" x2="'+N+'" y2="'+i+'" stroke="'+LINE+'" stroke-width=".025"/><line x1="0" y1="'+(i+.022)+'" x2="'+N+'" y2="'+(i+.022)+'" stroke="#fff" stroke-opacity=".45" stroke-width=".015"/>');
+  }
+  (function(){   // coordinates: letters = columns (top and bottom), numbers = rows (left and right), row 1 at the bottom
+    var fs=Math.min(.45,.32+N*.008);
+    function lab(x,y,t){h.push('<text x="'+x+'" y="'+y+'" font-size="'+fs+'" text-anchor="middle" dominant-baseline="central" fill="var(--mute)" pointer-events="none">'+t+'</text>')}
+    for(var c=0;c<N;c++){var Lt=String.fromCharCode(97+c);lab(c+.5,-.8,Lt);lab(c+.5,N+.8,Lt)}
+    for(var r=0;r<N;r++){lab(-.8,r+.5,N-r);lab(N+.8,r+.5,N-r)}
+  })();
+  // tiles
+  s.t.forEach(function(t){h.push(tileSvg(t[0],t[1],1))});
+  if(HL&&mv){var ra=mv.a/N|0,ka=mv.a%N,rb=mv.b/N|0,kb=mv.b%N;
+    h.push('<path d="'+rr(Math.min(ka,kb)+.01,Math.min(ra,rb)+.01,Math.max(ka,kb)+.99,Math.max(ra,rb)+.99,RAD+.04,RAD+.04,RAD+.04,RAD+.04)+'" fill="none" stroke="'+GOLD+'" stroke-width=".075" pointer-events="none"/>')}
+  // counted groups
+  if(HL)for(var Q=0;Q<2;Q++)topGroups(s.c,Q+1).forEach(function(g){g.forEach(function(x){
+    h.push('<circle cx="'+(x%N+.5)+'" cy="'+((x/N|0)+.5)+'" r=".075" fill="'+(Q?"#f6d7a6":"#6e2a14")+'" fill-opacity=".8" pointer-events="none"/>')})});
+  // the chosen first half, its possible partners and the hover preview
+  if(sel>=0){
+    h.push(halfSvg(sel,selCol));
+    if(HL){var r0=sel/N|0,k0=sel%N;h.push('<rect x="'+(k0+.04)+'" y="'+(r0+.04)+'" width=".92" height=".92" rx="'+(RAD+.02)+'" fill="none" stroke="'+GREEN+'" stroke-width=".06" stroke-dasharray=".14 .08" pointer-events="none"/>')}
+  }
+  for(i=0;i<NC;i++){var x=i%N,y=i/N|0,pv="";
+    if(sel>=0&&!s.c[i]&&NB[sel].indexOf(i)>=0){
+      if(HL)pv='<g class="pv">'+(selCol===1?tileSvg(sel,i,.85):tileSvg(i,sel,.85))+'</g><circle cx="'+(x+.5)+'" cy="'+(y+.5)+'" r=".1" fill="'+GREEN+'" fill-opacity=".75" pointer-events="none"/>';
+    }
+    h.push('<g class="sl" data-i="'+i+'">'+pv+'<rect x="'+x+'" y="'+y+'" width="1" height="1" fill="#000" fill-opacity="0"/></g>');
+  }
+  h.push('</svg>');
+  $("board").innerHTML=h.join("");
+  var names=sd.map(function(x){return x.name}),st;
+  for(i=0;i<2;i++){var t=GAME.stats(s,i);$("s"+i).textContent=t.big;$("d"+i).textContent=t.text;
+    $("p"+i).className="pl"+(!over&&s.turn===i?" on":"")}
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)st="Game over: "+names[s.w]+" wins ("+score(s.c,0)+"–"+score(s.c,1)+(score(s.c,0)===score(s.c,1)?", Dark wins ties":"")+").";
+  else if(!humanTurn())st=names[P]+" to move (computer thinking…)";
+  else if(sel>=0)st=names[P]+": click a free neighbouring square for the "+(selCol===1?"dark":"light")+" half (click "+cname(sel)+" again to swap the colours).";
+  else st=names[P]+" to move: click a free square for the "+(P===0?"light":"dark")+" half of your tile.";
+  $("status").textContent=st;
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT;
+}
+function play(ns){hist.push(ns);redo=[];note="";sel=-1;render();maybeAI()}
+function freeNb(c,i){for(var j=0;j<NB[i].length;j++)if(!c[NB[i][j]])return true;return false}
+function click(i){
+  if(over||busy||browsing()||!humanTurn())return;
+  var s=cur();note="";
+  if(s.c[i]){if(sel<0)note="That square is already covered.";sel=-1}
+  else if(i===sel)selCol=3-selCol;
+  else if(sel>=0&&NB[sel].indexOf(i)>=0){var a=selCol===1?sel:i,b=selCol===1?i:sel;play(place(s,a,b));return}
+  else if(!freeNb(s.c,i)){note=cname(i)+" has no free neighbour, so no tile fits there.";sel=-1}
+  else{sel=i;selCol=s.turn+1}
+  render();
+}
+function maybeAI(){
+  if(over||$("mode").value!=="ai"||cur().turn===+$("side").value)return;
+  busy=true;render();
+  setTimeout(function(){
+    var c=cur(),lv=+$("level").value,m=aiMove(c,lv,aiLimit(lv));busy=false;
+    if(m){hist.push(place(c,m.a,m.b));redo=[]}
+    render();maybeAI();
+  },60);
+}
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+function li(x){return"<li>"+(typeof x==="string"?x:x.t+"<ul>"+x.sub.map(li).join("")+"</ul>")+"</li>"}
+$("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+$("side").innerHTML=GAME.sides.map(function(x,i){return'<option value="'+i+'">You are '+x.name+(i?"":" (first)")+'</option>'}).join("");
+for(var i=0;i<2;i++)$("n"+i).textContent=GAME.sides[i].name;
+$("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
+document.addEventListener("keydown",function(e){if(e.key==="Escape"&&sel>=0){sel=-1;note="";render()}});
+$("new").onclick=start;$("sim").onclick=runSim;$("showHL").onchange=render;
+$("mode").onchange=$("side").onchange=$("size").onchange=$("grp").onchange=start;
+function aiSide(){return $("mode").value==="ai"&&cur().turn!==+$("side").value}
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  hist.push(redo.pop());
+  while(redo.length&&aiSide())hist.push(redo.pop());
+  note="";sel=-1;render();
+};
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;note="";sel=-1;render();maybeAI();
+};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+start();
+})();
+
+document.getElementById("hardT").onchange=function(){this.value=hardSecs()};
+</script>
+</body>
+</html>
