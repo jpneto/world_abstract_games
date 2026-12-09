@@ -1,0 +1,513 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>King’s Valley</title>
+<meta name="claude:search" content="King’s Valley is an abstract strategy board game played in the browser against other people or the computer at Easy, Medium or Hard level. Click pieces or cells on the board to move; the page shows the rules, board coordinates, move history with undo and redo, and a computer-vs-computer simulation tool.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--cell:#dfe3cf;--edge:#b9bfa3;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1080px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:860px){.layout{grid-template-columns:minmax(0,600px) minmax(300px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:100%;max-width:600px;margin:0 auto;touch-action:manipulation}
+#board .sl{cursor:pointer}
+#board .sl .pv{opacity:0;transition:opacity .08s}
+#board .sl:hover .pv{opacity:.55}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend">Click one of your pieces, then a dot. Every piece slides straight or diagonally as far as it can go, so each direction has exactly one landing square. The crowned disk is the King; only a King may stop on the sun square in the centre (the Valley). Your pieces that can move get a thin dashed outline. The big number next to each player is how many squares their King is from the Valley; the small text says how many directions it can still move in. The gold outlines and line mark the last move. Untick “Show highlights” to show only the board and pieces (moves are entered the same way).</p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="setup" aria-label="Starting position"><option value="0" selected>Standard position</option><option value="1">Retrieve the King (variant)</option></select>
+</div>
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <label class="f" title="Maximum thinking time per move for the Hard level, 1 to 60 seconds">Hard time (s) <input id="hardT" type="number" min="1" max="60" step="1" value="5"></label>
+  <select id="side" aria-label="Your side"></select>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+  <label class="f"><input type="checkbox" id="showLast" checked> Show highlights</label>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="status" aria-live="polite"></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening moves <input id="simR" type="number" min="0" max="20" value="4"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+<details>
+<summary>How the computer plays</summary>
+<ul id="aiinfo"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+// the Hard level's thinking time comes from the "Hard time (s)" box: 1 to 60 seconds (an empty or invalid box means 5)
+function hardSecs(){var e=document.getElementById("hardT"),v=e?parseFloat(e.value):5;if(!isFinite(v))v=5;return Math.max(1,Math.min(60,v))}
+function hardMs(){return hardSecs()*1000-300}   // 0.3 s kept back for drawing the move
+
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - King's Valley rules, board geometry, move generation
+   2. ENGINE           - alpha-beta computer opponent (iterative deepening, transposition table,
+                         threat extensions, evaluation built on King mobility and threats), simulations
+   3. INTERFACE        - SVG board, click handling, controls
+   Board: 5 columns a..e (c = 0..4) by 5 rows 1..5 (r = 0..4, row 1 at the bottom, Green's side).
+   Square index i = r*5 + c; the centre c3 (index 12) is the King's Valley.
+   Board cells: 0 empty, 1 Green Soldier, 2 Green King, 3 White Soldier, 4 White King
+   (side = (v-1)>>1, a King has an even value).
+   A move is {f:from, t:to}; a legal move entry is {m, ns}.
+   A state is {b, turn (0 Green, 1 White), w:winner (-1 none, 2 draw), mv:last move, ev:text,
+   n:moves played, key:position key, prev:previous state}.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var N=5,NSQ=25,CEN=12,SETUP=0,MAXMOVES=200;
+var GAME={
+  title:"King’s Valley",
+  subtitle:function(){return "Mitsuo Yamamoto’s sliding race game (2006). 5×5 board, a King and four Soldiers each"+(SETUP?", “Retrieve the King” start":"")+". Be the first to bring your King into the Valley."},
+  sides:[{name:"Green",fill:"#9FD8BA",rim:"#6FAE8E",edge:"#3F7A5D"},{name:"White",fill:"#FAF7EF",rim:"#D6CFBE",edge:"#8E8672"}],
+  rules:[
+  {h:"Board and pieces",items:[
+    "A 5×5 board. The centre square, marked with the sun, is the King’s Valley.",
+    "Each player has one King (the crowned disk) and four Soldiers.",
+    "Standard position: each player fills the row nearest them, with the King in the middle of the row (Green on row 1, White on row 5).",
+    "“Retrieve the King” (Yamamoto, 2010), chosen in the starting-position box: the same, but the two Kings swap places, so each King starts in the middle of the opponent’s row and has to come back. Everything else is unchanged."]},
+  {h:"Moving",items:[
+    "Green moves first, then the players alternate. Passing is not allowed: each turn you move one of your five pieces.",
+    "Every piece, King or Soldier, moves the same way: horizontally, vertically or diagonally, and it must keep sliding until the next square is the edge of the board or another piece. It cannot stop part-way. Pieces never jump and nothing is captured.",
+    "Only a King may stop on the Valley. A Soldier may slide across the empty Valley, but a Soldier move that would end on it is not allowed.",
+    "The very first move of the game must be made with a Soldier."]},
+  {h:"End of the game",items:[
+    "A player who stops their King on the Valley wins at once.",
+    "A King that cannot move (all eight neighbouring squares taken or off the board) loses the game for its owner. So you win by moving so that the enemy King is boxed in, and you may not make a move that leaves your own King boxed in: if you do, you lose (if a move boxes in both Kings, the enemy King counts first and you win).",
+    "Draws (not in the original rules, added so every game ends): a position repeated three times with the same player to move, or "+MAXMOVES+" moves in total without a winner."]}],
+  ai:[
+    "Hard searches for as long as the “Hard time (s)” box allows (5 seconds by default), deepening step by step and remembering positions it has already seen. Medium searches up to five moves ahead and stops after at most 3 seconds. Easy looks two moves ahead and plays more loosely.",
+    "Every level sees an immediate win (King into the Valley, or the enemy King boxed in) and keeps searching past the normal depth while a King has a direct route into the Valley, so it does not walk into a one-move loss.",
+    "Threats: it counts how many of its King’s landing squares would give a direct route into the Valley on the next move. Two such threats at once usually cannot both be stopped.",
+    "King safety: a King with only one or two free neighbouring squares can be boxed in, so it values free squares around its own King and tries to take them away from the enemy King.",
+    "Race: it prefers its King close to the Valley and the enemy King far from it, and keeps its Soldiers mobile, since Soldiers are the stoppers that let a King land in the Valley."],
+  stats:function(s,i){var p=kingAt(s.b,i),m=kingMob(s.b,i);
+    return{big:p<0?"–":Math.max(Math.abs(p%N-2),Math.abs(Math.floor(p/N)-2)),text:"· King has "+m+" free square"+(m===1?"":"s")}},
+  describe:function(s){return s.ev||""}
+};
+var DR=[1,1,0,-1,-1,-1,0,1],DC=[0,1,1,1,0,-1,-1,-1],RAY=[],ADJ=[];
+(function(){for(var i=0;i<NSQ;i++){var c=i%N,r=(i-c)/N,a=[];
+  for(var d=0;d<8;d++){var x=[],rr=r+DR[d],cc=c+DC[d];while(rr>=0&&rr<N&&cc>=0&&cc<N){x.push(rr*N+cc);rr+=DR[d];cc+=DC[d]}RAY.push(x);if(x.length)a.push(x[0])}
+  ADJ.push(a)}})();
+function build(n){SETUP=n;ttClear()}
+function sname(i){return String.fromCharCode(97+i%N)+(Math.floor(i/N)+1)}
+function nameOf(P){return GAME.sides[P].name}
+function isKing(v){return v>0&&!(v&1)}
+function sideOf(v){return (v-1)>>1}
+function kingAt(b,P){for(var i=0;i<NSQ;i++)if(b[i]===P*2+2)return i;return -1}
+function kingMob(b,P){var p=kingAt(b,P),n=0,a,k;if(p<0)return 0;a=ADJ[p];for(k=0;k<a.length;k++)if(!b[a[k]])n++;return n}
+function slide(b,i,d){var x=RAY[i*8+d],t=-1,k;for(k=0;k<x.length;k++){if(b[x[k]])break;t=x[k]}return t}
+function keyOf(b,turn){return b.join("")+turn}
+function mk(b,turn,mv,ev,n,prev){return{b:b,turn:turn,w:-1,mv:mv,ev:ev||"",n:n,key:keyOf(b,turn),prev:prev}}
+function newState(){var b=new Int8Array(NSQ),k;
+  for(k=0;k<N;k++){b[k]=1;b[NSQ-N+k]=3}
+  if(SETUP){b[2]=4;b[22]=2}else{b[2]=2;b[22]=4}
+  return mk(b,0,null,"",0,null)}
+function targets(b,i,out,n){   // legal destinations of the piece on i (n = moves played so far)
+  var v=b[i],d,t;if(isKing(v)&&n===0)return out;
+  for(d=0;d<8;d++){t=slide(b,i,d);if(t<0||(t===CEN&&!isKing(v)))continue;out.push({f:i,t:t})}
+  return out;
+}
+function gen(s){var out=[],i,v;for(i=0;i<NSQ;i++){v=s.b[i];if(v&&sideOf(v)===s.turn)targets(s.b,i,out,s.n)}return out}
+function apply(s,m,quick){
+  var b=s.b.slice(),P=s.turn,o=1-P,v=b[m.f],ns,txt="",k,rep=0,q;
+  b[m.f]=0;b[m.t]=v;
+  if(!quick)txt=nameOf(P)+" "+(isKing(v)?"King":"Soldier")+" "+sname(m.f)+"–"+sname(m.t)+".";
+  ns=mk(b,o,{f:m.f,t:m.t,by:P},txt,s.n+1,s);
+  if(isKing(v)&&m.t===CEN){ns.w=P;if(!quick)ns.ev+=" The "+nameOf(P)+" King reaches the Valley: "+nameOf(P)+" wins!";return ns}
+  if(!kingMob(b,o)){ns.w=P;if(!quick)ns.ev+=" The "+nameOf(o)+" King is boxed in and cannot move: "+nameOf(P)+" wins!";return ns}
+  if(!kingMob(b,P)){ns.w=o;if(!quick)ns.ev+=" That boxes in "+nameOf(P)+"’s own King: "+nameOf(o)+" wins!";return ns}
+  for(q=ns;q;q=q.prev)if(q.key===ns.key)rep++;
+  if(rep>=3){ns.w=2;if(!quick)ns.ev+=" The same position has now occurred three times: the game is drawn.";return ns}
+  if(ns.n>=MAXMOVES){ns.w=2;if(!quick)ns.ev+=" "+MAXMOVES+" moves have been played without a winner: the game is drawn."}
+  return ns;
+}
+function legal(s){if(s.w>=0)return[];return gen(s).map(function(m){return{m:m,ns:apply(s,m)}})}
+
+/* ================================ 2. ENGINE ================================ */
+// The search works on one shared board (EB) with make/unmake and a Zobrist hash. Scores are from the point of
+// view of the side to move; WIN-ply is a forced win. Positions repeated on the current line count as draws.
+var WIN=10000,INF=30000;
+var AIW={DIST:26,MOB:9,MOB1:55,MOB2:16,T2:22,SMOB:2,TEMPO:8};
+var EB=new Int8Array(NSQ),KP=[0,0],HH=0,HL=0;
+var ZH=new Int32Array(5*NSQ),ZL=new Int32Array(5*NSQ),ZTH,ZTL;
+(function(){function r32(){return (Math.random()*4294967296)|0}for(var i=0;i<5*NSQ;i++){ZH[i]=r32();ZL[i]=r32()}ZTH=r32();ZTL=r32()})();
+var TTS=1<<18,TTM=TTS-1,TK=new Int32Array(TTS),TD=new Int8Array(TTS),TF=new Int8Array(TTS),TV=new Int16Array(TTS),TMV=new Int16Array(TTS);
+function ttClear(){TK.fill(0);TD.fill(-1);TMV.fill(-1)}
+var MAXPLY=64,MV=[],MS=[],KIL=new Int16Array(MAXPLY*2),HIS=new Int32Array(2*1024);
+for(var q0=0;q0<MAXPLY;q0++){MV.push(new Int16Array(160));MS.push(new Int32Array(160))}
+var RPH=new Int32Array(MAXMOVES+MAXPLY+8),RPL=new Int32Array(MAXMOVES+MAXPLY+8),RN=0;   // hashes of the game so far and the search line
+var nodes=0,deadline=1e18,abort=false;
+function hashOf(b,turn){var h=0,l=0,i,v;for(i=0;i<NSQ;i++){v=b[i];if(v){h^=ZH[v*NSQ+i];l^=ZL[v*NSQ+i]}}if(turn){h^=ZTH;l^=ZTL}return[h,l]}
+function load(s){var i,v,ch=[],q,x;
+  for(i=0;i<NSQ;i++){v=s.b[i];EB[i]=v;if(isKing(v))KP[sideOf(v)]=i}
+  x=hashOf(s.b,s.turn);HH=x[0];HL=x[1];
+  for(q=s;q&&ch.length<MAXMOVES;q=q.prev)ch.push(q);
+  RN=0;for(i=ch.length-1;i>=0;i--){x=hashOf(ch[i].b,ch[i].turn);RPH[RN]=x[0];RPL[RN]=x[1];RN++}
+}
+function make(f,t){var v=EB[f];EB[f]=0;EB[t]=v;HH^=ZH[v*NSQ+f]^ZH[v*NSQ+t]^ZTH;HL^=ZL[v*NSQ+f]^ZL[v*NSQ+t]^ZTL;
+  if(!(v&1))KP[(v-1)>>1]=t;RPH[RN]=HH;RPL[RN]=HL;RN++}
+function unmake(f,t){var v=EB[t];RN--;EB[t]=0;EB[f]=v;HH^=ZH[v*NSQ+f]^ZH[v*NSQ+t]^ZTH;HL^=ZL[v*NSQ+f]^ZL[v*NSQ+t]^ZTL;
+  if(!(v&1))KP[(v-1)>>1]=f}
+function slideE(i,d){var x=RAY[i*8+d],t=-1,k;for(k=0;k<x.length;k++){if(EB[x[k]])break;t=x[k]}return t}
+function kmob(Q){var a=ADJ[KP[Q]],n=0,k;for(k=0;k<a.length;k++)if(!EB[a[k]])n++;return n}
+function canWin(Q){for(var d=0;d<8;d++)if(slideE(KP[Q],d)===CEN)return true;return false}   // King of Q has a direct route into the Valley
+function isRep(){for(var k=RN-3,lim=Math.max(0,RN-40);k>=lim;k-=2)if(RPH[k]===HH&&RPL[k]===HL)return true;return false}
+function genM(P,out){   // all moves of side P, encoded f*32+t
+  var n=0,i,v,d,t;
+  for(i=0;i<NSQ;i++){v=EB[i];if(!v||((v-1)>>1)!==P)continue;
+    for(d=0;d<8;d++){t=slideE(i,d);if(t<0||(t===CEN&&(v&1)))continue;out[n++]=i*32+t}}
+  return n;
+}
+function evalSide(q){
+  var p=KP[q],v=q*2+2,r=(p/N)|0,c=p%N,dist=Math.max(Math.abs(r-2),Math.abs(c-2)),mob=kmob(q),t2=0,sm=0,d,t,i,a,k,w;
+  EB[p]=0;
+  for(d=0;d<8&&t2<2;d++){t=slideE(p,d);if(t<0||t===CEN)continue;EB[t]=v;KP[q]=t;if(canWin(q))t2++;EB[t]=0}
+  KP[q]=p;EB[p]=v;
+  for(i=0;i<NSQ;i++){w=EB[i];if(w!==q*2+1)continue;a=ADJ[i];for(k=0;k<a.length;k++)if(!EB[a[k]]&&a[k]!==CEN)sm++}
+  return -AIW.DIST*dist+AIW.MOB*Math.min(mob,5)-(mob===1?AIW.MOB1:mob===2?AIW.MOB2:0)+AIW.T2*t2+AIW.SMOB*Math.min(sm,20);
+}
+function evalPos(P){return evalSide(P)-evalSide(1-P)+AIW.TEMPO}
+// the value (for P, who has just moved f->t) of a position that ends the game or loses at once; NaN if neither
+function after(P,t,ply,thr){
+  var o=1-P;
+  if(t===KP[P]&&t===CEN)return WIN-ply-1;
+  if(!kmob(o))return WIN-ply-1;
+  if(!kmob(P))return -(WIN-ply-1);
+  if(thr&&canWin(o))return -(WIN-ply-2);   // the enemy King still has its route into the Valley
+  return NaN;
+}
+function ttStore(d,f,v,m,ply){var k=HL&TTM;
+  if(v>WIN-200)v+=ply;else if(v<-(WIN-200))v-=ply;TK[k]=HH;TD[k]=d;TF[k]=f;TV[k]=v;TMV[k]=m}
+function nega(d,al,be,ply,P,ext){
+  if((++nodes&1023)===0&&Date.now()>deadline){abort=true;return 0}
+  if(canWin(P))return WIN-ply-1;
+  if(isRep())return 0;
+  var o=1-P,thr=canWin(o);
+  if(d<=0||ply>=MAXPLY-2){if(!thr||ext>=8||ply>=MAXPLY-2)return evalPos(P);d=1;ext++}
+  var k=HL&TTM,ttm=-1,tv,al0=al;
+  if(TK[k]===HH&&TD[k]>=0){ttm=TMV[k];
+    if(TD[k]>=d){tv=TV[k];if(tv>WIN-200)tv-=ply;else if(tv<-(WIN-200))tv+=ply;
+      if(TF[k]===0)return tv;if(TF[k]===1&&tv>=be)return tv;if(TF[k]===2&&tv<=al)return tv}}
+  var ms=MV[ply],sc=MS[ply],n=genM(P,ms),i,j,z,m,v,f,t,best=-INF,bm=-1;
+  if(!n)return -(WIN-ply-2);
+  for(i=0;i<n;i++){m=ms[i];sc[i]=m===ttm?1e8:m===KIL[ply*2]?9e5:m===KIL[ply*2+1]?8e5:HIS[P*1024+m]}
+  for(i=0;i<n;i++){
+    j=i;for(z=i+1;z<n;z++)if(sc[z]>sc[j])j=z;m=ms[j];ms[j]=ms[i];ms[i]=m;v=sc[j];sc[j]=sc[i];sc[i]=v;
+    f=m>>5;t=m&31;make(f,t);
+    v=after(P,t,ply,thr);
+    if(v!==v){
+      if(i===0)v=-nega(d-1,-be,-al,ply+1,o,ext);
+      else{v=-nega(d-1,-al-1,-al,ply+1,o,ext);if(v>al&&v<be&&!abort)v=-nega(d-1,-be,-al,ply+1,o,ext)}
+    }
+    unmake(f,t);
+    if(abort)return 0;
+    if(v>best){best=v;bm=m;if(v>al){al=v;if(al>=be){
+      if(KIL[ply*2]!==m){KIL[ply*2+1]=KIL[ply*2];KIL[ply*2]=m}HIS[P*1024+m]+=d*d;
+      break}}}
+  }
+  ttStore(d,best<=al0?2:best>=be?1:0,best,bm,ply);
+  return best;
+}
+var DEPTH=[0,2,5,40],NOISE=[0,60,8,0],TIME=[0,0,2700,4700];
+Object.defineProperty(TIME,3,{get:hardMs});   // Hard: time from the "Hard time (s)" box
+function aiMove(s){
+  var lv=+$("level").value,P=s.turn,o=1-P,gm=gen(s),i,d,v,al,best,pick=null,list,thr;
+  if(!gm.length)return null;
+  for(i=0;i<gm.length;i++){var w=apply(s,gm[i],true);if(w.w===P)return{m:gm[i],ns:apply(s,gm[i])}}   // a move that wins right now
+  load(s);nodes=0;abort=false;deadline=TIME[lv]?Date.now()+TIME[lv]:1e18;KIL.fill(0);HIS.fill(0);
+  thr=canWin(o);
+  list=gm.map(function(m){return{m:m,v:0,r:(Math.random()-.5)*2*NOISE[lv]}});
+  list.forEach(function(x){make(x.m.f,x.m.t);v=after(P,x.m.t,0,thr);x.v=v===v?v:-evalPos(o);unmake(x.m.f,x.m.t)});
+  list.sort(function(a,z){return (z.v+z.r)-(a.v+a.r)});
+  for(d=2;d<=DEPTH[lv];d++){
+    var res=[];al=-INF;
+    for(i=0;i<list.length;i++){var x=list[i];make(x.m.f,x.m.t);
+      v=after(P,x.m.t,0,thr);
+      if(v!==v){
+        if(lv<3||i===0)v=-nega(d-1,-INF,lv<3?INF:-al,1,o,0);
+        else{v=-nega(d-1,-al-1,-al,1,o,0);if(v>al&&!abort)v=-nega(d-1,-INF,-al,1,o,0)}
+      }
+      unmake(x.m.f,x.m.t);if(abort)break;res.push(v);if(v>al)al=v}
+    if(abort){   // keep the last full iteration, but take a better move found in this partial one
+      if(res.length&&res[0]>=list[0].v)for(i=0;i<res.length;i++)list[i].v=res[i];
+      break}
+    for(i=0;i<list.length;i++)list[i].v=res[i];
+    list.sort(function(a,z){return (z.v+z.r)-(a.v+a.r)});
+    if(al>WIN-200||al<-(WIN-200))break;
+    if(TIME[lv]&&Date.now()>deadline-(TIME[lv]*.5))break;   // the next iteration would not finish in time
+  }
+  best=-INF;list.forEach(function(x){if(x.v+x.r>best){best=x.v+x.r;pick=x}});
+  return{m:pick.m,ns:apply(s,pick.m)};
+}
+var sim=null,LOCK=["setup","mode","side","level","hardT","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast"];
+function runSim(){   // computer vs computer, to look for first/second-player advantage
+  if(sim){sim.stop=true;return}
+  var CAP=MAXMOVES+10,me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
+      done=0,w=[0,0,0],un=0,g=newState(),plies=0,lvName=$("level").options[$("level").selectedIndex].text,nm=GAME.sides.map(function(x){return x.name});
+  LOCK.forEach(function(i){$(i).disabled=true});
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function finish(stopped){
+    sim=null;$("sim").textContent="Simulation";
+    ["setup","mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";
+    var mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games ("+(SETUP?"Retrieve the King":"standard position")+") at "+lvName+" level (computer vs computer), first "+RND+" moves random.\n"+
+      "First player ("+nm[0]+") won "+pc(w[0])+" ("+w[0]+" games, margin ±"+mg+" points at 95% confidence). Second player ("+nm[1]+") won "+pc(w[1])+" ("+w[1]+" games). Draws: "+pc(w[2])+" ("+w[2]+" games)."+(un?" Unfinished: "+un+".":"");
+    render();
+  }
+  function stepSim(){
+    if(me.stop){finish(true);return}
+    var t0=Date.now(),m,ms;
+    while(Date.now()-t0<40){
+      if(g.w>=0||plies>=CAP){
+        if(g.w>=0)w[g.w]++;else un++;
+        done++;g=newState();plies=0;
+        if(done>=TOTALG){finish(false);return}
+        continue;
+      }
+      if(plies<RND){ms=gen(g);m={ns:apply(g,ms[Math.floor(Math.random()*ms.length)],true)}}
+      else m=aiMove(g);
+      g=m.ns;plies++;
+    }
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG;
+    setTimeout(stepSim,0);
+  }
+  stepSim();
+}
+
+/* =============================== 3. INTERFACE =============================== */
+var hist,redo=[],view=null,over,busy,note="",sel=-1;   // sel: the piece picked for the move being entered
+var DOT="#1E7A46",GOLD="#e0a800",HI="#e0803a",PINK="#FBF0EE",MINT="#BFE5CF",MAROON="#6E1F2C",BAND="#E8C24A";
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}   // every position, including those that can still be redone
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";sel=-1;render();
+}
+// Undo/Redo while reviewing: leave review and play on from the reviewed position (in computer mode, from the nearest position where it is the human's turn)
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if($("mode").value==="ai"){
+    j=k;while(j>=0&&j<Ln.length&&Ln[j].w<0&&Ln[j].turn!==+$("side").value)j+=dir;
+    if(j>=0&&j<Ln.length)k=j;
+  }
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";sel=-1;over=false;render();maybeAI();
+}
+function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").value}
+function start(){
+  build(+$("setup").value);
+  $("gsub").textContent=GAME.subtitle();
+  hist=[newState()];redo=[];view=null;note="";sel=-1;$("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI();
+}
+function px(i){return i%N+.5}
+function py(i){return N-1-Math.floor(i/N)+.5}
+function tileFill(i){var c=i%N,r=(i-c)/N;return i===2||i===22||(i!==CEN&&r>=1&&r<=3&&(r+c)%2===0)?MINT:PINK}   // mint pattern, plus the two King start squares
+function piece(h,cx,cy,v){   // a flat disk; the King carries a crown
+  var sd=GAME.sides[sideOf(v)];
+  h.push('<g transform="translate('+cx+' '+cy+')" pointer-events="none">'+
+    '<circle cx=".03" cy=".06" r=".4" fill="#000" fill-opacity=".22"/>'+
+    '<circle r=".4" fill="'+sd.rim+'" stroke="'+sd.edge+'" stroke-width=".025"/>'+
+    '<circle cy="-.025" r=".37" fill="'+sd.fill+'"/>'+
+    '<circle cy="-.025" r=".3" fill="none" stroke="'+sd.rim+'" stroke-opacity=".55" stroke-width=".02"/>'+
+    '<ellipse cx="-.12" cy="-.19" rx=".14" ry=".06" transform="rotate(-28 -.12 -.19)" fill="#fff" fill-opacity=".45"/>'+
+    (isKing(v)?'<g transform="translate(0 -.02)"><path d="M-.19 .1 L-.21 -.11 L-.1 -.01 L0 -.17 L.1 -.01 L.21 -.11 L.19 .1 Z" fill="#E2AE1E" stroke="'+MAROON+'" stroke-width=".022" stroke-linejoin="round"/>'+
+      '<rect x="-.2" y=".08" width=".4" height=".07" rx=".015" fill="#C9921A" stroke="'+MAROON+'" stroke-width=".022"/>'+
+      '<circle cx="-.21" cy="-.12" r=".03" fill="#E2AE1E" stroke="'+MAROON+'" stroke-width=".015"/><circle cx="0" cy="-.18" r=".03" fill="#E2AE1E" stroke="'+MAROON+'" stroke-width=".015"/><circle cx=".21" cy="-.12" r=".03" fill="#E2AE1E" stroke="'+MAROON+'" stroke-width=".015"/>'+
+      '<circle cx="0" cy=".02" r=".028" fill="'+MAROON+'"/></g>':'')+
+    '</g>');
+}
+function sun(h){var cx=px(CEN),cy=py(CEN),k,a,s=[];
+  for(k=0;k<12;k++){a=k*Math.PI/6;var a1=a-.13,a2=a+.13;
+    s.push('M'+(cx+.17*Math.cos(a1)).toFixed(3)+' '+(cy+.17*Math.sin(a1)).toFixed(3)+'L'+(cx+(k%2?.27:.33)*Math.cos(a)).toFixed(3)+' '+(cy+(k%2?.27:.33)*Math.sin(a)).toFixed(3)+'L'+(cx+.17*Math.cos(a2)).toFixed(3)+' '+(cy+.17*Math.sin(a2)).toFixed(3)+'Z')}
+  h.push('<g pointer-events="none"><path d="'+s.join("")+'" fill="#F0B323" stroke="#C47A12" stroke-width=".012"/>'+
+    '<circle cx="'+cx+'" cy="'+cy+'" r=".18" fill="#F4BE2E" stroke="#C47A12" stroke-width=".018"/>'+
+    '<circle cx="'+(cx-.06)+'" cy="'+(cy-.04)+'" r=".018" fill="#A5600C"/><circle cx="'+(cx+.06)+'" cy="'+(cy-.04)+'" r=".018" fill="#A5600C"/>'+
+    '<path d="M'+(cx-.07)+' '+(cy+.05)+' Q'+cx+' '+(cy+.11)+' '+(cx+.07)+' '+(cy+.05)+'" fill="none" stroke="#A5600C" stroke-width=".016" stroke-linecap="round"/></g>')}
+function render(){
+  var br=browsing(),s=shown(),h=[],P=s.turn,i,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,mv=s.mv,M=1,HLT=$("showLast").checked;
+  over=s.w>=0;
+  h.push('<svg viewBox="'+(-M)+' '+(-M)+' '+(N+2*M)+' '+(N+2*M)+'" role="img" aria-label="King’s Valley board">');
+  // tile with a gold band framed by maroon lines, as on the ceramic board
+  h.push('<rect x="-.42" y="-.42" width="'+(N+.84)+'" height="'+(N+.84)+'" rx=".1" fill="'+PINK+'" stroke="#C9B8B2" stroke-width=".02"/>');
+  h.push('<rect x="-.3" y="-.3" width="'+(N+.6)+'" height="'+(N+.6)+'" fill="'+BAND+'" stroke="'+MAROON+'" stroke-width=".03"/>');
+  (function(){   // coordinates: letters = columns (top and bottom), numbers = rows (left and right), row 1 at the bottom
+    function lab(x,y,t){h.push('<text x="'+x+'" y="'+y+'" font-size=".34" text-anchor="middle" dominant-baseline="central" fill="var(--mute)" pointer-events="none">'+t+'</text>')}
+    for(var c=0;c<N;c++){var Lt=String.fromCharCode(97+c);lab(c+.5,-.72,Lt);lab(c+.5,N+.72,Lt)}
+    for(var r=0;r<N;r++){lab(-.72,N-r-.5,r+1);lab(N+.72,N-r-.5,r+1)}
+  })();
+  for(i=0;i<NSQ;i++)h.push('<rect x="'+(i%N)+'" y="'+(py(i)-.5)+'" width="1" height="1" fill="'+tileFill(i)+'"/>');
+  for(i=1;i<N;i++)h.push('<line x1="'+i+'" y1="0" x2="'+i+'" y2="'+N+'" stroke="'+MAROON+'" stroke-width=".035"/><line x1="0" y1="'+i+'" x2="'+N+'" y2="'+i+'" stroke="'+MAROON+'" stroke-width=".035"/>');
+  h.push('<rect x="0" y="0" width="'+N+'" height="'+N+'" fill="none" stroke="'+MAROON+'" stroke-width=".045"/>');
+  sun(h);
+  if(mv&&HLT){   // last move: gold outlines on both squares and a line between them
+    [mv.f,mv.t].forEach(function(q){h.push('<rect x="'+(q%N+.05)+'" y="'+(py(q)-.45)+'" width=".9" height=".9" rx=".06" fill="none" stroke="'+GOLD+'" stroke-width=".07"/>')});
+    h.push('<line x1="'+px(mv.f)+'" y1="'+py(mv.f)+'" x2="'+px(mv.t)+'" y2="'+py(mv.t)+'" stroke="'+GOLD+'" stroke-width=".07" stroke-linecap="round" stroke-opacity=".8"/>');
+  }
+  var canAct=!br&&!over&&humanTurn()&&!busy,dots=[],movable={};
+  if(canAct)gen(s).forEach(function(m){movable[m.f]=1});
+  if(canAct&&sel>=0){
+    if(HLT)h.push('<rect x="'+(sel%N+.05)+'" y="'+(py(sel)-.45)+'" width=".9" height=".9" rx=".06" fill="'+HI+'" fill-opacity=".22" stroke="'+HI+'" stroke-width=".06"/>');
+    dots=targets(s.b,sel,[],s.n);
+  }
+  for(i=0;i<NSQ;i++){var v=s.b[i];if(v)piece(h,px(i),py(i),v)}
+  if(canAct&&HLT&&sel<0)   // thin dashed outlines on the pieces that can move
+    for(i=0;i<NSQ;i++)if(movable[i])
+      h.push('<circle cx="'+px(i)+'" cy="'+py(i)+'" r=".46" fill="none" stroke="'+MAROON+'" stroke-width=".03" stroke-opacity=".6" stroke-dasharray=".09 .06" pointer-events="none"/>');
+  if(HLT)dots.forEach(function(m){var q=m.t;
+    if(sel>=0)h.push('<line x1="'+px(sel)+'" y1="'+py(sel)+'" x2="'+px(q)+'" y2="'+py(q)+'" stroke="'+DOT+'" stroke-width=".035" stroke-opacity=".35" stroke-dasharray=".08 .07" pointer-events="none"/>');
+    h.push('<circle cx="'+px(q)+'" cy="'+py(q)+'" r=".13" fill="'+DOT+'" fill-opacity=".85" stroke="#fff" stroke-opacity=".8" stroke-width=".025" pointer-events="none"/>')});
+  for(i=0;i<NSQ;i++)h.push('<rect data-i="'+i+'" x="'+(i%N)+'" y="'+(py(i)-.5)+'" width="1" height="1" fill="#000" fill-opacity="0" style="cursor:pointer"/>');
+  h.push('</svg>');
+  $("board").innerHTML=h.join("");
+  var names=GAME.sides.map(function(x){return x.name}),st;
+  for(i=0;i<2;i++){var t=GAME.stats(s,i);$("s"+i).textContent=t.big;$("d"+i).textContent=t.text;
+    $("p"+i).className="pl"+(!over&&s.turn===i?" on":"")}
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)st=s.w===2?"Game over: draw.":"Game over: "+names[s.w]+" wins.";
+  else if(!humanTurn())st=names[P]+" to move (computer thinking…)";
+  else if(sel>=0)st=names[P]+": choose where the piece on "+sname(sel)+" slides to.";
+  else st=names[P]+" to move: pick one of your pieces"+(s.n===0?" (the first move must be a Soldier).":".");
+  $("status").textContent=st;
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT;
+}
+function play(ns){hist.push(ns);redo=[];note="";sel=-1;render();maybeAI()}
+function click(i){
+  if(over||busy||browsing()||!humanTurn())return;
+  var s=cur(),P=s.turn,ts,k,v=s.b[i];note="";
+  if(sel>=0){
+    if(i===sel){sel=-1;render();return}
+    ts=targets(s.b,sel,[],s.n);
+    for(k=0;k<ts.length;k++)if(ts[k].t===i){play(apply(s,ts[k]));return}
+  }
+  if(v&&sideOf(v)===P){
+    sel=i;
+    if(!targets(s.b,i,[],s.n).length){sel=-1;
+      note=isKing(v)&&s.n===0?"The first move of the game must be made with a Soldier.":
+        "That piece cannot move: every neighbouring square is taken"+(isKing(v)?".":", or its only slide would end on the Valley, where only a King may stop.")}
+  }else{
+    note=sel>=0?"The piece on "+sname(sel)+" cannot stop there: a piece must slide until it reaches the edge or another piece.":v?"That piece belongs to "+nameOf(sideOf(v))+".":"Click one of your pieces first.";
+  }
+  render();
+}
+function maybeAI(){
+  if(over||$("mode").value!=="ai"||cur().turn===+$("side").value)return;
+  busy=true;render();
+  setTimeout(function(){
+    var c=cur(),m=aiMove(c);busy=false;
+    if(m){hist.push(m.ns);redo=[]}
+    render();maybeAI();
+  },60);
+}
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+function li(x){return"<li>"+(typeof x==="string"?x:x.t+"<ul>"+x.sub.map(li).join("")+"</ul>")+"</li>"}
+$("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+$("aiinfo").innerHTML=GAME.ai.map(li).join("");
+$("side").innerHTML=GAME.sides.map(function(x,i){return'<option value="'+i+'">You are '+x.name+(i?"":" (first)")+'</option>'}).join("");
+for(var i=0;i<2;i++)$("n"+i).textContent=GAME.sides[i].name;
+$("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
+$("new").onclick=start;$("sim").onclick=runSim;$("showLast").onchange=render;
+$("mode").onchange=$("side").onchange=$("setup").onchange=start;
+function aiSide(){return $("mode").value==="ai"&&cur().turn!==+$("side").value}
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  hist.push(redo.pop());
+  while(redo.length&&aiSide())hist.push(redo.pop());
+  note="";sel=-1;render();
+};
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;note="";sel=-1;render();maybeAI();
+};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+start();
+})();
+
+document.getElementById("hardT").onchange=function(){this.value=hardSecs()};
+</script>
+</body>
+</html>
