@@ -199,30 +199,43 @@ function place(s,c,col){
 function randMove(s){var E=[],c;for(c=0;c<NN;c++)if(!s.b[c])E.push(c);return E.length?place(s,E[Math.floor(Math.random()*E.length)],1+Math.floor(Math.random()*2)):null}
 
 /* ================================ 2. ENGINE ================================ */
-/* Estimated final score of a colour: each group counts its size plus ALPHA per empty neighbouring cell (its room to
-   grow); the empty cells not touching that colour give a possible new group worth GAMMA per cell. The estimate is the
-   product of the two best potentials (in the variant, at least the best one alone). The evaluation is the difference
-   of the two players' estimates, scaled by the board size. Moves are single stones (either colour); a turn of two
-   stones is two plies by the same player. Candidates are pre-sorted by their static value and searched with a beam
-   negamax; once the board is nearly full the beam widens to every move, so the ending is read exactly. */
-var ALPHA=0,GAMMA=.03,LM;   // tuned by computer-vs-computer matches: room to grow (ALPHA) did not help, only a small new-group term
-function estimate(b,col){
-  var pot=[],c,h,t,x,L,i,y,lib,free=0,tag;
-  if(!LM||LM.length!==NN)LM=new Int32Array(NN);
-  GID.fill(-1);LM.fill(-1);
-  for(c=0;c<NN;c++){
-    if(b[c]===col&&GID[c]<0){STK[0]=c;GID[c]=c;t=1;lib=0;tag=c;
-      for(h=0;h<t;h++){x=STK[h];L=NBL[x];
-        for(i=0;i<L.length;i++){y=L[i];
-          if(b[y]===col){if(GID[y]<0){GID[y]=c;STK[t++]=y}}
-          else if(!b[y]&&LM[y]!==tag){LM[y]=tag;lib++}}}
-      pot.push(t+ALPHA*lib)}}
-  for(c=0;c<NN;c++)if(!b[c]){L=NBL[c];for(i=0;i<L.length;i++)if(b[L[i]]===col)break;if(i===L.length)free++}
-  if(free)pot.push(GAMMA*free);
-  pot.sort(function(a,b){return b-a});
-  var t1=pot[0]||0,t2=pot[1]||0;
+/* Estimated final score of a colour: the product of its two largest groups (a possible new group in the empty
+   area away from that colour adds GAMMA per cell), blended with a merge-threat view. Anyone may place either colour,
+   so two groups only one or two empty cells apart are not really two groups: the next player can join them. The
+   threat view merges such groups (gap 1 for the mover's own groups, which it can still defend; gap up to the
+   stones left this turn for the opponent's groups) and takes the product again. This rewards building two groups
+   that are well apart or walled off by the other colour, of similar size, and placing enemy stones that bring the
+   enemy's big groups within reach of a merge. Moves are single stones (either colour); a turn of two stones is two
+   plies by the same player. Candidates are pre-sorted by their static value and searched with a beam negamax;
+   once the board is nearly full the beam widens to every move, so the ending is read exactly. */
+var GAMMA=.03,MW=.5,UF,GS,EG;   // MW: weight of the merge-threat view (tuned by computer-vs-computer matches)
+function ufind(x){while(UF[x]!==x){UF[x]=UF[UF[x]];x=UF[x]}return x}
+function ujoin(a,b){a=ufind(a);b=ufind(b);if(a!==b){UF[b]=a;GS[a]+=GS[b];GS[b]=0}}
+function top2v(arr,free){var t1=0,t2=0,i,v;for(i=0;i<arr.length;i++){v=arr[i];if(v>t1){t2=t1;t1=v}else if(v>t2)t2=v}
+  v=GAMMA*free;if(v>t1){t2=t1;t1=v}else if(v>t2)t2=v;
   return VAR?Math.max(t1*t2,t1):t1*t2}
-function ev(s){var me=s.turn+1;return(estimate(s.b,me)-estimate(s.b,3-me))*6/NN}   // value for the player to move
+// estimated final score of colour col. T = how far apart (in empty cells) two of its groups may be and still be
+// merged by the player about to place stones (anyone may place col stones, so a gap of 1 or 2 is no real separation)
+function estimate(b,col,T){
+  var raw=[],c,h,t,x,L,i,y,free=0,ng=0,g,e,f,r;
+  if(!UF||UF.length!==NN){UF=new Int32Array(NN);GS=new Int32Array(NN);EG=new Int32Array(NN)}
+  GID.fill(-1);
+  for(c=0;c<NN;c++)if(b[c]===col&&GID[c]<0){STK[0]=c;GID[c]=ng;t=1;
+    for(h=0;h<t;h++){x=STK[h];L=NBL[x];for(i=0;i<L.length;i++){y=L[i];if(b[y]===col&&GID[y]<0){GID[y]=ng;STK[t++]=y}}}
+    raw.push(t);UF[ng]=ng;GS[ng]=t;ng++}
+  for(c=0;c<NN;c++)if(!b[c]){L=NBL[c];g=-1;
+    for(i=0;i<L.length;i++)if(b[L[i]]===col){if(g<0)g=GID[L[i]];else ujoin(g,GID[L[i]])}
+    EG[c]=g;if(g<0)free++}
+  var rv=top2v(raw,free);
+  if(!MW||T<1)return rv;
+  // gap of one empty cell: one stone merges (already joined above unless T<1); gap of two: two adjacent empty cells
+  if(T<2){/* nothing more */}
+  else for(e=0;e<NN;e++)if(!b[e]&&EG[e]>=0){L=NBL[e];for(i=0;i<L.length;i++){f=L[i];if(f>e&&!b[f]&&EG[f]>=0)ujoin(EG[e],EG[f])}}
+  var cl=[];for(g=0;g<ng;g++)if(UF[g]===g)cl.push(GS[g]);
+  return(1-MW)*rv+MW*top2v(cl,free)}
+// value for the player to move: the opponent's groups face the stones still to place this turn, the mover's own
+// groups face the opponent's next two stones (partly defended by the mover's remaining stones)
+function ev(s){var me=s.turn+1;return(estimate(s.b,me,s.left===2?1:2)-estimate(s.b,3-me,s.left))*6/NN}
 function exact(ns,P){var a=score(ns.b,P),z=score(ns.b,1-P);return(ns.w===P?1e4:-1e4)+(a-z)}
 function val1(ns,P){return ns.w>=0?exact(ns,P):ns.turn===P?ev(ns):-ev(ns)}
 // best candidate stones for the player to move, sorted, each {ns, v} (v from the mover's point of view)
@@ -287,7 +300,7 @@ function runSim(){   // computer vs computer, to look for first/second-player ad
     $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG;
     setTimeout(stepSim,0)}
   stepSim()}
-if(typeof document==="undefined"){globalThis.PRODUCT={build:build,newState:newState,place:place,aiMove:aiMove,score:score,randMove:randMove,setVar:function(v){VAR=v},setW:function(a,g){ALPHA=a;GAMMA=g},nn:function(){return NN}};return}
+if(typeof document==="undefined"){globalThis.PRODUCT={build:build,newState:newState,place:place,aiMove:aiMove,score:score,randMove:randMove,setVar:function(v){VAR=v},setW:function(a,g){MW=a;GAMMA=g},nn:function(){return NN}};return}
 
 /* =============================== 3. INTERFACE =============================== */
 var hist,redo=[],view=null,over,busy,note="",PC=1;   // view: null = live position, otherwise the index being reviewed; PC: colour to place
