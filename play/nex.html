@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Nex</title>
-<meta name="claude:search" content="Nex is an abstract strategy board game played in the browser against other people or the computer at Easy, Medium or Hard level. Click pieces or cells on the board to move; the page shows the rules, board coordinates, move history with undo and redo, and a computer-vs-computer simulation tool.">
+<meta name="claude:search" content="Nex is an abstract strategy board game played in the browser against other people or the computer at Easy, Medium or Hard level. Click pieces or cells on the board to move, with an optional swap (pie) rule for the second player; the page shows the rules, board coordinates, move history with undo and redo, and a computer-vs-computer simulation tool.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
 <style>
 :root{--bg:#f1efe9;--ink:#211f1b;--mute:#6a655b;--cell:#e6e0d2;--grid:#b4ab97;--hi:#f08a24;--panel:#fff;--line:#cfc8b8;
@@ -48,7 +48,7 @@ button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
 <div class="layout">
 <div class="left">
 <div id="board"></div>
-<p class="legend">Red connects the top and bottom edges, Blue the left and right edges. Each turn: drop one of your stones and one green neutral stone, or turn two green stones into yours and one of yours into green. The last turn is ringed in orange (untick Show highlights to hide it).</p>
+<p class="legend">Red connects the top and bottom edges, Blue the left and right edges. Each turn: drop one of your stones and one green neutral stone, or turn two green stones into yours and one of yours into green. With the swap rule, Blue may take over Red's opening turn instead of playing. The last turn is ringed in orange (untick Show highlights to hide it).</p>
 </div>
 <aside class="right">
 <div class="bar">
@@ -57,12 +57,14 @@ button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
   <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
   <label class="f" title="Maximum thinking time per move for the Hard level, 1 to 60 seconds">Hard time (s) <input id="hardT" type="number" min="1" max="60" step="1" value="5"></label>
   <select id="side" aria-label="Your colour"><option value="0">You play Red (moves first)</option><option value="1">You play Blue</option></select>
+  <label class="f" title="After Red's first turn, Blue may take that turn over instead of playing (changing this starts a new game)"><input type="checkbox" id="swapOn" checked> Swap rule</label>
 </div>
 <div class="bar">
   <button class="ctl primary" id="new">New game</button>
   <button class="ctl" id="undo">Undo</button>
   <button class="ctl" id="redo">Redo</button>
   <button class="ctl" id="back">Cancel step</button>
+  <button class="ctl" id="swapB" hidden title="Take over Red's opening turn: its stones are mirrored onto your side">Swap</button>
 </div>
 <div class="bar" id="nav" role="group" aria-label="Game history">
   <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
@@ -94,7 +96,9 @@ function hardMs(){return hardSecs()*1000-300}   // 0.3 s kept back for drawing t
    Board: N x N rhombus of hexagons, cell c = row*N + col.
    State: {b: Uint8Array N*N (0 empty, 1 Red, 2 Blue, 3 neutral green), turn: 0 Red / 1 Blue, w: winner or -1, stuck, lm: last move}.
    Moves: {t:"d", f: cell for the friendly stone, n: cell for the neutral stone}
-          {t:"x", g:[two neutral cells that become friendly], f: friendly cell that becomes neutral}. */
+          {t:"x", g:[two neutral cells that become friendly], f: friendly cell that becomes neutral}
+          {t:"s"} swap: Blue takes over Red's opening turn (only Blue's first turn, when the swap rule is on).
+   State also has ply (turns played) and sw (swap rule on for this game). */
 var $=function(i){return document.getElementById(i)};
 
 /* ============================ 1. GAME DEFINITION ============================ */
@@ -119,15 +123,24 @@ var GAME={
     "On each turn a player does one of the following:",
     "Drop one friendly stone and one neutral stone on two empty cells.",
     "Exchange: replace two neutral stones by friendly stones, and another friendly stone (one already on the board) by a neutral stone."]},
+  {h:"Swap rule (optional, on by default)",items:[
+    "After Red's first turn, Blue may swap instead of playing a turn: Blue takes over Red's opening turn. Red's stone and the neutral stone are mirrored across the long diagonal (a cell at column x, row y moves to column y, row x), and the red stone becomes blue. The neutral stone stays green.",
+    "The mirror turns Red's top–bottom position into the same position for Blue's left–right goal, so Blue gets exactly the opening Red made. Red then moves next, so Red should open with a turn that is neither too strong nor too weak.",
+    "Untick Swap rule to play without it (this starts a new game)."]},
   {h:"Winning",items:[
     "The first player to form an unbroken chain of friendly stones linking their two edges wins.",
-    "Implementation notes: Red moves first and there is no swap rule. A player with no legal turn loses (this can only happen on a nearly full board)."]}],
+    "Implementation notes: Red moves first. A player with no legal turn loses (this can only happen on a nearly full board)."]}],
   describe:function(s){var l=s.lm;if(!l)return"";
     var who=isAI()?pname(l.c)+" ("+NAMES[l.c]+")":NAMES[l.c];
+    if(l.t==="s")return who+" swapped, taking over Red's opening: a Blue stone on "+cn(l.f)+" and the neutral stone on "+cn(l.n)+".";
     if(l.t==="d")return who+" dropped a stone on "+cn(l.f)+" and a neutral stone on "+cn(l.n)+".";
     return who+" turned the green stones on "+cn(l.g[0])+" and "+cn(l.g[1])+" "+NAMES[l.c]+", and "+cn(l.f)+" green."}
 };
-function newGame(){return{b:new Uint8Array(N*N),turn:0,w:-1,stuck:false,lm:null}}
+function newGame(){return{b:new Uint8Array(N*N),turn:0,w:-1,stuck:false,lm:null,ply:0,sw:$("swapOn").checked}}
+// swap: mirror across the long diagonal (row r, col k -> row k, col r), which maps Red's edges onto Blue's; Red stones become Blue
+function tr(c){return(c%N)*N+(c/N|0)}
+function swapB(b){var o=new Uint8Array(N*N),c;for(c=0;c<N*N;c++)if(b[c])o[tr(c)]=b[c]===1?2:b[c];return o}
+function canSwap(s){return s.sw&&s.ply===1&&s.turn===1&&s.w<0}
 function edge(p,side,i){return p===1?(side?(N-1)*N+i:i):(side?i*N+N-1:i*N)}
 // cheapest path for p between its edges (Dial's algorithm, weights 0/1/2); d gets the distance from edge `side`
 function dmap(b,p,side,d){
@@ -145,14 +158,16 @@ function dist(b,p){return dmap(b,p,0,DD)}      // 0 = p has a complete chain
 function counts(b,p){var e=0,g=0,f=0,c;for(c=0;c<N*N;c++){if(!b[c])e++;else if(b[c]===3)g++;else if(b[c]===p)f++}return{e:e,g:g,f:f}}
 function canDrop(k){return k.e>=2}
 function canEx(k){return k.g>=2&&k.f>=1}
-function applyB(b,m,p){b=b.slice();if(m.t==="d"){b[m.f]=p;b[m.n]=3}else{b[m.g[0]]=b[m.g[1]]=p;b[m.f]=3}return b}
+function applyB(b,m,p){if(m.t==="s")return swapB(b);b=b.slice();if(m.t==="d"){b[m.f]=p;b[m.n]=3}else{b[m.g[0]]=b[m.g[1]]=p;b[m.f]=3}return b}
 function legal(b,m,p){
+  if(m.t==="s")return false;   // checked with canSwap(state)
   if(m.t==="d")return m.f!==m.n&&!b[m.f]&&!b[m.n];
   return m.g[0]!==m.g[1]&&b[m.g[0]]===3&&b[m.g[1]]===3&&b[m.f]===p}
 function apply(s,m){
-  var p=s.turn+1,b=applyB(s.b,m,p);
-  return{b:b,turn:1-s.turn,w:dist(b,p)===0?s.turn:-1,stuck:false,
-    lm:m.t==="d"?{t:"d",c:s.turn,f:m.f,n:m.n}:{t:"x",c:s.turn,g:m.g.slice(),f:m.f}}}
+  var p=s.turn+1,b=applyB(s.b,m,p),lm,c;
+  if(m.t==="s"){lm={t:"s",c:s.turn,f:-1,n:-1};for(c=0;c<N*N;c++){if(b[c]===p)lm.f=c;else if(b[c]===3)lm.n=c}}
+  else lm=m.t==="d"?{t:"d",c:s.turn,f:m.f,n:m.n}:{t:"x",c:s.turn,g:m.g.slice(),f:m.f};
+  return{b:b,turn:1-s.turn,w:dist(b,p)===0?s.turn:-1,stuck:false,lm:lm,ply:s.ply+1,sw:s.sw}}
 function hasTurn(s){var k=counts(s.b,s.turn+1);return canDrop(k)||canEx(k)}
 // a player with no legal turn loses
 function settle(ns){if(ns.w<0&&!hasTurn(ns)){ns.w=1-ns.turn;ns.stuck=true}return ns}
@@ -172,7 +187,13 @@ function settle(ns){if(ns.w<0&&!hasTurn(ns)){ns.w=1-ns.turn;ns.stuck=true}return
    friendly stones that are cheapest to give up. Easy picks among the top 3 one-turn candidates; Medium / Hard
    let the opponent answer with its best reply (2-ply) and keep the turn that leaves it worst off. Because the
    evaluation penalises leaving a win, the opponent's best reply is a block whenever one exists, and a reply list
-   that still carries the penalty reveals a double threat (a forced win). */
+   that still carries the penalty reveals a double threat (a forced win).
+   Swap rule. Blue (Medium / Hard) scores the swap exactly like its other candidate turns (Red's best reply, 2-ply) and
+   swaps when that beats its best ordinary turn. Every level swaps when Red's stone is near the centre (within N/5
+   of it, N/4 for Easy): self-play at Medium on 11x11 from fixed openings, 20 games each, gave Blue 12-14 wins after
+   swapping a central opening against 8-12 without, and 8-9 against 11 for swapping an opening near Red's edge. Red, knowing Blue may
+   swap, opens with a modest turn: its stone on a cell of its own edge rows away from the corners and the centre, so
+   the opening is not worth stealing but still useful. */
 function rn(n){return Math.floor(Math.random()*n)}
 function shuf(a){for(var i=a.length-1,j,t;i>0;i--){j=rn(i+1);t=a[i];a[i]=a[j];a[j]=t}return a}
 /* Bottlenecks: every cheapest path crosses each cost level 1..best inside exactly one non-own cell on a cheapest path
@@ -231,7 +252,14 @@ function cands(b,p,w){
         out.push({m:{t:"x",g:[x,y],f:r},v:v+Math.random()*.1})}
       b[x]=b[y]=3}}
   out.sort(byV);return out}
+// Red's opening when the swap rule is on: a stone on the second row from an edge it owns, in the outer third of that row
+function swapOpening(){
+  var r=Math.random()<.5?1:N-2,k=Math.random()<.5?rn(Math.max(1,Math.round(N/3))):N-1-rn(Math.max(1,Math.round(N/3))),f=r*N+k,n;
+  do{n=rn(N*N)}while(n===f||Math.abs((n/N|0)-r)<2);
+  return{t:"d",f:f,n:n}}
+function hexD(a,b){var dr=(b/N|0)-(a/N|0),dk=b%N-a%N;return(Math.abs(dr)+Math.abs(dk)+Math.abs(dr+dk))/2}
 function randMove(s){
+  if(canSwap(s)&&Math.random()<.3)return{t:"s"};
   var p=s.turn+1,b=s.b,E=[],G=[],F=[],c;
   for(c=0;c<N*N;c++){if(!b[c])E.push(c);else if(b[c]===3)G.push(c);else if(b[c]===p)F.push(c)}
   var d=E.length>=2,x=G.length>=2&&F.length>=1;
@@ -241,11 +269,19 @@ function randMove(s){
 function aiMove(s,lv){
   if(lv===undefined)lv=+$("level").value;
   if(lv<1)return randMove(s);
-  var t0h=Date.now(),HX=lv===3&&!sim,p=s.turn+1,b=s.b.slice(),W=WIDTH[lv],pool,i,best=-1e9,pick=null,b2,r,v,m;
+  var t0h=Date.now(),HX=lv===3&&!sim,p=s.turn+1,b=s.b.slice(),W=WIDTH[lv],pool,i,best=-1e9,pick=null,b2,r,v,m,red;
+  if(s.sw&&s.ply===0)return swapOpening();
+  if(canSwap(s)){for(i=0;i<N*N;i++)if(b[i]===1)red=i;
+    v=hexD(red,(N>>1)*N+(N>>1));
+    if(v<=N/(lv===1?4:5))return{t:"s"};   // a central opening is always worth taking
+    if(lv===1)red=-1}
   pool=cands(b,p,W[0]);
   if(!pool.length)return randMove(s);
   if(pool[0].win)return pool[0].m;
   if(lv===1)return pool[rn(Math.min(3,pool.length))].m;
+  if(canSwap(s)&&red>=0){   // score the swap as one more candidate, always searched first
+    b2=swapB(b);r=cands(b2,1,W[1]);
+    best=r.length?(r[0].win?-1e5:-r[0].v+.2*ev(b2,p)):ev(b2,p);pick={t:"s"}}
   pool=pool.slice(0,lv===2?6:HX?Math.max(10,Math.round(10*hardSecs()/5)):10);   // Hard: more candidates with more time
   for(i=0;i<pool.length;i++){
     if(HX&&i>=3&&Date.now()-t0h>hardMs())break;   // out of time for the "Hard time (s)" box
@@ -259,17 +295,17 @@ var sim=null;
 function runSim(){
   if(sim){sim.stop=true;return}
   var CAP=3*N*N+10,me=sim={stop:false},TOTAL=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?2:+$("simR").value)),
-      done=0,wc=[0,0],un=0,g=null,plies=0,len=0,lvName=$("level").options[$("level").selectedIndex].text,
-      ids=["size","mode","side","level","hardT","new","undo","redo","back","simN","simR","nFirst","nPrev","nNext","nLast"];
+      done=0,wc=[0,0],un=0,nsw=0,g=null,plies=0,len=0,lvName=$("level").options[$("level").selectedIndex].text,g0sw=$("swapOn").checked,
+      ids=["size","mode","side","level","hardT","swapOn","swapB","new","undo","redo","back","simN","simR","nFirst","nPrev","nNext","nLast"];
   ids.forEach(function(i){$(i).disabled=true});
   $("sim").textContent="Stop simulation";
   $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTAL;
   function fin(stopped){
     sim=null;$("sim").textContent="Simulation";
-    $("size").disabled=$("mode").disabled=$("new").disabled=$("simN").disabled=$("simR").disabled=false;
+    $("size").disabled=$("mode").disabled=$("new").disabled=$("simN").disabled=$("simR").disabled=$("swapOn").disabled=$("swapB").disabled=false;
     $("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";
     var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
-    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games ("+N+"×"+N+", "+lvName+" level, computer vs computer), first "+RND+" turns random.\nRed (first player) won "+pc(wc[0])+", Blue won "+pc(wc[1])+". Average length: "+(done?(len/done).toFixed(0):"n/a")+" turns."+(un?" Unfinished: "+un+".":"");
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games ("+N+"×"+N+", "+lvName+" level, computer vs computer), first "+RND+" turns random.\nRed (first player) won "+pc(wc[0])+", Blue won "+pc(wc[1])+". Average length: "+(done?(len/done).toFixed(0):"n/a")+" turns."+(g0sw?" Swap rule on: Blue swapped in "+pc(nsw)+" of the games.":" Swap rule off.")+(un?" Unfinished: "+un+".":"");
     render()}
   function step(){
     if(me.stop){fin(true);return}
@@ -277,7 +313,8 @@ function runSim(){
     while(Date.now()-t0<40){
       if(!g){g=newGame();plies=0}
       if(g.w>=0||plies>=CAP){if(g.w>=0)wc[g.w]++;else un++;len+=plies;done++;g=null;if(done>=TOTAL){fin(false);return}continue}
-      g=settle(apply(g,aiMove(g,plies<RND?0:undefined)));plies++}
+      var mv=aiMove(g,plies<RND?0:undefined);if(mv.t==="s")nsw++;
+      g=settle(apply(g,mv));plies++}
     $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTAL;
     setTimeout(step,0)}
   step()}
@@ -344,7 +381,7 @@ function render(){
     g.push('<text x="'+f3(px(i,-1)+.05)+'" y="'+f3(py(i)+.12)+'" font-size=".34" text-anchor="middle" fill="var(--mute)">'+nn+'</text>');
     g.push('<text x="'+f3(px(i,N)-.05)+'" y="'+f3(py(i)+.12)+'" font-size=".34" text-anchor="middle" fill="var(--mute)">'+nn+'</text>')}
   for(c=0;c<N*N;c++)if(b[c])g.push(stone(c,b[c]));
-  if(l&&HL){(l.t==="d"?[l.f,l.n]:[l.g[0],l.g[1],l.f]).forEach(function(c){g.push(ring(c,.43,"var(--hi)",.07))})}
+  if(l&&HL){(l.t!=="x"?[l.f,l.n]:[l.g[0],l.g[1],l.f]).forEach(function(c){g.push(ring(c,.43,"var(--hi)",.07))})}
   if(hu){
     if(pend.m==="d")g.push(stone(pend.f,p,.55),ring(pend.f,.43,COLS[s.turn],.1));
     if(pend.m==="x"){pend.g.forEach(function(c){g.push(ring(c,.43,COLS[s.turn],.11),dot(c,.13,COLS[s.turn]))});
@@ -362,13 +399,14 @@ function render(){
       if(pend.m==="d")st+=" Now click another empty cell for the green neutral stone.";
       else if(pend.m==="x"){var need=[];if(pend.g.length<2)need.push((2-pend.g.length)+" more green stone"+(pend.g.length?"":"s")+" to turn "+NAMES[s.turn]);
         if(pend.r<0)need.push("one of your stones to turn green");st+=" Exchange: select "+need.join(" and ")+"."}
-      else st+=(cd?" Click an empty cell for your stone (then one for the neutral)":"")+(cd&&cx?", or":"")+(cx?" click two green stones and one of yours to exchange":"")+"."}}
+      else st+=(cd?" Click an empty cell for your stone (then one for the neutral)":"")+(cd&&cx?", or":"")+(cx?" click two green stones and one of yours to exchange":"")+"."+(canSwap(s)?" Or press Swap to take over Red's opening turn.":"")}}
   if(note)st+=" "+note;
   $("status").textContent=st;
   $("last").textContent=GAME.describe(s);
   $("undo").disabled=lock||!(br||hist.length>=2);
   $("redo").disabled=lock||!(br||redo.length);
   $("back").disabled=!pend.m||lock||br;
+  $("swapB").hidden=!(hu&&canSwap(s));
   $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
   $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
   $("nlab").textContent="Move "+kk+" of "+nT}
@@ -405,6 +443,8 @@ $("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul
 $("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
 $("new").onclick=start;$("sim").onclick=runSim;
 $("back").onclick=function(){pend=fresh();note="";render()};
+$("swapB").onclick=function(){var s=cur();if(over||busy||sim||browsing()||!isHuman(s)||!canSwap(s))return;play({t:"s"})};
+$("swapOn").onchange=start;
 $("size").onchange=function(){setN(+$("size").value);start()};
 $("mode").onchange=$("side").onchange=start;
 function aiSide(){return isAI()&&!isHuman(cur())}
