@@ -1,0 +1,521 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tzaar</title>
+<meta name="claude:search" content="Tzaar is an abstract strategy board game played in the browser against other people or the computer at Easy, Medium or Hard level. Click pieces or cells on the board to move; the page shows the rules, board coordinates, move history with undo and redo, and a computer-vs-computer simulation tool.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--panel:#1f271c;--line:#37422f}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1080px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:860px){.layout{grid-template-columns:minmax(0,600px) minmax(300px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:100%;max-width:600px;margin:0 auto;touch-action:manipulation}
+#board .sl{cursor:pointer}
+#board .ck{cursor:pointer}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+[hidden]{display:none!important}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend">Click one of your pieces or stacks, then a target: orange rings mark the enemy pieces it can capture, green dots your own pieces it can jump onto (second move only). The number on a stack is its height. Use “Pass” to skip the second move. In the tournament version, choose a piece type under the board status and click an empty point to place it. Gold rings mark where the last turn’s moves ended and gold dots where they started. Untick “Show highlights” to show only the board and pieces.</p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="vr" aria-label="Setup"><option value="r" selected>Random setup</option><option value="f">Fixed starting position (H)</option><option value="t">Tournament version (I)</option></select>
+</div>
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <label class="f" title="Maximum thinking time per move for the Hard level, 1 to 60 seconds">Hard time (s) <input id="hardT" type="number" min="1" max="60" step="1" value="5"></label>
+  <select id="side" aria-label="Your side"></select>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+  <label class="f"><input type="checkbox" id="showHL" checked> Show highlights</label>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="status" aria-live="polite"></div>
+<div class="bar" id="passbar" hidden><button class="ctl primary" id="pass">Pass (skip the second move)</button></div>
+<div class="bar" id="placebar" hidden role="group" aria-label="Piece to place">
+  <button class="ctl" id="pt0"></button><button class="ctl" id="pt1"></button><button class="ctl" id="pt2"></button>
+</div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening moves <input id="simR" type="number" min="0" max="20" value="4"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+// the Hard level's thinking time comes from the "Hard time (s)" box: 1 to 60 seconds (an empty or invalid box means 5)
+function hardSecs(){var e=document.getElementById("hardT"),v=e?parseFloat(e.value):5;if(!isFinite(v))v=5;return Math.max(1,Math.min(60,v))}
+function hardMs(){return hardSecs()*1000-300}   // 0.3 s kept back for drawing the move
+
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - Tzaar rules, hexagonal geometry (60 points, no centre), captures, stacking, placement
+   2. ENGINE           - iterative-deepening alpha-beta over single moves (beam-limited), simulations
+   3. INTERFACE        - SVG board, click handling, controls
+   Points: cube coordinates (x,y,z), x+y+z=0, radius <= 4, without the centre: 60 points.
+   Columns A..I are x = -4..4 (vertical lines); within a column points are numbered from the bottom (A1..A5, E1..E8, I1..I5).
+   Types: 0 Tzaar, 1 Tzarra, 2 Tott. A point holds O (0 empty, 1 White, 2 Black), T (type of the top piece), H (stack height).
+   A state is {O,T,H, cnt:[[tops per type] W,B], pc:[pieces in play W,B], res:[[pieces to place per type] W,B],
+               turn, ph:0 forced capture / 1 second move / 2 placement, single:the turn has one move only (White's first),
+               w:winner (-1 none), mv:[{f,t,k}] moves of the last turn (f -1 for a placement), ev:text}.
+   A move is {k:0 capture / 1 stack / 2 pass / 3 place, f, t, ty}. Every move is one history step.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var HH=Math.sqrt(3)/2,NC=0,CX=[],CY=[],CZ=[],PX=[],PY=[],NAME=[],NB=[],RAY=[],IDM={},SETUP="r";
+var DIR=[[0,1,-1],[1,0,-1],[1,-1,0],[0,-1,1],[-1,0,1],[-1,1,0]];
+var NM=["White","Black"],TN=["Tzaar","Tzarra","Tott"],TNS=["Tzaars","Tzarras","Totts"],NUM=[6,9,15];
+var GAME={
+  title:"Tzaar",
+  subtitle:function(){return "Kris Burm’s 2007 game, the second of the GIPF project. "+({r:"Random setup",f:"Fixed starting position",t:"Tournament version: the players place the pieces"})[SETUP]+". Capture every turn and keep all three of your piece types alive."},
+  sides:[{name:"White"},{name:"Black"}],
+  rules:[
+  {h:"Board and pieces",items:[
+    "The board has 60 points on the crossings of its lines; there is no point in the centre, and nothing may move across it.",
+    "Each player has 30 pieces: 6 Tzaars (wide ring and solid centre), 9 Tzarras (centre dot) and 15 Totts (plain rings). The pieces here are ivory (White) and charcoal (Black).",
+    "Columns are lettered A–I from left to right and points numbered from the bottom of each column (A1–A5 … E1–E8 … I1–I5)."]},
+  {h:"Setup",items:[
+    "Random setup (the standard rule): the 60 pieces are spread at random over the 60 points, so the board starts full.",
+    "Fixed starting position: the position of diagram 4 in the rulebook (section H).",
+    "Tournament version (section I): the board starts empty and the players take turns placing one of their own pieces on any empty point, in any order of types, until all 60 are placed. White places first; then the game starts as normal."]},
+  {h:"Play",items:[
+    "White begins with a single move, which must be a capture. After that each turn has two moves.",
+    "First move: you must capture. Move one of your pieces or stacks in a straight line, onto an adjacent point or over any number of empty points, to the first occupied point, if it holds an opponent’s piece or stack that is not higher than yours. The captured piece or stack leaves the game and yours takes its place.",
+    "Second move: capture again (with the same or another piece), make one of your pieces stronger by jumping onto your own piece or stack (same movement), or pass.",
+    "A stack’s strength is its height; its type is that of its top piece only. Stacks move and are captured as a whole and may be any height. The type of piece does not matter for capturing.",
+    "Pieces never move onto an empty point, never jump over pieces and never cross the centre."]},
+  {h:"End",items:[
+    "You win when your opponent has no Tzaar, no Tzarra or no Tott left on top of a piece or stack (pieces buried in stacks do not count).",
+    "You also win when your opponent cannot make the forced capture at the start of a turn.",
+    "Jumping onto your own last piece of a type buries that type, so you lose at once. Every turn removes at least one piece, so there are no draws."]},
+  {h:"Computer",items:[
+    "Easy looks at its own move only, Medium searches a few moves ahead for up to about 2.5 seconds, Hard searches deeper for the time in the “Hard time (s)” box (0.4 seconds a move in simulations).",
+    "In the tournament version the computer places its pieces by looking one placement ahead."]}],
+  stats:function(s,i){var c=s.cnt[i];
+    return{big:s.pc[i],text:"· "+c[0]+" Tzaar · "+c[1]+" Tzarra · "+c[2]+" Tott"+(s.ph===2?" · "+(s.res[i][0]+s.res[i][1]+s.res[i][2])+" to place":"")+" · pieces:"}},
+  describe:function(s){return s.ev||""}
+};
+function build(){
+  var x,y,z,i;
+  for(x=-4;x<=4;x++)for(y=-4;y<=4;y++){z=-x-y;if(Math.abs(z)>4||(x===0&&y===0))continue;IDM[x+","+y]=CX.length;CX.push(x);CY.push(y);CZ.push(z)}
+  NC=CX.length;
+  for(i=0;i<NC;i++){PX.push(CX[i]*HH);PY.push(-(CY[i]-CZ[i])/2)}
+  for(i=0;i<NC;i++)NB.push(DIR.map(function(v){var k=IDM[(CX[i]+v[0])+","+(CY[i]+v[1])];return k===undefined?-1:k}));
+  for(i=0;i<NC;i++)RAY.push(DIR.map(function(v,d){var L=[],n=NB[i][d];while(n>=0){L.push(n);n=NB[n][d]}return L}));
+  for(x=-4;x<=4;x++){var col=[];for(i=0;i<NC;i++)if(CX[i]===x)col.push(i);
+    col.sort(function(a,b){return PY[b]-PY[a]});col.forEach(function(c,k){NAME[c]="ABCDEFGHI".charAt(x+4)+(k+1)})}
+}
+build();
+// diagram 4 of the rulebook, column by column from the bottom: upper case White, lower case Black; Z Tzaar, R Tzarra, T Tott
+var FIXED={A:"ttttT",B:"TrrrRT",C:"TRzzZRT",D:"TRZtTZRT",E:"TRZTtzrt",F:"trztTzrt",G:"trzZZrt",H:"trRRRt",I:"tTTTT"};
+function blank(){return{O:new Int8Array(NC),T:new Int8Array(NC),H:new Int8Array(NC),cnt:[[0,0,0],[0,0,0]],pc:[0,0],res:[[0,0,0],[0,0,0]],turn:0,ph:0,single:true,w:-1,mv:[],ev:""}}
+function put(s,c,p,ty){s.O[c]=p+1;s.T[c]=ty;s.H[c]=1;s.cnt[p][ty]++;s.pc[p]++}
+function newState(){
+  var s=blank(),i,c;
+  if(SETUP==="t"){s.res=[NUM.slice(),NUM.slice()];s.ph=2;return s}
+  if(SETUP==="f"){for(c=0;c<NC;c++){var ch=FIXED[NAME[c].charAt(0)].charAt(+NAME[c].slice(1)-1),lo=ch===ch.toLowerCase();put(s,c,lo?1:0,"ZRT".indexOf(ch.toUpperCase()))}}
+  else{var bag=[];for(var p=0;p<2;p++)for(var t=0;t<3;t++)for(i=0;i<NUM[t];i++)bag.push([p,t]);
+    for(i=bag.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1)),q=bag[i];bag[i]=bag[j];bag[j]=q}
+    for(c=0;c<NC;c++)put(s,c,bag[c][0],bag[c][1])}
+  startPlay(s);return s;
+}
+function startPlay(s){s.turn=0;s.ph=0;s.single=true;if(!hasCap(s,0)){s.w=1;s.ev=(s.ev+" White cannot capture: Black wins.").trim()}}
+function clone(s){return{O:s.O.slice(),T:s.T.slice(),H:s.H.slice(),cnt:[s.cnt[0].slice(),s.cnt[1].slice()],pc:s.pc.slice(),res:s.res,turn:s.turn,ph:s.ph,single:s.single,w:-1,mv:s.mv,ev:""}}
+// first occupied point from c in direction d (-1 if none: the edge or the centre comes first)
+function hit(O,c,d){var R=RAY[c][d];for(var i=0;i<R.length;i++)if(O[R[i]])return R[i];return -1}
+function hasCap(s,P){
+  var O=s.O,H=s.H,p=P+1,c,d,n;
+  for(c=0;c<NC;c++)if(O[c]===p)for(d=0;d<6;d++){n=hit(O,c,d);if(n>=0&&O[n]!==p&&H[n]<=H[c])return true}
+  return false;
+}
+function gen(s){
+  var out=[],P=s.turn,p=P+1,O=s.O,H=s.H,c,d,n,t;
+  if(s.w>=0)return out;
+  if(s.ph===2){for(t=0;t<3;t++)if(s.res[P][t])for(c=0;c<NC;c++)if(!O[c])out.push({k:3,t:c,ty:t});return out}
+  for(c=0;c<NC;c++)if(O[c]===p)for(d=0;d<6;d++){n=hit(O,c,d);if(n<0)continue;
+    if(O[n]!==p){if(H[n]<=H[c])out.push({k:0,f:c,t:n})}
+    else if(s.ph===1)out.push({k:1,f:c,t:n})}
+  if(s.ph===1)out.push({k:2});
+  return out;
+}
+function desc(s,c){return(s.H[c]>1?"stack of "+s.H[c]+" ("+TN[s.T[c]]+" on top)":TN[s.T[c]])}
+function endTurn(ns,P){
+  var Q=1-P;ns.turn=Q;ns.ph=0;ns.single=false;
+  if(!hasCap(ns,Q)){ns.w=P;ns.ev=(ns.ev+" "+NM[Q]+" cannot make the forced capture: "+NM[P]+" wins.").trim()}
+}
+function apply(s,m){
+  var ns=clone(s),P=s.turn,Q=1-P,p=P+1,O=ns.O,T=ns.T,H=ns.H,f=m.f,t=m.t,ty;
+  if(m.k===3){
+    ns.res=[s.res[0].slice(),s.res[1].slice()];ns.res[P][m.ty]--;put(ns,t,P,m.ty);ns.mv=[{f:-1,t:t,k:3}];
+    ns.ev=NM[P]+" placed a "+TN[m.ty]+" on "+NAME[t]+".";
+    var left=ns.res[0][0]+ns.res[0][1]+ns.res[0][2]+ns.res[1][0]+ns.res[1][1]+ns.res[1][2];
+    if(!left){ns.ev+=" All pieces are placed: White begins.";startPlay(ns)}else ns.turn=Q;
+    return ns;
+  }
+  if(m.k===2){ns.mv=s.mv.concat([{k:2}]);ns.ev=NM[P]+" passed the second move.";endTurn(ns,P);return ns}
+  var first=s.ph===0;
+  ns.mv=(first?[]:s.mv).concat([{f:f,t:t,k:m.k}]);
+  if(m.k===0){
+    ty=T[t];ns.ev=NM[P]+" captured a "+desc(s,t)+" on "+NAME[t]+" with a "+desc(s,f)+" from "+NAME[f]+".";
+    ns.cnt[Q][ty]--;ns.pc[Q]-=H[t];O[t]=p;T[t]=T[f];H[t]=H[f];O[f]=0;T[f]=0;H[f]=0;
+    if(!ns.cnt[Q][ty]){ns.w=P;ns.ev+=" "+NM[Q]+" has no "+TN[ty]+" left: "+NM[P]+" wins.";return ns}
+  }else{
+    ty=T[t];ns.ev=NM[P]+" stacked a "+desc(s,f)+" from "+NAME[f]+" onto "+NAME[t]+": now a stack of "+(H[t]+H[f])+".";
+    ns.cnt[P][ty]--;T[t]=T[f];H[t]+=H[f];O[f]=0;T[f]=0;H[f]=0;
+    if(!ns.cnt[P][ty]){ns.w=Q;ns.ev+=" That buried "+NM[P]+"’s last "+TN[ty]+": "+NM[Q]+" wins.";return ns}
+  }
+  if(first&&!s.single){ns.ph=1;return ns}
+  endTurn(ns,P);return ns;
+}
+function legal(s){return gen(s).map(function(m){m.ns=apply(s,m);return m})}
+
+/* ================================ 2. ENGINE ================================ */
+var WIN=1e5,DEADLINE=0,ABORT=false,NODES=0,BEAM=14;
+// value of having n pieces of a type on top: the last few of a type are worth far more than the twelfth
+var SC=[0,0];(function(){var inc=[22,15,11,8,6,5,4,3,3,2,2,2,2,2];for(var i=0;i<inc.length;i++)SC.push(SC[SC.length-1]+inc[i])})();
+var TH=new Uint8Array(64);
+// evaluation for player P: types on top, pieces in play, capture options, threatened pieces (worse for the side not to move), tallest stack
+function ev(s,P){
+  var O=s.O,H=s.H,T=s.T,cap=[0,0],mx=[0,0],tt=[[0,0,0],[0,0,0]],th=[0,0],c,d,n,q,R,i;
+  TH.fill(0);
+  for(c=0;c<NC;c++){if(!O[c])continue;q=O[c]-1;if(H[c]>mx[q])mx[q]=H[c];
+    for(d=0;d<3;d++){R=RAY[c][d];n=-1;for(i=0;i<R.length;i++)if(O[R[i]]){n=R[i];break}
+      if(n<0||O[n]===O[c])continue;
+      // c and n see each other along the line: each may capture the other if not lower
+      if(H[c]>=H[n]){cap[q]++;TH[n]=1}
+      if(H[n]>=H[c]){cap[1-q]++;TH[c]=1}}}
+  for(c=0;c<NC;c++)if(TH[c]){q=O[c]-1;tt[q][T[c]]++;th[q]+=H[c]}
+  var mover=s.ph===2?-1:s.turn;
+  function side(q){
+    var v=0,t,k,cn=s.cnt[q],w=q===mover?.25:.65;
+    for(t=0;t<3;t++){k=cn[t];v+=SC[k];
+      if(tt[q][t]){if(tt[q][t]>=k)v-=w*(k<=2?60:30);else v-=w*.6*(SC[k]-SC[k-tt[q][t]])}}
+    v+=2.2*s.pc[q]-w*.8*th[q];
+    if(s.ph!==2){v+=.8*Math.min(cap[q],12);if(cap[q]<3)v-=(3-cap[q])*(q===mover?6:12)}
+    if(mx[q]>mx[1-q])v+=4+2*Math.min(3,mx[q]-mx[1-q]);
+    return v;
+  }
+  return side(P)-side(1-P);
+}
+function val(m,P){return m.ns.w>=0?(m.ns.w===P?WIN:-WIN):ev(m.ns,P)}
+// value of s for the player to move; a second move of the same turn keeps the same player on move
+function nega(s,d,al,be){
+  if((++NODES&63)===0&&DEADLINE&&Date.now()>DEADLINE)ABORT=true;
+  if(ABORT)return 0;
+  var P=s.turn,ms=legal(s),best=-1e9,i,v,m;
+  if(!ms.length)return -WIN;
+  for(i=0;i<ms.length;i++){m=ms[i];m.v=val(m,P)}
+  ms.sort(function(a,b){return b.v-a.v});
+  if(ms[0].v>=WIN)return WIN+d;
+  if(d<=1)return ms[0].v;
+  if(ms.length>BEAM)ms.length=BEAM;
+  for(i=0;i<ms.length;i++){m=ms[i];
+    v=child(m.ns,d-1,al,be,P);
+    if(v>best)best=v;if(best>al)al=best;if(al>=be)break}
+  return best;
+}
+function child(ns,d,al,be,P){return ns.w>=0?(ns.w===P?WIN+d:-WIN-d):ns.turn===P?nega(ns,d,al,be):-nega(ns,d,-be,-al)}
+var BUDGET=400;
+function aiMove(s,lv){
+  var ms=legal(s),P=s.turn,i,v,best=-1e9,pick=null,D,cap,lim;
+  if(!ms.length)return null;
+  for(i=0;i<ms.length;i++)if(ms[i].ns.w===P)return ms[i];
+  ms.forEach(function(m){m.v=val(m,P)});
+  if(s.ph===2){ms.forEach(function(m){v=m.v+Math.random()*(lv===1?12:lv===2?3:1);if(v>best){best=v;pick=m}});return pick}
+  if(lv===1){ms.forEach(function(m){v=m.v+Math.random()*10;if(v>best){best=v;pick=m}});return pick}
+  ms.forEach(function(m){m.v+=Math.random()*(lv===2?1.5:.4)});
+  ms.sort(function(a,b){return b.v-a.v});pick=ms[0];
+  cap=lv===2?4:12;lim=sim?BUDGET:lv===2?2500:hardMs();
+  var T0=Date.now();DEADLINE=T0+lim;ABORT=false;NODES=0;
+  for(D=2;D<=cap;D++){
+    var al=-1e9,bv=-1e9,bp=null;
+    for(i=0;i<ms.length;i++){var m=ms[i];
+      v=child(m.ns,D-1,al,1e9,P);
+      if(ABORT)break;
+      m.v=v;if(v>bv){bv=v;bp=m}if(v>al)al=v}
+    if(ABORT)break;
+    pick=bp;ms.sort(function(a,b){return b.v-a.v});
+    if(bv>=WIN||bv<=-WIN)break;
+    if(Date.now()-T0>lim/3)break;   // the next depth would not finish in time
+  }
+  DEADLINE=0;ABORT=false;
+  return pick;
+}
+var sim=null,LOCK=["vr","mode","side","level","hardT","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast","pass","pt0","pt1","pt2"];
+function runSim(){   // computer vs computer, to look for first/second-player advantage
+  if(sim){sim.stop=true;return}
+  var CAP=400,me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
+      done=0,w=[0,0],un=0,g=newState(),plies=0,lv=+$("level").value,lvName=$("level").options[$("level").selectedIndex].text,nm=NM;
+  LOCK.forEach(function(i){$(i).disabled=true});
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function finish(stopped){
+    sim=null;$("sim").textContent="Simulation";
+    ["vr","mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";
+    var mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games ("+$("vr").options[$("vr").selectedIndex].text+") at "+lvName+" level (computer vs computer), first "+RND+" moves random.\n"+
+      "First player ("+nm[0]+") won "+pc(w[0])+" ("+w[0]+" games, margin ±"+mg+" points at 95% confidence). Second player ("+nm[1]+") won "+pc(w[1])+" ("+w[1]+" games)."+(un?" Unfinished: "+un+".":"");
+    render();
+  }
+  function stepSim(){
+    if(me.stop){finish(true);return}
+    var t0=Date.now(),m,ms;
+    while(Date.now()-t0<40){
+      if(g.w>=0||plies>=CAP){
+        if(g.w>=0)w[g.w]++;else un++;
+        done++;g=newState();plies=0;
+        if(done>=TOTALG){finish(false);return}
+        continue;
+      }
+      if(plies<RND){ms=legal(g);m=ms[Math.floor(Math.random()*ms.length)]}
+      else m=aiMove(g,lv);
+      if(!m){g.w=1-g.turn;continue}
+      g=m.ns;plies++;if(lv>1&&g.ph!==2)break;
+    }
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG;
+    setTimeout(stepSim,0);
+  }
+  stepSim();
+}
+
+/* =============================== 3. INTERFACE =============================== */
+var hist,redo=[],view=null,over,busy,note="",sel=-1,ptype=-1;   // view: null = live position, otherwise the index being reviewed
+var GOLD="#e0a800",GREEN="#2e9e4f",CAPC="#e8672a",SELC="#1d6fd6",PR=.4;
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}   // every position, including those that can still be redone
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function clearSel(){sel=-1}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";clearSel();render();
+}
+// Undo/Redo while reviewing: leave review and play on from the reviewed position (in computer mode, from the nearest position where it is the human's turn)
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if($("mode").value==="ai"){
+    j=k;while(j>=0&&j<Ln.length&&Ln[j].w<0&&Ln[j].turn!==+$("side").value)j+=dir;
+    if(j>=0&&j<Ln.length)k=j;
+  }
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";clearSel();over=false;render();maybeAI();
+}
+function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").value}
+function start(){
+  SETUP=$("vr").value;
+  $("gsub").textContent=GAME.subtitle();
+  hist=[newState()];redo=[];view=null;note="";clearSel();ptype=-1;$("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI();
+}
+function f3(v){return Math.round(v*1000)/1000}
+function hexp(R){var p=[];for(var k=0;k<6;k++){var a=(k*60-90)*Math.PI/180;p.push(f3(R*Math.cos(a))+","+f3(R*Math.sin(a)))}return p.join(" ")}
+var DEFS='<defs>'+
+  '<linearGradient id="gB" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fbf5e4"/><stop offset="1" stop-color="#efe4c6"/></linearGradient>'+
+  '<radialGradient id="gI" cx=".38" cy=".32" r=".8"><stop offset="0" stop-color="#fffdf5"/><stop offset=".6" stop-color="#f4ecd6"/><stop offset="1" stop-color="#dccfae"/></radialGradient>'+
+  '<radialGradient id="gK" cx=".36" cy=".3" r=".8"><stop offset="0" stop-color="#6a6a6c"/><stop offset=".45" stop-color="#3b3b3e"/><stop offset="1" stop-color="#232325"/></radialGradient>'+
+  '<filter id="fSh" x="-40%" y="-40%" width="180%" height="180%"><feDropShadow dx=".03" dy=".07" stdDeviation=".05" flood-color="#000" flood-opacity=".38"/></filter>'+
+  '</defs>';
+function circ(x,y,r,a){return'<circle cx="'+f3(x)+'" cy="'+f3(y)+'" r="'+f3(r)+'" '+a+'/>'}
+// a piece or stack as in the rulebook: Tzaar = wide grey ring and solid centre, Tzarra = fine rings and a centre dot, Tott = fine rings only
+function piece(x,y,own,ty,h){
+  var k=own===2,o='<g pointer-events="none">',edge=k?"#141416":"#a8996f",side=k?"#18181a":"#c2b28a",mk=k?"#9c9c9f":"#a9a397",fine=k?"#77777b":"#cfc6b0",i,n=Math.min(h,5),dy=.07;
+  y+=(n-1)*dy/2;
+  for(i=0;i<n;i++){var yy=y-i*dy;
+    o+=circ(x,yy+.05,PR,'fill="'+side+'" stroke="'+edge+'" stroke-width=".02"'+(i?'':' filter="url(#fSh)"'));
+    o+=circ(x,yy,PR,'fill="url(#'+(k?"gK":"gI")+')" stroke="'+edge+'" stroke-width=".022"');}
+  y-=(n-1)*dy;
+  if(ty===0){o+=circ(x,y,PR*.66,'fill="none" stroke="'+mk+'" stroke-width="'+f3(PR*.2)+'"');o+=circ(x,y,PR*.32,'fill="'+mk+'"')}
+  else{o+=circ(x,y,PR*.8,'fill="none" stroke="'+fine+'" stroke-width=".018"');o+=circ(x,y,PR*.6,'fill="none" stroke="'+fine+'" stroke-width=".018"');
+    if(ty===1)o+=circ(x,y,PR*.32,'fill="'+mk+'"');else o+=circ(x,y,PR*.4,'fill="none" stroke="'+fine+'" stroke-width=".018"')}
+  if(h>1){var bx=x+PR*.72,by=y-PR*.72;
+    o+=circ(bx,by,.17,'fill="'+(k?"#f4ecd6":"#2c2c2e")+'" stroke="'+(k?"#2c2c2e":"#f4ecd6")+'" stroke-width=".025"');
+    o+='<text x="'+f3(bx)+'" y="'+f3(by+.005)+'" font-size=".22" font-weight="700" text-anchor="middle" dominant-baseline="central" fill="'+(k?"#1f1f21":"#f8f2e0")+'">'+h+'</text>'}
+  return o+'</g>';
+}
+function ring(c,r,col,w,dash){return'<circle cx="'+f3(PX[c])+'" cy="'+f3(PY[c])+'" r="'+r+'" fill="none" stroke="'+col+'" stroke-width="'+w+'"'+(dash?' stroke-dasharray="'+dash+'"':'')+' pointer-events="none"/>'}
+function render(){
+  var br=browsing(),s=shown(),h=[],P=s.turn,i,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,HL=$("showHL").checked;
+  over=s.w>=0;
+  var canAct=!br&&!over&&humanTurn()&&!lock,tg={},ms=canAct?gen(s):[];
+  if(canAct&&sel>=0)ms.forEach(function(m){if(m.f===sel)tg[m.t]=m});
+  if(canAct&&s.ph===2&&ptype>=0)ms.forEach(function(m){if(m.ty===ptype)tg[m.t]=m});
+  h.push('<svg viewBox="-4.75 -5.35 9.5 10.7" role="img" aria-label="Tzaar board" font-family="system-ui,sans-serif">'+DEFS);
+  h.push('<polygon points="'+hexp(4.85)+'" fill="#000" opacity=".12" transform="translate(.04 .08)" stroke="#000" stroke-width=".2" stroke-linejoin="round"/>');
+  h.push('<polygon points="'+hexp(4.85)+'" fill="url(#gB)" stroke="#d8c9a2" stroke-width=".06" stroke-linejoin="round"/>');
+  h.push('<polygon points="'+hexp(.55)+'" fill="#e8dbb8" stroke="#cdbd94" stroke-width=".02"/>');
+  // the lines: every pair of neighbouring points (none pass through the centre)
+  for(i=0;i<NC;i++)for(var d=0;d<3;d++){var n=NB[i][d];if(n>=0)h.push('<line x1="'+f3(PX[i])+'" y1="'+f3(PY[i])+'" x2="'+f3(PX[n])+'" y2="'+f3(PY[n])+'" stroke="#8c7a56" stroke-width=".035"/>')}
+  for(i=0;i<NC;i++)h.push(circ(PX[i],PY[i],.06,'fill="#8c7a56"'));
+  // coordinates: the name of the end point above and below every column, as in the rule book
+  (function(){
+    function lab(x,y,t){h.push('<text x="'+f3(x)+'" y="'+f3(y)+'" font-size=".26" font-weight="700" text-anchor="middle" dominant-baseline="central" fill="var(--mute)" pointer-events="none">'+t+'</text>')}
+    for(var x=-4;x<=4;x++){var top=-1,bot=-1;for(var c=0;c<NC;c++)if(CX[c]===x){if(top<0||PY[c]<PY[top])top=c;if(bot<0||PY[c]>PY[bot])bot=c}
+      lab(PX[top],-5.12,NAME[top]);lab(PX[bot],5.12,NAME[bot])}
+  })();
+  // gold dots where the last turn's moves started (under the pieces)
+  var mv=s.mv||[];
+  if(HL)mv.forEach(function(m){if(m.f>=0&&!s.O[m.f])h.push(circ(PX[m.f],PY[m.f],.13,'fill="'+GOLD+'" stroke="#6b5400" stroke-width=".02" pointer-events="none"'))});
+  for(i=0;i<NC;i++)if(s.O[i])h.push(piece(PX[i],PY[i],s.O[i],s.T[i],s.H[i]));
+  if(HL){
+    mv.forEach(function(m){if(m.t>=0&&m.t!==undefined)h.push(ring(m.t,.5,GOLD,.07))});
+    if(sel>=0&&canAct)h.push(ring(sel,.5,SELC,.08));
+    for(var c in tg){var m=tg[c];
+      if(m.k===0)h.push(ring(+c,.47,CAPC,.075,".16 .08"));
+      else h.push(circ(PX[c],PY[c],.13,'fill="'+GREEN+'" stroke="#fff" stroke-opacity=".8" stroke-width=".03" pointer-events="none"'))}
+  }
+  for(i=0;i<NC;i++)h.push('<circle class="ck" data-i="'+i+'" cx="'+f3(PX[i])+'" cy="'+f3(PY[i])+'" r=".5" fill="#000" fill-opacity="0"/>');
+  h.push('</svg>');
+  $("board").innerHTML=h.join("");
+  var st;
+  for(i=0;i<2;i++){var tt=GAME.stats(s,i);$("s"+i).textContent=tt.big;$("d"+i).textContent=tt.text;
+    $("p"+i).className="pl"+(!over&&s.turn===i?" on":"")}
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)st="Game over: "+NM[s.w]+" wins.";
+  else if(!humanTurn())st=NM[P]+" to "+(s.ph===2?"place a piece":s.ph===1?"make the second move":"capture")+" (computer thinking…)";
+  else if(s.ph===2)st=NM[P]+" to place a piece: "+(ptype<0?"choose a type below, then click an empty point.":"click an empty point for your "+TN[ptype]+".");
+  else if(s.ph===1)st=NM[P]+", second move: capture, jump onto your own piece, or pass."+(sel>=0?" ("+NAME[sel]+" selected)":"");
+  else st=NM[P]+" to move: you must capture"+(s.single?" (the opening turn has this one move only)":"")+"."+(sel>=0?" ("+NAME[sel]+" selected)":"");
+  $("status").textContent=st;
+  $("passbar").hidden=!(canAct&&s.ph===1);
+  $("pass").disabled=lock;
+  $("placebar").hidden=!(canAct&&s.ph===2);
+  for(i=0;i<3;i++){var b=$("pt"+i),left=s.res[P][i];b.textContent=TN[i]+" ("+left+" left)";b.disabled=lock||!left;b.className="ctl"+(ptype===i?" primary":"")}
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT;
+}
+function play(ns){hist.push(ns);redo=[];note="";clearSel();
+  if(ns.ph===2&&ptype>=0&&!ns.res[ns.turn][ptype])ptype=-1;
+  render();maybeAI()}
+function click(i){
+  if(over||busy||sim||browsing()||!humanTurn())return;
+  var s=cur(),P=s.turn,p=P+1,ms=gen(s),m;note="";
+  if(s.ph===2){
+    if(s.O[i])note="That point is taken: place on an empty point.";
+    else if(ptype<0)note="Choose which type of piece to place first.";
+    else{m=ms.filter(function(x){return x.t===i&&x.ty===ptype})[0];if(m){play(apply(s,m));return}}
+    render();return;
+  }
+  if(sel>=0){
+    m=ms.filter(function(x){return x.f===sel&&x.t===i})[0];
+    if(m){play(apply(s,m));return}
+    if(i===sel){sel=-1;render();return}
+  }
+  if(s.O[i]===p){
+    if(ms.some(function(x){return x.f===i}))sel=i;
+    else{sel=-1;note="That "+(s.H[i]>1?"stack":"piece")+" has no "+(s.ph===1?"capture or jump":"capture")+" from "+NAME[i]+"."}
+  }else if(sel>=0){
+    if(!s.O[i])note="Pieces never move onto an empty point.";
+    else note="Not reachable or too high: you can capture only the first piece in a straight line, and only if it is not higher than yours.";
+  }else if(s.O[i])note="Click one of your own pieces first.";
+  else note="Empty points stay empty for the rest of the game.";
+  render();
+}
+function maybeAI(){
+  if(over||sim||$("mode").value!=="ai"||cur().w>=0||cur().turn===+$("side").value)return;
+  busy=true;render();
+  setTimeout(function(){
+    var c=cur(),m=aiMove(c,+$("level").value);busy=false;
+    if(m){hist.push(m.ns);redo=[]}
+    render();maybeAI();
+  },60);
+}
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+function li(x){return"<li>"+(typeof x==="string"?x:x.t+"<ul>"+x.sub.map(li).join("")+"</ul>")+"</li>"}
+$("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+$("side").innerHTML=GAME.sides.map(function(x,i){return'<option value="'+i+'">You are '+x.name+(i?"":" (first)")+'</option>'}).join("");
+for(var i=0;i<2;i++)$("n"+i).textContent=GAME.sides[i].name;
+$("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
+$("new").onclick=start;$("sim").onclick=runSim;$("showHL").onchange=render;
+$("pass").onclick=function(){var s=cur();if(over||busy||sim||browsing()||!humanTurn()||s.ph!==1)return;play(apply(s,{k:2}))};
+[0,1,2].forEach(function(t){$("pt"+t).onclick=function(){if(busy||sim)return;ptype=ptype===t?-1:t;note="";render()}});
+$("mode").onchange=$("side").onchange=$("vr").onchange=start;
+function aiSide(){return $("mode").value==="ai"&&cur().turn!==+$("side").value}
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  hist.push(redo.pop());
+  while(redo.length&&aiSide())hist.push(redo.pop());
+  note="";clearSel();render();
+};
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;note="";clearSel();render();maybeAI();
+};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+start();
+})();
+
+document.getElementById("hardT").onchange=function(){this.value=hardSecs()};
+</script>
+</body>
+</html>
