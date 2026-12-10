@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Atoll</title>
+<meta name="claude:search" content="Atoll is an abstract strategy board game played in the browser against other people or the computer at Easy, Medium or Hard level. Click pieces or cells on the board to move; the page shows the rules, board coordinates, move history with undo and redo, and a computer-vs-computer simulation tool.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--cell:#e6e0d2;--grid:#b4ab97;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#35332e;--grid:#56524a;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#35332e;--grid:#56524a;--panel:#1f271c;--line:#37422f}
+[hidden]{display:none!important}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1140px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:880px){.layout{grid-template-columns:minmax(0,740px) minmax(290px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f,span.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+button.ctl.tog{display:inline-flex;align-items:center;gap:6px}
+button.ctl.tog[aria-pressed="true"]{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink);font-weight:600}
+.sw{width:14px;height:14px;border-radius:50%;display:inline-block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:100%;max-width:740px;margin:0 auto;touch-action:manipulation}
+#board .sl{cursor:pointer}
+#board .sl .pv{opacity:0;transition:opacity .08s}
+#board .sl:hover .pv{opacity:.55}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+</style>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend">Click an empty cell to place a piece; hovering shows where it would go. The coloured pieces around the rim are the islands: each player owns four, and wins by linking two islands that face each other across the board. Columns are lettered from the left, and each column is numbered from 1 at its bottom cell (the side numbers line up with columns a and the last column). The gold outline marks the last piece placed. With the swap rule, Blue may take over Red’s opening piece on Blue’s first turn. Untick Show highlights to see only the board and pieces.</p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="size" aria-label="Board size"><option value="11" selected>11 columns</option><option value="15">15 columns</option><option value="19">19 columns</option></select>
+  <label class="f" title="On Blue's first turn, Blue may take over Red's opening piece instead of placing one (changing this starts a new game)"><input type="checkbox" id="swapOn" checked> Swap rule</label>
+</div>
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <label class="f" title="Maximum thinking time per move for the Hard level, 1 to 60 seconds">Hard time (s) <input id="hardT" type="number" min="1" max="60" step="1" value="5"></label>
+  <select id="side" aria-label="Your side"></select>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+  <button class="ctl" id="swap" hidden title="Take over Red's opening piece: it becomes a blue piece on the mirrored cell">Swap</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+  <label class="f"><input type="checkbox" id="showHL" checked> Show highlights</label>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="status" aria-live="polite"></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening moves <input id="simR" type="number" min="0" max="20" value="1"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+// the Hard level's thinking time comes from the "Hard time (s)" box: 1 to 60 seconds (an empty or invalid box means 5)
+function hardSecs(){var e=document.getElementById("hardT"),v=e?parseFloat(e.value):5;if(!isFinite(v))v=5;return Math.max(1,Math.min(60,v))}
+function hardMs(){return hardSecs()*1000-300}   // 0.3 s kept back for drawing the move
+
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - Atoll rules, hex-squared board geometry with its eight islands, connection test, moves
+   2. ENGINE           - two-distance evaluation (per island), beam-limited negamax computer opponent, simulations
+   3. INTERFACE        - SVG board, click handling, controls
+   Board: flat-topped hexagons in vertical columns k = 0..N+1 (0 and N+1 are the side island columns, 1..N the
+   playable columns). Each cell has a doubled vertical coordinate h (neighbours: same column h±2, next columns h±1).
+   With R = N-1: even columns hold h = 2..2R (R cells), odd columns h = 3..2R-1 (R-1 cells); the top and bottom
+   island cells sit at h = 0 / 1 and 2R+2 / 2R+1 above and below every column except the middle one, and the side
+   island columns hold h = 4..2R-2. Cells are numbered c = 0..NC-1.
+   Islands (id = 4*(player-1) + j, j: 0 north, 1 south, 2 west, 3 east; pairs j 0-1 and 2-3 face each other):
+     Red:  north = top right half, south = bottom left half, west = upper left side, east = lower right side.
+     Blue: north = top left half,  south = bottom right half, west = lower left side, east = upper right side.
+   A state is {b: cells (0 empty, 1 red, 2 blue), turn: 0 Red / 1 Blue, n: placements made, w: winner or -1,
+               wp: winning pair (0 north-south, 1 west-east), sw: swap rule on, mv, ev}. Every placement and every swap is one history step.
+   Swap: mirroring the board left to right maps every red island onto the matching blue island, so a swap turns
+   Red's opening piece into a blue piece on the mirrored cell.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var SWAP=true,N=11,R=10,NC,NPLAY,CK,CH,ISL,POS,NB,ISM,INF=9999,GID,MARK,GM,CNT,VD,T=0;
+var JN=["north","south","west","east"],PAIRN=["north and south","west and east"];
+var GAME={
+  title:"Atoll",
+  subtitle:function(){return "Mark Steere’s connection game (2008). Hex-squared board with "+N+" columns. Each player links two of their facing islands; Red moves first"+(SWAP?", with the swap rule.":", no swap rule.")},
+  sides:[{name:"Red",color:"#d6453d",dark:"#8f2620",goal:"north–south or west–east"},{name:"Blue",color:"#2f6bd0",dark:"#1c4590",goal:"north–south or west–east"}],
+  rules:[
+  {h:"Board",items:[
+    "A hex-squared grid of hexagons in vertical columns: 11 columns by default, 15 or 19 on request. In the 11-column board the odd columns (a, c, e…) have 9 cells and the even columns 10.",
+    "Eight “islands” of pieces ring the empty grid: each player owns four. On the top edge the left half is Blue and the right half Red; on the bottom edge the left half is Red and the right half Blue. The middle column has no island cells. On the left side the upper half is Red and the lower half Blue; on the right side the upper half is Blue and the lower half Red.",
+    "So each player has two pairs of islands that face each other exactly across the board: Red’s north (top right) and south (bottom left), Red’s west (upper left) and east (lower right); Blue’s north (top left) and south (bottom right), Blue’s east (upper right) and west (lower left)."]},
+  {h:"Play",items:[
+    "Red (Black in the original rules) makes the first placement. Players take turns placing one piece of their colour on any empty cell. Pieces never move and are never captured. A placement is always available and must be made.",
+    "A player wins by connecting two of their islands that are exactly opposite each other with a contiguous chain of their own pieces. The island pieces count as part of the chain, including those of the player’s other islands.",
+    "Linking two neighbouring islands (for example north and west) does not win by itself. Draws and ties cannot occur."]},
+  {h:"Swap rule (optional, on by default)",items:[
+    "Moving first is an advantage. With the swap rule, on Blue’s first turn Blue may swap instead of placing a piece.",
+    "Swapping replaces Red’s opening piece by a blue piece on the cell mirrored left to right (same row number, column counted from the other side, for example c4 becomes i4 on the 11-column board). The mirror maps each red island onto the matching blue island, so the piece serves Blue exactly as it served Red. Red then moves.",
+    "So Red’s best opening is a piece that is neither too strong (it would be swapped) nor too weak. The swap rule is an addition to Mark Steere’s rules; untick it to play them exactly."]}],
+  stats:function(s,i){var n=0;for(var c=0;c<NC;c++)if(ISL[c]<0&&s.b[c]===i+1)n++;
+    return{big:n,text:"· pieces:"}},
+  describe:function(s){return s.ev||""}
+};
+function build(n){
+  N=n;R=n-1;var mid=(n+1)/2,k,h,h0,h1,top,c,d,a,x,DK=[0,0,-1,-1,1,1],DH=[-2,2,-1,1,-1,1];
+  CK=[];CH=[];ISL=[];POS={};NB=[];NPLAY=0;
+  function add(k,h,isl){POS[k*1000+h]=CK.length;CK.push(k);CH.push(h);ISL.push(isl);if(isl<0)NPLAY++}
+  for(k=0;k<=n+1;k++){
+    if(k===0||k===n+1){for(h=4;h<=2*R-2;h+=2){top=h<=R;add(k,h,k===0?(top?2:6):(top?7:3))}continue}
+    h0=k&1?1:0;h1=k&1?2*R+1:2*R+2;
+    for(h=h0;h<=h1;h+=2){
+      if(h===h0||h===h1){if(k===mid)continue;add(k,h,h===h0?(k<mid?4:0):(k<mid?1:5))}
+      else add(k,h,-1)}}
+  NC=CK.length;
+  for(c=0;c<NC;c++){a=[];for(d=0;d<6;d++){x=POS[(CK[c]+DK[d])*1000+CH[c]+DH[d]];if(x!==undefined)a.push(x)}NB[c]=a}
+  ISM=[];for(d=0;d<8;d++){ISM[d]=new Uint8Array(NC);for(c=0;c<NC;c++)if(ISL[c]===d)ISM[d][c]=1}
+  GID=new Int32Array(NC);MARK=new Int32Array(NC);GM=new Int32Array(NC);CNT=new Uint8Array(NC);
+  VD=[0,1,2,3].map(function(){return new Int32Array(NC)});T=0;
+}
+// visit stamps: MARK/GM hold stamp values; restart them before the counter leaves the Int32 range
+function tick(){if(++T>2e9){MARK.fill(0);GM.fill(0);T=1}return T}
+// coordinates: column letter, then the cell's number counted from 1 at the bottom of its column
+function rowNo(c){return CK[c]&1?(2*R+1-CH[c])/2:(2*R+2-CH[c])/2}
+function cn(c){return String.fromCharCode(96+CK[c])+rowNo(c)}
+var CX=0,CY=0;
+function hd(c){var dx=(CK[c]-(N+1)/2)*.866,dy=(CH[c]-(R+1))*.5;return Math.sqrt(dx*dx+dy*dy)}   // distance from the centre
+// which facing pair (0 north-south, 1 west-east) does player p (1 Red, 2 Blue) link? -1 if none
+function linked(b,p){
+  var base=4*(p-1),pr,q,h,c,i,nb,n,G=ISM[base+0],H=ISM[base+1];
+  for(pr=0;pr<2;pr++){G=ISM[base+2*pr];H=ISM[base+2*pr+1];tick();q=[];
+    for(c=0;c<NC;c++)if(G[c]){MARK[c]=T;q.push(c)}
+    for(h=0;h<q.length;h++){c=q[h];if(H[c])return pr;nb=NB[c];
+      for(i=0;i<nb.length;i++){n=nb[i];if(b[n]===p&&MARK[n]!==T){MARK[n]=T;q.push(n)}}}}
+  return -1}
+function mk(b,turn,n,mv,ev){return{b:b,turn:turn,n:n,w:-1,wp:-1,sw:SWAP,mv:mv,ev:ev||""}}
+function newState(){var b=new Uint8Array(NC),c;for(c=0;c<NC;c++)if(ISL[c]>=0)b[c]=(ISL[c]>>2)+1;return mk(b,0,0,null,"")}
+function mirror(c){return POS[(N+1-CK[c])*1000+CH[c]]}   // left-right mirror: swaps red and blue islands
+function canSwap(s){return s.sw&&s.w<0&&s.n===1&&s.turn===1&&!!s.mv&&s.mv.t==="p"}
+function swapIt(s){
+  var b=s.b.slice(),f=s.mv.to[0],t=mirror(f);b[f]=0;b[t]=2;
+  return mk(b,0,s.n+1,{t:"w",to:[t],by:1,from:f},"Blue swapped: the red piece on "+cn(f)+" became a blue piece on "+cn(t)+". Red to move.")}
+function canPlace(s,c){return s.w<0&&ISL[c]<0&&!s.b[c]}
+// place a piece for the player to move on c
+function place(s,c){
+  var P=s.turn,sd=GAME.sides,nm=sd[P].name,b=s.b.slice(),mv={t:"p",to:[c],by:P},ns,pr,
+      txt=nm+" placed a piece on "+cn(c)+".";
+  b[c]=P+1;pr=linked(b,P+1);
+  if(pr>=0){ns=mk(b,P,s.n+1,mv,txt+" "+nm+" links the "+PAIRN[pr]+" islands and wins!");ns.w=P;ns.wp=pr;return ns}
+  return mk(b,1-P,s.n+1,mv,txt)}
+function randMove(s){var E=[],c;for(c=0;c<NC;c++)if(canPlace(s,c))E.push(c);return E.length?place(s,E[Math.floor(Math.random()*E.length)]):null}
+
+/* ================================ 2. ENGINE ================================ */
+/* Two-distance (as in Queenbee's Hex evaluation), measured from each island: an empty cell's distance is 1 if it
+   touches a friendly group that contains that island, otherwise 1 + the second-smallest distance among its
+   neighbours, where cells linked through a friendly group count as neighbours and enemy pieces are walls.
+   A pair's potential is the minimum over empty cells of (distance from one island + distance from the facing one);
+   2 means a winning cell. A player's potential is the better pair's, with a smaller weight on the other pair.
+   Evaluation for the player to move = opponent's potential - own potential + a small bonus for having more cells
+   at the minimum. */
+function groups(b,p){
+  var gid=GID,libs=[],fl=[],base=4*(p-1),n=0,c,q,h,i,x,y,nb,L,f;
+  gid.fill(-1);
+  for(c=0;c<NC;c++)if(b[c]===p&&gid[c]<0){
+    tick();q=[c];gid[c]=n;L=[];f=0;
+    for(h=0;h<q.length;h++){x=q[h];if(ISL[x]>=0&&(ISL[x]>>2)===p-1)f|=1<<(ISL[x]-base);nb=NB[x];
+      for(i=0;i<nb.length;i++){y=nb[i];if(b[y]===p){if(gid[y]<0){gid[y]=n;q.push(y)}}else if(!b[y]&&MARK[y]!==T){MARK[y]=T;L.push(y)}}}
+    libs.push(L);fl.push(f);n++}
+  return{gid:gid,libs:libs,fl:fl}}
+function tdist(b,p,j,G,val){
+  var gid=G.gid,libs=G.libs,fl=G.fl,bit=1<<j,cur=[],nxt,v=1,c,i,jj,q,n,nb,g,L;
+  function vis(x){if(MARK[x]===T)return;MARK[x]=T;if(val[x]<INF)return;if(++CNT[x]===2){val[x]=v+1;nxt.push(x)}}
+  val.fill(INF);CNT.fill(0);
+  for(c=0;c<NC;c++)if(!b[c]){nb=NB[c];
+    for(i=0;i<nb.length;i++){n=nb[i];if(b[n]===p&&(fl[gid[n]]&bit)){val[c]=1;cur.push(c);break}}}
+  for(;cur.length;v++){nxt=[];
+    for(jj=0;jj<cur.length;jj++){c=cur[jj];tick();MARK[c]=T;nb=NB[c];
+      for(i=0;i<nb.length;i++){n=nb[i];
+        if(!b[n])vis(n);
+        else if(b[n]===p){g=gid[n];if(GM[g]!==T){GM[g]=T;L=libs[g];for(q=0;q<L.length;q++)vis(L[q])}}}}
+    cur=nxt}}
+function pot(b,p){
+  var G=groups(b,p),S=new Int32Array(NC),P=[INF,INF],M=0,c,v,u,best,j,D=VD;
+  for(j=0;j<4;j++)tdist(b,p,j,G,D[j]);
+  for(c=0;c<NC;c++){if(b[c]){S[c]=INF;continue}
+    v=D[0][c]>=INF||D[1][c]>=INF?INF:D[0][c]+D[1][c];
+    u=D[2][c]>=INF||D[3][c]>=INF?INF:D[2][c]+D[3][c];
+    if(v<P[0])P[0]=v;if(u<P[1])P[1]=u;S[c]=Math.min(u,v)}
+  best=Math.min(P[0],P[1]);
+  if(best<INF)for(c=0;c<NC;c++)if(S[c]===best)M++;
+  return{S:S,P:best,P2:Math.max(P[0],P[1]),M:M}}
+function ev(s){   // value for the player to move
+  var me=s.turn+1,A=pot(s.b,me),B=pot(s.b,3-me),c,wm=0,wo=0;
+  for(c=0;c<NC;c++)if(!s.b[c]){if(A.S[c]===2)wm++;if(B.S[c]===2)wo++}
+  if(wm)return 900;                 // can win with the next piece
+  if(wo>1)return -900;              // two winning cells for the opponent: only one can be blocked
+  return Math.min(B.P,80)-Math.min(A.P,80)+.2*(Math.min(B.P2,80)-Math.min(A.P2,80))+.06*(Math.min(A.M,15)-Math.min(B.M,15))}
+function val1(ns,P){return ns.w>=0?(ns.w===P?1000:-1000):-ev(ns)}
+// best candidate moves for the player to move, sorted, each {ns, v}
+function cands(s,k,nz){
+  var P=s.turn,me=P+1,op=3-me,A=pot(s.b,me),B=pot(s.b,op),pre=[],out=[],c,ns,i,ka,kb;
+  for(c=0;c<NC;c++)if(canPlace(s,c)){
+    if(A.S[c]===2){ns=place(s,c);if(ns.w===P)return[{ns:ns,v:1000}]}
+    ka=A.S[c]>=INF?999:A.S[c]-A.P;kb=B.S[c]>=INF?999:B.S[c]-B.P;
+    pre.push({c:c,k:Math.min(ka,kb)+.01*hd(c)+Math.random()*.001})}
+  pre.sort(function(a,b){return a.k-b.k});pre=pre.slice(0,k+6);
+  for(i=0;i<pre.length;i++){ns=place(s,pre[i].c);out.push({ns:ns,v:val1(ns,P)+(nz?Math.random()*nz:0)})}
+  out.sort(function(a,b){return b.v-a.v});
+  return out.slice(0,k)}
+/* Levels: Easy looks one move ahead. Medium and Hard use iterative deepening: depth 2, 3, 4… with each completed
+   depth reordering the root moves for the next; Medium stops at depth 4 or 2.5 s, Hard at depth 12 or the
+   "Hard time (s)" box (an unfinished depth is discarded). Widths per remaining depth: BEAM. */
+var ROOT=[0,10,10,12],BEAM=[0,10,8,6,6,6],NOISE=[0,1.2,.25,.08],DMAX=[0,1,4,12],TBUD=[0,0,2500,2500],DL=0,ABORT={};
+Object.defineProperty(TBUD,3,{get:hardMs});   // Hard: time from the "Hard time (s)" box
+function term(ns,d,P){return(ns.w===P?1:-1)*(1000+d)}
+function nega(s,d,al,be){   // value for the player to move
+  if(d===0)return ev(s);
+  if(d>=2&&Date.now()>DL)throw ABORT;
+  var ms=cands(s,BEAM[Math.min(d,BEAM.length-1)],0),best=-1e9,P=s.turn,i,v;
+  if(!ms.length)return 0;
+  if(d===1)return ms[0].v;
+  for(i=0;i<ms.length;i++){v=child(ms[i].ns,d-1,al,be,P);if(v>best)best=v;if(best>al)al=best;if(al>=be)break}
+  return best}
+function child(ns,d,al,be,P){return ns.w>=0?term(ns,d,P):-nega(ns,d,-be,-al)}
+// returns the next state chosen by the computer, or null
+function aiMove(s){
+  var lv=+$("level").value,P=s.turn,ms,i,v,best=-1e9,pick=null;
+  if(s.w>=0)return null;
+  if(s.sw&&s.n===0&&lv>1){   // swap rule: open away from the centre, so that the opening is not worth swapping
+    var op=[],c,rad=N*.433;for(c=0;c<NC;c++)if(ISL[c]<0){v=hd(c);if(v>=.45*rad&&v<=.7*rad)op.push(c)}
+    return place(s,op[Math.floor(Math.random()*op.length)])}
+  ms=cands(s,ROOT[lv],NOISE[lv]);
+  if(!ms.length)return null;
+  if(canSwap(s)){var sws=swapIt(s),sv=-ev(sws)+Math.random()*NOISE[lv];   // swap when the mirrored piece is worth more than any reply
+    if(sv>ms[0].v+(lv===1?0:.3))return sws}
+  if(ms[0].ns.w===P||lv===1)return ms[0].ns;
+  var t0=Date.now(),d,bv;pick=ms[0];DL=t0+TBUD[lv];
+  for(d=2;d<=DMAX[lv];d++){
+    try{best=-1e9;bv=null;
+      for(i=0;i<ms.length;i++){
+        v=child(ms[i].ns,d-1,best-NOISE[lv],1e9,P)+Math.random()*NOISE[lv];ms[i].sc=v;
+        if(v>best){best=v;bv=ms[i]}}
+      pick=bv;ms.sort(function(a,b){return b.sc-a.sc});
+      if(best>=1000||Date.now()-t0>TBUD[lv]*.35)break}   // won, or the next depth would not finish in time
+    catch(e){if(e!==ABORT)throw e;break}}
+  return pick.ns}
+var sim=null,LOCK=["size","swapOn","swap","mode","side","level","hardT","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast"];
+function runSim(){   // computer vs computer, to look for first/second-player advantage
+  if(sim){sim.stop=true;return}
+  var CAP=NPLAY+5,me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?1:+$("simR").value)),
+      done=0,w=[0,0],wp=[0,0],un=0,sw=0,g=newState(),plies=0,len=0,lvName=$("level").options[$("level").selectedIndex].text,nm=GAME.sides.map(function(x){return x.name});
+  LOCK.forEach(function(i){$(i).disabled=true});
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function finish(stopped){
+    sim=null;$("sim").textContent="Simulation";
+    ["size","swapOn","mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";
+    var mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games of Atoll with "+N+" columns at "+lvName+" level (computer vs computer), first "+RND+" moves random"+(SWAP?", swap rule on":", no swap rule")+".\n"+
+      "First player ("+nm[0]+") won "+pc(w[0])+" ("+w[0]+" games, margin ±"+mg+" points at 95% confidence). Second player ("+nm[1]+") won "+pc(w[1])+" ("+w[1]+" games)."+
+      (SWAP?" Blue swapped in "+sw+" games.":"")+" Won north–south: "+wp[0]+", west–east: "+wp[1]+". Average length: "+(done?(len/done).toFixed(0):"n/a")+" pieces."+(un?" Unfinished: "+un+".":"");
+    render()}
+  function stepSim(){
+    if(me.stop){finish(true);return}
+    var t0=Date.now(),ns;
+    while(Date.now()-t0<40){
+      if(g.w>=0||plies>=CAP){
+        if(g.w>=0){w[g.w]++;wp[g.wp]++}else un++;
+        done++;len+=plies;g=newState();plies=0;
+        if(done>=TOTALG){finish(false);return}
+        continue}
+      ns=plies<RND?randMove(g):aiMove(g);
+      if(!ns){plies=CAP;continue}
+      if(ns.mv&&ns.mv.t==="w")sw++;
+      g=ns;plies++}
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG;
+    setTimeout(stepSim,0)}
+  stepSim()}
+
+/* =============================== 3. INTERFACE =============================== */
+var hist,redo=[],view=null,over,busy,note="";   // view: null = live position, otherwise the index being reviewed
+var GOLD="#e0a800",S3=Math.sqrt(3),RS=1/S3,
+    BOARD="#f6efd9",CELL="#fdf8ea",GRID="#c9bb96",FRAME="#d8c9a0",
+    V=[[RS,0],[RS/2,.5],[-RS/2,.5],[-RS,0],[-RS/2,-.5],[RS/2,-.5]];   // flat-topped hexagon corners (across flats = 1)
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}   // every position, including those that can still be redone
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";render()}
+// Undo/Redo while reviewing: leave review and play on from the reviewed position (in computer mode, from the nearest position where it is the human's turn)
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if($("mode").value==="ai"){
+    j=k;while(j>=0&&j<Ln.length&&Ln[j].w<0&&Ln[j].turn!==+$("side").value)j+=dir;
+    if(j>=0&&j<Ln.length)k=j}
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";over=false;render();maybeAI()}
+function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").value}
+function start(){
+  build(+$("size").value);SWAP=$("swapOn").checked;
+  $("gsub").textContent=GAME.subtitle();
+  hist=[newState()];redo=[];view=null;note="";$("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI()}
+function xk(k){return k*S3/2}
+function yh(h){return h*.5}
+function X(c){return xk(CK[c])}
+function Y(c){return yh(CH[c])}
+function f3(v){return Math.round(v*1000)/1000}
+function hexPts(x,y,sc){return V.map(function(v){return f3(x+v[0]*sc)+","+f3(y+v[1]*sc)}).join(" ")}
+function piece(c,v,cls){var sd=GAME.sides[v-1];
+  return'<polygon'+(cls?' class="'+cls+'"':'')+' points="'+hexPts(X(c),Y(c),.8)+'" fill="'+sd.color+'" stroke="'+sd.dark+'" stroke-width=".05" stroke-linejoin="round" pointer-events="none"/>'}
+function render(){
+  var br=browsing(),s=shown(),sd=GAME.sides,g=[],P=s.turn,c,i,k,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,mv=s.mv,
+      HL=$("showHL").checked,x0=xk(-1)-.45,y0=-1.45,w=xk(N+2)+.45-x0,h=yh(2*R+2)+1.45-y0,canAct,pts,cell,st,tx;
+  over=s.w>=0;
+  canAct=!br&&!over&&humanTurn()&&!lock;
+  g.push('<svg viewBox="'+f3(x0)+' '+f3(y0)+' '+f3(w)+' '+f3(h)+'" role="img" aria-label="Atoll board" font-family="system-ui,sans-serif">');
+  for(c=0;c<NC;c++)g.push('<polygon points="'+hexPts(X(c),Y(c),1)+'" fill="'+BOARD+'" stroke="'+FRAME+'" stroke-width=".3" stroke-linejoin="round"/>');   // board outline
+  for(c=0;c<NC;c++){pts=hexPts(X(c),Y(c),1);cell='<polygon points="'+pts+'" fill="'+(ISL[c]<0?CELL:BOARD)+'" stroke="'+GRID+'" stroke-width=".04"/>';
+    if(canAct&&canPlace(s,c))g.push('<g class="sl" data-i="'+c+'">'+cell+(HL?piece(c,P+1,"pv"):'')+'</g>');
+    else g.push('<g data-i="'+c+'">'+cell+'</g>')}
+  tx=function(x,y,t){g.push('<text x="'+f3(x)+'" y="'+f3(y)+'" font-size=".38" text-anchor="middle" fill="var(--mute)" pointer-events="none">'+t+'</text>')};
+  for(k=1;k<=N;k++){tx(xk(k),-.95,String.fromCharCode(96+k));tx(xk(k),yh(2*R+2)+1.22,String.fromCharCode(96+k))}
+  for(i=1;i<=R-1;i++){tx(xk(-1)+.1,yh(2*R+1-2*i)+.13,i);tx(xk(N+2)-.1,yh(2*R+1-2*i)+.13,i)}
+  for(c=0;c<NC;c++)if(s.b[c])g.push(piece(c,s.b[c]));
+  if(mv&&HL)mv.to.forEach(function(c){g.push('<polygon points="'+hexPts(X(c),Y(c),.9)+'" fill="none" stroke="'+GOLD+'" stroke-width=".1" stroke-linejoin="round" pointer-events="none"/>')});
+  g.push('</svg>');
+  $("board").innerHTML=g.join("");
+  var names=sd.map(function(x){return x.name});
+  for(i=0;i<2;i++){var t=GAME.stats(s,i);$("s"+i).textContent=t.big;$("d"+i).textContent=t.text;
+    $("p"+i).className="pl"+(!over&&s.turn===i?" on":"");$("p"+i).style.borderLeft="8px solid "+sd[i].color;
+    $("n"+i).textContent=names[i]}
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)st="Game over: "+names[s.w]+" wins by linking the "+PAIRN[s.wp]+" islands.";
+  else if(!humanTurn())st=names[P]+" to move (computer thinking…)";
+  else st=names[P]+" to move: place a piece (link two facing "+names[P].toLowerCase()+" islands).";
+  if(!br&&canSwap(s)&&humanTurn()&&!over&&!lock)st+=" Or press Swap to take over Red’s opening piece.";
+  $("status").textContent=st;
+  $("swap").hidden=!(canAct&&canSwap(s));$("swap").disabled=lock;
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT;
+}
+function play(ns){hist.push(ns);redo=[];note="";render();maybeAI()}
+function click(i){
+  if(over||busy||sim||browsing()||!humanTurn())return;
+  var s=cur();note="";
+  if(ISL[i]>=0)note="Island cells are part of the setup; place your piece on an empty cell.";
+  else if(s.b[i])note="That cell is already taken.";
+  else{play(place(s,i));return}
+  render()}
+function maybeAI(){
+  if(over||$("mode").value!=="ai"||cur().turn===+$("side").value)return;
+  busy=true;render();
+  setTimeout(function(){
+    var c=cur(),ns=aiMove(c);busy=false;
+    if(ns){hist.push(ns);redo=[]}
+    render();maybeAI()},60)}
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+function li(x){return"<li>"+x+"</li>"}
+$("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+$("side").innerHTML=GAME.sides.map(function(x,i){return'<option value="'+i+'">You are '+x.name+(i?"":" (first)")+'</option>'}).join("");
+$("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
+$("new").onclick=start;$("sim").onclick=runSim;$("showHL").onchange=render;
+$("mode").onchange=$("side").onchange=$("size").onchange=$("swapOn").onchange=start;
+$("swap").onclick=function(){var s=cur();if(!over&&!busy&&!sim&&!browsing()&&humanTurn()&&canSwap(s))play(swapIt(s))};
+function aiSide(){return $("mode").value==="ai"&&cur().turn!==+$("side").value}
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  hist.push(redo.pop());
+  while(redo.length&&aiSide())hist.push(redo.pop());
+  note="";render()};
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;note="";render();maybeAI()};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+start();
+})();
+
+document.getElementById("hardT").onchange=function(){this.value=hardSecs()};
+</script>
+</body>
+</html>
