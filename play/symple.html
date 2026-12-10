@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Symple</title>
+<meta name="claude:search" content="Symple is an abstract strategy board game played in the browser against other people or the computer at Easy, Medium or Hard level. Click pieces or cells on the board to move; the page shows the rules, board coordinates, move history with undo and redo, and a computer-vs-computer simulation tool.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--cell:#dfe3cf;--edge:#b9bfa3;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1080px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:860px){.layout{grid-template-columns:minmax(0,600px) minmax(300px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:100%;max-width:600px;margin:0 auto;touch-action:manipulation}
+#board .sl{cursor:pointer}
+#board .sl .pv{opacity:0;transition:opacity .08s}
+#board .sl:hover .pv{opacity:.55}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend">Click an empty point that touches none of your stones to plant there. Click a point next to one of your chains to start growing: then add one stone to each of your chains, and the turn ends by itself when no chain can grow any more. While growing, small dots mark the points where the next growth stone may go and the stones placed so far look faded. Before anyone has grown, Black may follow a growth with a plant (or press Skip plant). Gold rings mark the stones placed in the last turn.</p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="pen" aria-label="Chain penalty"><option value="4">Penalty −4 per chain</option><option value="6">Penalty −6 per chain</option><option value="8" selected>Penalty −8 per chain</option><option value="10">Penalty −10 per chain</option><option value="12">Penalty −12 per chain</option></select>
+</div>
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <label class="f" title="Maximum thinking time per move for the Hard level, 1 to 60 seconds">Hard time (s) <input id="hardT" type="number" min="1" max="60" step="1" value="5"></label>
+  <select id="side" aria-label="Your side"></select>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+  <label class="f"><input type="checkbox" id="showHL" checked> Show highlights</label>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="status" aria-live="polite"></div>
+<div class="bar"><button class="ctl" id="cancel">Cancel growth</button><button class="ctl" id="skip">Skip plant</button></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening moves <input id="simR" type="number" min="0" max="20" value="4"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+// the Hard level's thinking time comes from the "Hard time (s)" box: 1 to 60 seconds (an empty or invalid box means 5)
+function hardSecs(){var e=document.getElementById("hardT"),v=e?parseFloat(e.value):5;if(!isFinite(v))v=5;return Math.max(1,Math.min(60,v))}
+function hardMs(){return hardSecs()*1000-300}   // 0.3 s kept back for drawing the move
+
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - Symple rules: plant or grow, Black's grow-and-plant privilege, scoring with a chain penalty
+   2. ENGINE           - beam-limited negamax on whole turns; static estimate = area (stones + nearer empty points)
+                         minus the penalty for each estimated final chain; simulations
+   3. INTERFACE        - SVG Go board, click handling (plant, or growth one stone at a time), controls
+   Board: N×N points (N=19), point p = y*N+x, y=0 at the top. b[p]: 0 empty, 1 White, 2 Black.
+   Player 0 = White (moves first), player 1 = Black.
+   A move is a whole turn {g:[growth stones], p:planted point or -1, by}. Every turn is one history step.
+   A state is {b, turn, gr: someone has grown, e: empty points left, w: winner (-1 none, 0 White, 1 Black, 2 draw), mv, sc}.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var N=19,NC,ADJ,PEN=8;
+var GAME={
+  title:"Symple",
+  subtitle:function(){return "Christian Freeling and Benedikt Rosenau (2010). "+N+"×"+N+" Go board, chain penalty −"+PEN+". Plant new chains or grow every chain at once."},
+  sides:[{name:"White"},{name:"Black"}],
+  rules:[
+  {h:"Board",items:[
+    "The game is played on the points of a 19×19 Go board, which starts empty. White moves first.",
+    "‘Adjacent’ means orthogonally connected. A chain is a maximal connected set of stones of one colour. Stones are never captured or moved."]},
+  {h:"A turn",items:[
+    "Players place only stones of their own colour, always on vacant points. On a turn a player must either plant or grow:",
+    {t:"Plant",sub:["Place one stone on a vacant point that has no adjacent stone of your colour. It starts a new chain."]},
+    {t:"Grow",sub:["Extend each of your chains by exactly one stone, if possible: each new stone goes on a vacant point adjacent to the chain it extends.",
+      "Each new stone touches exactly one of your chains, and each chain touches exactly one new stone: a chain is never grown twice in a turn, and one stone never extends two chains at once.",
+      "New stones may touch each other, so chains can still merge (two, three or more of them) when each one's new stone touches another chain's new stone.",
+      "Chains are those at the start of the turn. Growth ends when no chain that has not grown yet can be extended; the order of growth can therefore matter."]},
+    "Second-player compensation: as long as no player has grown yet, Black may first grow and then plant, in a single turn. The plant may not touch any Black stone, including the new ones."]},
+  {h:"End and score",items:[
+    "The game ends when the board is full.",
+    "Each player scores the number of their stones minus the penalty for each of their chains. The penalty can be set to 4, 6, 8 (the default), 10 or 12 points per chain.",
+    "The higher score wins. With an even penalty on the 361-point board a draw is impossible."]}],
+  stats:function(s,i){var c=chainCount(s.b,i+1),n=stones(s.b,i+1);
+    return{big:n-PEN*c,text:"· "+n+" stones, "+c+" chain"+(c===1?"":"s")+" ×"+PEN}},
+  describe:function(s){return evText(s)}
+};
+function build(){
+  NC=N*N;ADJ=[];var p,x,y;
+  for(p=0;p<NC;p++){x=p%N;y=(p/N)|0;var a=[];if(x>0)a.push(p-1);if(x<N-1)a.push(p+1);if(y>0)a.push(p-N);if(y<N-1)a.push(p+N);ADJ.push(a)}
+  DA=new Int16Array(NC);DB=new Int16Array(NC);QQ=new Int16Array(NC);OW=new Uint8Array(NC);MK=new Uint8Array(NC);
+}
+function cn(p){return String.fromCharCode(97+p%N)+(N-((p/N)|0))}
+function nm(P){return GAME.sides[P].name}
+function hasNb(b,p,col){var a=ADJ[p];for(var i=0;i<a.length;i++)if(b[a[i]]===col)return true;return false}
+function stones(b,col){var n=0;for(var p=0;p<NC;p++)if(b[p]===col)n++;return n}
+// chain labels of colour col: {id: chain of each point (-1 none), n: number of chains}
+function label(b,col){
+  var id=new Int16Array(NC).fill(-1),n=0,p,h,i,a,q=[];
+  for(p=0;p<NC;p++)if(b[p]===col&&id[p]<0){id[p]=n;q.length=0;q.push(p);
+    for(h=0;h<q.length;h++){a=ADJ[q[h]];for(i=0;i<a.length;i++)if(b[a[i]]===col&&id[a[i]]<0){id[a[i]]=n;q.push(a[i])}}n++}
+  return{id:id,n:n};
+}
+function chainCount(b,col){return label(b,col).n}
+function score(b){return[0,1].map(function(i){return stones(b,i+1)-PEN*chainCount(b,i+1)})}
+// growth in progress: G = {b: board with the growth stones so far, lab: chains at the start of the turn, gd: chain has grown, g: stones}
+function growStart(s){var col=s.turn+1;return{b:s.b.slice(),lab:label(s.b,col),gd:new Uint8Array(label(s.b,col).n),g:[],col:col}}
+// may the next growth stone go on p? true, or a reason
+function growOk(G,p){
+  if(G.b[p])return"That point is taken.";
+  var a=ADJ[p],i,c,one=-1;
+  for(i=0;i<a.length;i++){c=G.lab.id[a[i]];if(c<0)continue;if(G.gd[c])return"That point touches a chain that has already grown this turn: each chain grows by exactly one stone.";
+    if(one>=0&&c!==one)return"A growth stone may touch only one of your chains: it extends exactly one chain.";one=c}
+  return one>=0?true:"A growth stone must touch one of your chains that has not grown yet this turn.";
+}
+function growAdd(G,p){G.b[p]=G.col;G.g.push(p);var a=ADJ[p];for(var i=0;i<a.length;i++){var c=G.lab.id[a[i]];if(c>=0)G.gd[c]=1}}
+function growPoints(G){var o=[];for(var p=0;p<NC;p++)if(growOk(G,p)===true)o.push(p);return o}
+function growLeft(G){var n=0;for(var c=0;c<G.lab.n;c++)if(!G.gd[c])n++;return n}
+function plantPoints(b,col){var o=[];for(var p=0;p<NC;p++)if(!b[p]&&!hasNb(b,p,col))o.push(p);return o}
+function privilege(s){return s.turn===1&&!s.gr}
+function newState(){return{b:new Uint8Array(NC),turn:0,gr:false,e:NC,w:-1,mv:null,sc:null}}
+// apply a whole turn: growth stones g (already checked) then an optional plant p
+function doMove(s,g,p){
+  var b=s.b.slice(),P=s.turn,col=P+1,i;
+  for(i=0;i<g.length;i++)b[g[i]]=col;if(p>=0)b[p]=col;
+  var ns={b:b,turn:1-P,gr:s.gr||g.length>0,e:s.e-g.length-(p>=0?1:0),w:-1,mv:{g:g,p:p,by:P},sc:null};
+  if(ns.e<=0){ns.sc=score(b);ns.w=ns.sc[0]>ns.sc[1]?0:ns.sc[1]>ns.sc[0]?1:2}
+  return ns;
+}
+function evText(s){
+  if(!s.mv)return"";
+  var m=s.mv,t=nm(m.by)+" ";
+  if(m.g.length)t+="grew "+m.g.length+" stone"+(m.g.length>1?"s":"")+" ("+m.g.map(cn).join(", ")+")"+(m.p>=0?" and then planted at "+cn(m.p):"");
+  else t+="planted at "+cn(m.p);
+  t+=".";
+  if(s.w>=0){var c=[0,1].map(function(i){return chainCount(s.b,i+1)}),n=[0,1].map(function(i){return stones(s.b,i+1)});
+    t+=" The board is full. White "+n[0]+" − "+PEN+"×"+c[0]+" = "+s.sc[0]+", Black "+n[1]+" − "+PEN+"×"+c[1]+" = "+s.sc[1]+". "+(s.w===2?"Draw.":nm(s.w)+" wins.")}
+  return t;
+}
+
+/* ================================ 2. ENGINE ================================ */
+// Static estimate (White − Black): each empty point goes to the colour whose stones are nearer (half each on a tie),
+// so area = stones + nearer empty points; the final chains are estimated as the connected groups of a colour's
+// stones together with its nearer empty points (filling a region joins every chain that borders it).
+var DA,DB,QQ,OW,MK,DEAD=0,nodes=0,TOK={};
+function TO(){if(DEAD&&(++nodes&31)===0&&Date.now()>DEAD)throw TOK}
+function bfs(b,col,D){
+  var h=0,t=0,p,i,a,n;
+  for(p=0;p<NC;p++)if(b[p]===col){D[p]=0;QQ[t++]=p}else D[p]=9999;
+  while(h<t){p=QQ[h++];a=ADJ[p];for(i=0;i<a.length;i++){n=a[i];if(!b[n]&&D[n]>D[p]+1){D[n]=D[p]+1;QQ[t++]=n}}}
+}
+function est(b){
+  TO();
+  bfs(b,1,DA);bfs(b,2,DB);
+  var ar=[0,0],cp=[0,0],p,h,t,i,a,c,n;
+  for(p=0;p<NC;p++){
+    if(b[p])OW[p]=b[p];else if(DA[p]<DB[p])OW[p]=1;else if(DB[p]<DA[p])OW[p]=2;else OW[p]=0;
+    if(OW[p])ar[OW[p]-1]++;else{ar[0]+=.5;ar[1]+=.5}
+  }
+  MK.fill(0);
+  for(p=0;p<NC;p++)if(OW[p]&&!MK[p]){c=OW[p];cp[c-1]++;MK[p]=1;h=0;t=0;QQ[t++]=p;
+    while(h<t){a=ADJ[QQ[h++]];for(i=0;i<a.length;i++){n=a[i];if(OW[n]===c&&!MK[n]){MK[n]=1;QQ[t++]=n}}}}
+  return (ar[0]-PEN*cp[0])-(ar[1]-PEN*cp[1]);
+}
+function termV(ns,P){var d=ns.sc[P]-ns.sc[1-P];return d+(d>0?500:d<0?-500:0)}   // a finished game, from P's view
+function val(ns,P){return ns.w>=0?termV(ns,P):(P?-1:1)*est(ns.b)}
+// growth variants: chains with fewest growth options first; the stone for each is chosen by a style
+// (towards the opponent, inwards, joining chains, keeping them apart, random)
+function growVariant(s,mode,dOpp){
+  var G=growStart(s),opts,p,i,c,best,bv,v,k,j,a;
+  if(!G.lab.n)return G;
+  for(;;){
+    opts=growPoints(G);if(!opts.length)break;
+    // the ungrown chain with the fewest options
+    var cnt=new Int16Array(G.lab.n).fill(0);
+    for(i=0;i<opts.length;i++){a=ADJ[opts[i]];var seen=-1;for(j=0;j<a.length;j++){c=G.lab.id[a[j]];if(c>=0&&c!==seen){cnt[c]++;seen=c}}}
+    var ch=-1,cb=1e9;for(c=0;c<G.lab.n;c++)if(!G.gd[c]&&cnt[c]>0){v=cnt[c]+(mode===4?Math.random()*3:0);if(v<cb){cb=v;ch=c}}
+    if(ch<0)break;
+    best=-1;bv=-1e9;
+    for(i=0;i<opts.length;i++){p=opts[i];a=ADJ[p];var touch=false,mult=0,free=0;
+      for(j=0;j<a.length;j++){c=G.lab.id[a[j]];if(c===ch)touch=true;if(c>=0)mult++;if(!G.b[a[j]])free++}
+      if(!touch)continue;
+      var d=dOpp[p]>60?60:dOpp[p];
+      v=mode===0?-d+.3*free:mode===1?d+.1*free:mode===2?-d+3*mult:mode===3?-d-3*mult:Math.random()*4-d*.5;
+      v+=Math.random()*.2;
+      if(v>bv){bv=v;best=p}}
+    if(best<0)break;
+    growAdd(G,best);
+  }
+  return G;
+}
+var NVAR=[0,4,6,8];
+function gen(s,nv){
+  var P=s.turn,col=P+1,out=[],p,i,k,b=s.b;
+  var pl=plantPoints(b,col);
+  for(i=0;i<pl.length;i++){var ns=doMove(s,[],pl[i]);out.push({g:[],p:pl[i],ns:ns,v:val(ns,P)})}
+  var lab=label(b,col);
+  if(lab.n){
+    var dOpp=new Int16Array(NC);bfs(b,3-col,dOpp);
+    var keys={},vars=[];
+    for(k=0;k<nv;k++){var G=growVariant(s,k<4?k:4,dOpp);if(!G.g.length)continue;
+      var key=G.g.slice().sort(function(x,y){return x-y}).join(",");if(keys[key])continue;keys[key]=1;vars.push(G);
+      ns=doMove(s,G.g,-1);out.push({g:G.g,p:-1,ns:ns,v:val(ns,P)})}
+    if(privilege(s)&&vars.length){   // Black: grow, then plant; try the best plants of this position
+      var top=out.filter(function(m){return m.p>=0&&!m.g.length}).sort(function(x,y){return y.v-x.v}).slice(0,10);
+      vars.forEach(function(G){top.forEach(function(m){if(!G.b[m.p]&&!hasNb(G.b,m.p,col)){var ns=doMove(s,G.g,m.p);out.push({g:G.g,p:m.p,ns:ns,v:val(ns,P)})}})});
+    }
+  }
+  return out;
+}
+function nega(s,d,al,be,K,nv){
+  if(s.w>=0)return termV(s,s.turn);
+  var ms=gen(s,nv),i,v,best=-1e9;
+  if(!ms.length)return 0;
+  if(d<=1){for(i=0;i<ms.length;i++)if(ms[i].v>best)best=ms[i].v;return best}
+  ms.sort(function(x,y){return y.v-x.v});if(ms.length>K)ms.length=K;
+  for(i=0;i<ms.length;i++){v=ms[i].ns.w>=0?ms[i].v:-nega(ms[i].ns,d-1,-be,-al,K,nv);if(v>best)best=v;if(best>al)al=best;if(al>=be)break}
+  return best;
+}
+var NOISE=[0,3,.3,.05];
+function thinkMs(lv,simm){return simm?[0,0,250,500][lv]:lv===3?hardMs():[0,0,2700,0][lv]}
+function aiMove(s,simm){
+  var lv=+$("level").value,P=s.turn,ms,pick=null,i,v,best;
+  nodes=0;DEAD=0;
+  ms=gen(s,NVAR[lv]+(lv>1?4:0));
+  if(!ms.length)return null;
+  ms.forEach(function(m){m.r=m.v+Math.random()*NOISE[lv]});
+  ms.sort(function(x,y){return y.r-x.r});
+  pick=ms[0];
+  if(lv===1)return pick;
+  DEAD=Date.now()+thinkMs(lv,simm);
+  var plan=lv===2?[[2,30,8]]:[[2,40,10],[3,20,10]];   // [depth, root beam, inner beam]
+  for(var k=0;k<plan.length;k++){
+    var d=plan[k][0],R=ms.slice(0,plan[k][1]),bp=null;best=-1e9;
+    try{
+      for(i=0;i<R.length;i++){
+        v=R[i].ns.w>=0?R[i].v:-nega(R[i].ns,d-1,-1e9,-best,plan[k][2],NVAR[lv]);
+        v+=Math.random()*NOISE[lv];
+        if(v>best){best=v;bp=R[i]}
+      }
+      pick=bp;
+    }catch(e){if(e!==TOK)throw e;if(k===0&&bp)pick=bp;break}
+  }
+  DEAD=0;return pick;
+}
+var sim=null,LOCK=["pen","mode","side","level","hardT","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast","cancel","skip"];
+function runSim(){   // computer vs computer, to look for first/second-player advantage
+  if(sim){sim.stop=true;return}
+  var CAP=NC+10,me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
+      done=0,w=[0,0,0],un=0,marg=0,g=newState(),plies=0,lvName=$("level").options[$("level").selectedIndex].text,names=GAME.sides.map(function(x){return x.name});
+  pend=null;LOCK.forEach(function(i){$(i).disabled=true});
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function finish(stopped){
+    sim=null;$("sim").textContent="Simulation";
+    ["pen","mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";
+    var mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games on "+N+"×"+N+", penalty −"+PEN+", at "+lvName+" level (computer vs computer, shortened thinking time), first "+RND+" moves random plants.\n"+
+      "First player ("+names[0]+") won "+pc(w[0])+" ("+w[0]+" games, margin ±"+mg+" points at 95% confidence). Second player ("+names[1]+") won "+pc(w[1])+" ("+w[1]+" games)."+
+      (w[2]?" Draws: "+w[2]+".":"")+(done?" Average winning margin "+(marg/done).toFixed(1)+".":"")+(un?" Unfinished: "+un+".":"");
+    render();
+  }
+  function stepSim(){
+    if(me.stop){finish(true);return}
+    var t0=Date.now(),m;
+    while(Date.now()-t0<40){
+      if(g.w>=0||plies>=CAP){
+        if(g.w>=0){w[g.w]++;marg+=Math.abs(g.sc[0]-g.sc[1])}else un++;
+        done++;g=newState();plies=0;
+        if(done>=TOTALG){finish(false);return}
+        continue;
+      }
+      if(plies<RND){var pl=plantPoints(g.b,g.turn+1);g=doMove(g,[],pl[Math.floor(Math.random()*pl.length)]);plies++;continue}
+      m=aiMove(g,true);if(!m){un++;g.w=2;g.sc=[0,0];continue}
+      g=m.ns;plies++;
+    }
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG+" (game "+(done+1)+", move "+plies+")";
+    setTimeout(stepSim,0);
+  }
+  stepSim();
+}
+
+/* =============================== 3. INTERFACE =============================== */
+var hist,redo=[],view=null,over,busy,note="",pend=null;   // pend: a human growth in progress {G, ph:"grow"|"plant"}
+var GOLD="#e0a800",HI="#e0491b",R=.47;
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  pend=null;view=k===hist.length-1?null:k;note="";render();
+}
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if($("mode").value==="ai"){
+    j=k;while(j>=0&&j<Ln.length&&Ln[j].w<0&&Ln[j].turn!==+$("side").value)j+=dir;
+    if(j>=0&&j<Ln.length)k=j;
+  }
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";over=false;pend=null;render();maybeAI();
+}
+function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").value}
+function start(){
+  PEN=+$("pen").value;build();
+  $("gsub").textContent=GAME.subtitle();
+  hist=[newState()];redo=[];view=null;note="";pend=null;$("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI();
+}
+function XX(p){return p%N}function YY(p){return (p/N)|0}
+function stone(x,y,P,op){
+  return'<circle cx="'+x+'" cy="'+y+'" r="'+R+'" fill="url(#'+(P?"gB":"gW")+')" stroke="'+(P?"#000":"#9aa0aa")+'" stroke-width=".02" filter="url(#fSh)" pointer-events="none"'+(op?' opacity="'+op+'"':'')+'/>';
+}
+function ring(x,y,col,r){return'<circle cx="'+x+'" cy="'+y+'" r="'+r+'" fill="none" stroke="'+col+'" stroke-width=".08" pointer-events="none"/>'}
+function render(){
+  var br=browsing(),s=shown(),sd=GAME.sides,h=[],P=s.turn,i,p,x,y,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,HL=$("showHL").checked,
+      LX=N-1,M=1.25,W=LX+2*M;
+  over=s.w>=0;
+  var pd=!br&&pend?pend:null,bb=pd?pd.G.b:s.b;
+  h.push('<svg viewBox="'+(-M)+' '+(-M)+' '+W+' '+W+'" role="img" aria-label="Symple board">');
+  h.push('<defs><radialGradient id="gB" cx=".35" cy=".3" r=".75"><stop offset="0" stop-color="#6a6a6a"/><stop offset=".35" stop-color="#2a2a2a"/><stop offset="1" stop-color="#0a0a0a"/></radialGradient>'+
+    '<radialGradient id="gW" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#ffffff"/><stop offset=".55" stop-color="#eef0f4"/><stop offset="1" stop-color="#b9bec8"/></radialGradient>'+
+    '<linearGradient id="gWood" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#EDBE78"/><stop offset=".5" stop-color="#E6B26A"/><stop offset="1" stop-color="#DDA65C"/></linearGradient>'+
+    '<filter id="fGrain" x="0" y="0" width="1" height="1"><feTurbulence type="fractalNoise" baseFrequency=".9 .035" numOctaves="2" seed="7"/><feColorMatrix values="0 0 0 0 .45  0 0 0 0 .28  0 0 0 0 .1  0 0 0 .55 -.18"/><feComposite in2="SourceGraphic" operator="in"/></filter>'+
+    '<filter id="fSh" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx=".05" dy=".07" stdDeviation=".05" flood-color="#000" flood-opacity=".4"/></filter></defs>');
+  h.push('<rect x="'+(-M)+'" y="'+(-M)+'" width="'+W+'" height="'+W+'" rx=".2" fill="url(#gWood)" pointer-events="none"/>');
+  h.push('<rect x="'+(-M)+'" y="'+(-M)+'" width="'+W+'" height="'+W+'" rx=".2" fill="#fff" filter="url(#fGrain)" pointer-events="none"/>');
+  for(i=0;i<N;i++){h.push('<line x1="0" y1="'+i+'" x2="'+LX+'" y2="'+i+'" stroke="#6b4a22" stroke-width=".035" pointer-events="none"/>');
+    h.push('<line x1="'+i+'" y1="0" x2="'+i+'" y2="'+LX+'" stroke="#6b4a22" stroke-width=".035" pointer-events="none"/>')}
+  [3,9,15].forEach(function(a){[3,9,15].forEach(function(c){h.push('<circle cx="'+a+'" cy="'+c+'" r=".1" fill="#6b4a22" pointer-events="none"/>')})});
+  (function(){   // coordinates: letters = columns, numbers = rows, row 1 at the bottom
+    function lab(x,y,t){h.push('<text x="'+x+'" y="'+y+'" font-size=".34" text-anchor="middle" dominant-baseline="central" fill="#6b4a22" pointer-events="none">'+t+'</text>')}
+    for(var q=0;q<N;q++){var Lt=String.fromCharCode(97+q);lab(q,-.9,Lt);lab(q,LX+.9,Lt);lab(-.9,q,N-q);lab(LX+.9,q,N-q)}
+  })();
+  for(p=0;p<NC;p++)if(s.b[p])h.push(stone(XX(p),YY(p),s.b[p]-1));
+  if(pd)pd.G.g.forEach(function(p){h.push(stone(XX(p),YY(p),P,.6));if(HL)h.push('<circle cx="'+XX(p)+'" cy="'+YY(p)+'" r=".44" fill="none" stroke="'+HI+'" stroke-width=".06" stroke-dasharray=".12 .08" pointer-events="none"/>')});
+  if(HL&&s.mv&&!pd){var lm=s.mv.g.concat(s.mv.p>=0?[s.mv.p]:[]);lm.forEach(function(p){h.push(ring(XX(p),YY(p),GOLD,R+.02))})}
+  var canAct=!br&&!over&&humanTurn()&&!busy&&!sim,ok={};
+  if(canAct){
+    if(!pd){for(p=0;p<NC;p++)if(!s.b[p])ok[p]=1}
+    else if(pd.ph==="grow")growPoints(pd.G).forEach(function(p){ok[p]=1});
+    else plantPoints(bb,P+1).forEach(function(p){ok[p]=1});
+  }
+  if(HL&&pd&&pd.ph==="grow")for(p in ok)h.push('<circle cx="'+XX(+p)+'" cy="'+YY(+p)+'" r=".13" fill="'+HI+'" fill-opacity=".75" pointer-events="none"/>');
+  for(p=0;p<NC;p++){x=XX(p);y=YY(p);
+    h.push('<g class="sl" data-i="'+p+'">'+(HL&&ok[p]?'<g class="pv">'+stone(x,y,P)+'</g>':'')+'<rect x="'+(x-.5)+'" y="'+(y-.5)+'" width="1" height="1" fill="#000" fill-opacity="0"/></g>');
+  }
+  h.push('</svg>');
+  $("board").innerHTML=h.join("");
+  var names=sd.map(function(x){return x.name}),st;
+  for(i=0;i<2;i++){var tt=GAME.stats(s,i);$("s"+i).textContent=tt.big;$("d"+i).textContent=tt.text;
+    $("p"+i).className="pl"+(!over&&s.turn===i?" on":"")}
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)st=s.w===2?"Game over: draw at "+s.sc[0]+" each.":"Game over: "+names[s.w]+" wins "+s.sc[s.w]+" to "+s.sc[1-s.w]+".";
+  else if(!humanTurn())st=names[P]+" to move (computer thinking…)";
+  else if(pd&&pd.ph==="grow"){var lf=growLeft(pd.G);st=names[P]+" is growing: "+pd.G.g.length+" stone"+(pd.G.g.length===1?"":"s")+" placed, "+lf+" chain"+(lf===1?"":"s")+" still to grow. Click a point next to a chain that has not grown yet.";}
+  else if(pd)st=names[P]+": growth done. Now plant a stone away from your stones (Black’s privilege before anyone has grown), or press Skip plant.";
+  else st=names[P]+" to move: plant on a point touching none of your stones, or click next to one of your chains to grow"+(privilege(s)?" (you may plant after growing, since nobody has grown yet)":"")+".";
+  $("status").textContent=st;
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("cancel").disabled=lock||!pd;
+  $("skip").disabled=lock||!(pd&&pd.ph==="plant");
+  $("undo").disabled=lock||!(br||hist.length>=2||pd);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT;
+}
+function play(ns){pend=null;hist.push(ns);redo=[];note="";render();maybeAI()}
+function endGrowth(){
+  var s=cur();
+  if(privilege(s)&&plantPoints(pend.G.b,s.turn+1).length){pend.ph="plant";return}
+  play(doMove(s,pend.G.g,-1));
+}
+function click(p){
+  if(over||busy||browsing()||!humanTurn()||sim)return;
+  var s=cur(),col=s.turn+1,r;note="";
+  if(!pend){
+    if(s.b[p]){note="That point is taken.";render();return}
+    if(!hasNb(s.b,p,col)){play(doMove(s,[],p));return}
+    pend={G:growStart(s),ph:"grow"};
+  }
+  if(pend.ph==="grow"){
+    r=growOk(pend.G,p);
+    if(r!==true){note=r+(!hasNb(pend.G.b,p,col)&&!pend.G.b[p]?" To plant instead, press Cancel growth.":"");render();return}
+    growAdd(pend.G,p);
+    if(!growPoints(pend.G).length){endGrowth();if(!pend)return}
+  }else{
+    if(pend.G.b[p])note="That point is taken.";
+    else if(hasNb(pend.G.b,p,col))note="A plant may not touch any of your stones, including the ones just grown.";
+    else{play(doMove(s,pend.G.g,p));return}
+  }
+  render();
+}
+function maybeAI(){
+  if(over||$("mode").value!=="ai"||cur().turn===+$("side").value)return;
+  busy=true;render();
+  setTimeout(function(){
+    var m=aiMove(cur(),false);busy=false;
+    if(m){hist.push(m.ns);redo=[]}
+    render();maybeAI();
+  },60);
+}
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+function li(x){return"<li>"+(typeof x==="string"?x:"<b>"+x.t+"</b><ul>"+x.sub.map(li).join("")+"</ul>")+"</li>"}
+$("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+$("side").innerHTML=GAME.sides.map(function(x,i){return'<option value="'+i+'">You are '+x.name+(i?"":" (first)")+'</option>'}).join("");
+for(var i=0;i<2;i++)$("n"+i).textContent=GAME.sides[i].name;
+$("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
+$("cancel").onclick=function(){if(busy||sim)return;pend=null;note="";render()};
+$("skip").onclick=function(){if(busy||sim||!pend||pend.ph!=="plant")return;play(doMove(cur(),pend.G.g,-1))};
+$("showHL").onchange=function(){render()};
+$("new").onclick=start;$("sim").onclick=runSim;
+$("mode").onchange=$("side").onchange=$("pen").onchange=start;
+function aiSide(){return $("mode").value==="ai"&&cur().turn!==+$("side").value}
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  pend=null;hist.push(redo.pop());
+  while(redo.length&&aiSide())hist.push(redo.pop());
+  note="";render();
+};
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(pend){pend=null;note="";render();return}
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;note="";render();maybeAI();
+};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+start();
+})();
+
+document.getElementById("hardT").onchange=function(){this.value=hardSecs()};
+</script>
+</body>
+</html>
