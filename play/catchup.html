@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Catchup</title>
+<meta name="claude:search" content="Catchup is an abstract strategy board game played in the browser against other people or the computer at Easy, Medium or Hard level. Click pieces or cells on the board to move; the page shows the rules, board coordinates, move history with undo and redo, and a computer-vs-computer simulation tool.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--panel:#1f271c;--line:#37422f}
+[hidden]{display:none!important}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1140px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:880px){.layout{grid-template-columns:minmax(0,720px) minmax(290px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:90%;max-width:648px;margin:0 auto;touch-action:manipulation}
+#board .sl{cursor:pointer}
+#board .sl .pv{opacity:0;transition:opacity .08s}
+#board .sl:hover .pv{opacity:.6}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend">Click an empty cell to place a stone; hovering shows where it would go. In Catchup, after your first stone you may press End turn or place more, up to your limit. In Sauce you place exactly your number of stones, or press Pass before placing any. Letters name the slanting rows (read along the bottom edges), numbers the horizontal rows (left edges). Gold rings mark the stones of the latest turn, and small dots mark each player’s largest group. Untick “Show highlights” to show only the board and stones.</p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="size" aria-label="Board size"><option value="5" selected>Hexhex 5 · 61 cells</option><option value="6">Hexhex 6 · 91 cells</option><option value="7">Hexhex 7 · 127 cells</option></select>
+  <select id="vr" aria-label="Variant"><option value="0" selected>Catchup</option><option value="1">Sauce variant</option></select>
+</div>
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <label class="f" title="Maximum thinking time per turn for the Hard level, 1 to 60 seconds">Hard time (s) <input id="hardT" type="number" min="1" max="60" step="1" value="5"></label>
+  <select id="side" aria-label="Your side"></select>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+  <button class="ctl" id="endt" hidden>End turn</button>
+  <button class="ctl" id="pass" hidden>Pass</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+  <label class="f"><input type="checkbox" id="showHL" checked> Show highlights</label>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="status" aria-live="polite"></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening moves <input id="simR" type="number" min="0" max="20" value="2"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+// the Hard level's thinking time comes from the "Hard time (s)" box: 1 to 60 seconds (an empty or invalid box means 5)
+function hardSecs(){var e=document.getElementById("hardT"),v=e?parseFloat(e.value):5;if(!isFinite(v))v=5;return Math.max(1,Math.min(60,v))}
+function hardMs(){return hardSecs()*1000-300}   // 0.3 s kept back for drawing the move
+
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - Catchup / Sauce rules, hexhex geometry, groups (union-find), turn allowances, scoring
+   2. ENGINE           - Monte Carlo tree search (UCT + RAVE) over single-stone decisions, random playouts, simulations
+   3. INTERFACE        - SVG board, click handling, controls
+   Board: hexhex of side B (5, 6 or 7) in axial coordinates (q,r), s=-q-r, |q|,|r|,|s| <= B-1; cell c indexes Q[c],R[c].
+   A position is a Sim object: b (0 empty, 1 White, 2 Black), union-find groups, big[p] = size of p's largest group,
+   turn (0 White / 1 Black), placed (stones placed this turn), N (most stones this turn), mn (fewest before the turn
+   may end), st (mover's score when the turn began), passes (Sauce: consecutive passes), w (-1 none, 0/1 winner, 2 draw).
+   Every stone, every End turn and every pass is one history step. A history entry is {S, n, mv, tm, lt, ev}:
+   tm = stones of the turn in progress, lt = stones of the last completed turn.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var B=5,M=4,NN,Q,R,NB,CORNERS,IDX,VAR=0,END=-1,PASS=-2,
+    DQ=[1,0,-1,-1,0,1],DR=[0,1,1,0,-1,-1];
+var GAME={
+  title:"Catchup",
+  subtitle:function(){return "Nick Bentley’s placement game (2010)"+(VAR?", Sauce variant by Bill Taylor":"")+". Hexhex-"+B+" board, "+NN+" cells. Have the largest group when the board is full, but the further ahead you get, the stronger your opponent becomes."},
+  sides:[{name:"White",color:"#f6f4ee",dark:"#77736a",dot:"#b3261e"},{name:"Black",color:"#1d1d1f",dark:"#000",dot:"#f08a80"}],
+  rules:[
+  {h:"Board and goal",items:[
+    "A hexagonal board of hexagonal cells, 5 per side (61 cells); 6 per side (91) and 7 per side (127) are options. It starts empty.",
+    "A group is a set of connected stones of one colour (cells sharing an edge). A single stone is a group too.",
+    "Your score is the size of your largest group. At the start both scores count as 1.",
+    "The game ends when the board is full. The player with the largest group wins. If the largest groups are the same size, compare the second-largest groups, then the third, and so on, until one pair differs: the owner of the larger group wins. If every pair is equal, the game is a draw."]},
+  {h:"Catchup turns",items:[
+    "White begins by placing 1 stone on any empty cell.",
+    "From then on, starting with Black, the players take turns. On your turn you place 1 or 2 stones on empty cells.",
+    "Catch-up rule: you may place up to 3 stones if your opponent’s score increased during their last turn and is now greater than or equal to yours.",
+    "Passing is not allowed. When fewer empty cells remain than you may place, your limit is the number of empty cells."]},
+  {h:"Sauce variant (Bill Taylor)",items:[
+    "White’s first turn is 1 stone. While both players have only single stones (no group larger than 1), each turn is 2 stones.",
+    "Otherwise the player to move places 3 stones if their largest group is smaller than the opponent’s, and 2 stones if not. The number is exact (fewer only when fewer empty cells remain).",
+    "After every turn the two players’ largest groups must be different sizes, unless both players still have only single stones. A turn that would leave them equal is illegal: the last stone of the turn cannot go on a cell that would do so.",
+    "A pass is always legal instead of placing stones. Two passes in a row end the game, scored as for a full board.",
+    "When the board is full, the player with the largest group wins."]},
+  {h:"Strategy hints",items:[
+    "Growing your largest group hands your opponent extra stones. Often it is better to prepare several groups that can be joined later with one stone, and to make the decisive joins late.",
+    "Placing only 1 stone (Catchup) keeps your opponent from getting the catch-up bonus while you build potential.",
+    "Watch the opponent’s potential merges too: a single stone that joins two of their groups can be worth a whole turn."]}],
+  stats:function(s,i){return{big:s.S.big[i],text:"· largest group"}},
+  describe:function(s){return s.ev||""}
+};
+function build(b){
+  B=b;M=b-1;Q=[];R=[];IDX={};var q,r,c,i,n,a;
+  for(r=-M;r<=M;r++)for(q=Math.max(-M,-M-r);q<=Math.min(M,M-r);q++){IDX[q+","+r]=Q.length;Q.push(q);R.push(r)}
+  NN=Q.length;NB=[];CORNERS=[];
+  for(c=0;c<NN;c++){a=[];for(i=0;i<6;i++){n=id(Q[c]+DQ[i],R[c]+DR[i]);if(n>=0)a.push(n)}NB[c]=a;
+    var s=-Q[c]-R[c];if((Math.abs(Q[c])===M)+(Math.abs(R[c])===M)+(Math.abs(s)===M)>=2)CORNERS.push(c)}
+  AM=new Int8Array(NN);
+}
+function id(q,r){var v=IDX[q+","+r];return v===undefined?-1:v}
+function cn(c){return String.fromCharCode(97+Q[c]+M)+(M-R[c]+1)}
+// a position, with fast incremental groups so that the engine can play thousands of games per second
+function Sim(){var n=NN;this.b=new Int8Array(n);this.par=new Int16Array(n);this.sz=new Int16Array(n);this.emp=new Int16Array(n);this.pos=new Int16Array(n);
+  this.ne=n;this.big=[0,0];this.turn=0;this.placed=0;this.N=1;this.mn=1;this.st=1;this.passes=0;this.w=-1;
+  for(var c=0;c<n;c++){this.emp[c]=c;this.pos[c]=c}}
+Sim.prototype.copy=function(o){this.b.set(o.b);this.par.set(o.par);this.sz.set(o.sz);this.emp.set(o.emp);this.pos.set(o.pos);
+  this.ne=o.ne;this.big[0]=o.big[0];this.big[1]=o.big[1];this.turn=o.turn;this.placed=o.placed;this.N=o.N;this.mn=o.mn;this.st=o.st;this.passes=o.passes;this.w=o.w;return this};
+Sim.prototype.clone=function(){return new Sim().copy(this)};
+Sim.prototype.find=function(x){var p=this.par;while(p[x]!==x){p[x]=p[p[x]];x=p[x]}return x};
+Sim.prototype.score=function(p){return Math.max(1,this.big[p])};
+// size of the group that a stone of player p on c would form
+Sim.prototype.tent=function(c,p){var L=NB[c],t=1,i,r,seen=[],v=p+1;
+  for(i=0;i<L.length;i++)if(this.b[L[i]]===v){r=this.find(L[i]);if(seen.indexOf(r)<0){seen.push(r);t+=this.sz[r]}}return t};
+function sauceOK(a,b){return a!==b||(a<=1&&b<=1)}
+// Sauce: may the last stone of the turn go on c?
+Sim.prototype.lastOK=function(c){var p=this.turn;return sauceOK(Math.max(this.big[p],this.tent(c,p)),this.big[1-p])};
+Sim.prototype.place=function(c){
+  var p=this.turn,v=p+1,b=this.b,L=NB[c],i,n,ra,rb,i2=this.pos[c],last;
+  b[c]=v;this.par[c]=c;this.sz[c]=1;
+  last=this.emp[--this.ne];this.emp[i2]=last;this.pos[last]=i2;
+  for(i=0;i<L.length;i++){n=L[i];if(b[n]!==v)continue;ra=this.find(c);rb=this.find(n);if(ra===rb)continue;
+    if(this.sz[ra]<this.sz[rb]){var t=ra;ra=rb;rb=t}this.par[rb]=ra;this.sz[ra]+=this.sz[rb]}
+  n=this.sz[this.find(c)];if(n>this.big[p])this.big[p]=n;
+  this.placed++;this.passes=0;
+  if(this.ne===0){this.w=this.result();return}
+  if(this.placed>=this.N)this.endTurn()};
+// the next player's allowance; p = the player whose turn just ended, inc = did p's score go up during it
+Sim.prototype.allow=function(p,inc){
+  var q=1-p,a=this.big[0],b=this.big[1];
+  if(VAR===0){this.N=inc&&this.score(p)>=this.score(q)?3:2;this.mn=1}
+  else{this.N=a<=1&&b<=1?2:this.big[q]<this.big[p]?3:2;this.mn=this.N}
+  if(this.N>this.ne)this.N=this.ne;if(this.mn>this.ne)this.mn=this.ne;
+  this.turn=q;this.placed=0;this.st=this.score(q)};
+Sim.prototype.endTurn=function(){var p=this.turn;this.allow(p,this.score(p)>this.st)};
+Sim.prototype.pass=function(){this.passes++;if(this.passes>=2){this.w=this.result();return}this.allow(this.turn,false)};
+// sizes of all groups of each player, largest first
+Sim.prototype.groups=function(){var g=[[],[]],c;for(c=0;c<NN;c++)if(this.b[c]&&this.par[c]===c)g[this.b[c]-1].push(this.sz[c]);
+  g[0].sort(function(a,b){return b-a});g[1].sort(function(a,b){return b-a});return g};
+Sim.prototype.result=function(){var g=this.groups(),i,a,b,n=Math.max(g[0].length,g[1].length);
+  for(i=0;i<n;i++){a=g[0][i]||0;b=g[1][i]||0;if(a!==b)return a>b?0:1}return 2};
+function resultText(S){
+  var g=S.groups(),i,a,b,n=Math.max(g[0].length,g[1].length),nm=GAME.sides.map(function(x){return x.name}),ord=["largest","second-largest","third-largest"];
+  if(S.w===2)return "Game over: a draw (every pair of groups is the same size).";
+  for(i=0;i<n;i++){a=g[0][i]||0;b=g[1][i]||0;if(a!==b)break}
+  var how=i===0?"largest group "+Math.max(a,b)+" against "+Math.min(a,b):"largest groups tied at "+g[0][0]+"; decided by the "+(ord[i]||(i+1)+"th-largest")+" groups, "+Math.max(a,b)+" against "+Math.min(a,b);
+  return "Game over: "+nm[S.w]+" wins ("+how+")."}
+// all legal actions: cells, END (Catchup, after at least one stone) and PASS (Sauce, before any stone)
+function legal(S){
+  var out=[],i,c;if(S.w>=0)return out;
+  var lastOnly=VAR===1&&S.placed===S.N-1;
+  for(i=0;i<S.ne;i++){c=S.emp[i];if(!lastOnly||S.lastOK(c))out.push(c)}
+  if(VAR===0&&S.placed>=S.mn&&S.placed<S.N)out.push(END);
+  if(VAR===1&&S.placed===0)out.push(PASS);
+  return out}
+function act(S,a){if(a>=0)S.place(a);else if(a===END)S.endTurn();else S.pass()}
+function newState(){return{S:new Sim(),n:0,mv:null,tm:[],lt:[],ev:""}}
+// one history step: the stone, End turn or pass a, played in history entry st
+function step(st,a){
+  var S=st.S.clone(),P=S.turn,nm=GAME.sides[P].name,tm=st.S.placed>0?st.tm.slice():[],lt=st.lt,txt;
+  act(S,a);
+  if(a>=0){tm.push(a);txt=nm+" placed a stone on "+cn(a)+"."}
+  else txt=a===END?nm+" ended the turn after "+tm.length+" stone"+(tm.length>1?"s":"")+".":nm+" passed.";
+  if(S.w>=0||S.turn!==P){
+    if(a!==PASS)txt+=" "+nm+"’s largest group: "+S.big[P]+".";
+    lt=tm;tm=[];
+    if(S.w<0)txt+=" "+GAME.sides[S.turn].name+" may place "+allowText(S)+"."}
+  if(S.w>=0)txt+=" "+(S.passes>=2?"Two passes in a row end the game. ":"")+resultText(S);
+  return{S:S,n:st.n+1,mv:{to:a>=0?[a]:[],a:a,by:P},tm:tm,lt:lt,ev:txt}}
+function allowText(S){
+  if(VAR===1)return "exactly "+S.N+" stone"+(S.N>1?"s":"")+" (or pass)";
+  return S.N===1?"1 stone":"1 to "+S.N+" stones"}
+function randMove(st){var L=legal(st.S);if(!L.length)return null;
+  var cells=L.filter(function(a){return a>=0}),a=cells.length?cells[Math.floor(Math.random()*cells.length)]:L[0];return step(st,a)}
+
+/* ================================ 2. ENGINE ================================ */
+/* Monte Carlo tree search. Each tree edge is one decision: a stone, End turn or a pass, so a turn of several
+   stones is a chain of decisions by the same player. Leaves are scored by random playouts to the full board
+   (random stone counts in Catchup; in Sauce the last stone of a turn is drawn from the legal cells). Selection
+   mixes each move's own results with its AMAF ("all moves as first") results from every playout through the
+   parent (RAVE), which suits placement games where a good cell tends to stay good. The tree lives in typed
+   arrays; a node is expanded after EXPN visits. Results count 1 for a win, 1/2 for a draw. */
+var CAP=1500000,EXPN=10,RK=400,UC=.2,top=0,NA,NV,WV,RN,RW,FC,NC,AM,PN=new Int32Array(1024),PM=new Int8Array(1024),WS=null,TMP=[];
+function pool(){if(!NA){NA=new Int16Array(CAP);NV=new Float32Array(CAP);WV=new Float32Array(CAP);RN=new Float32Array(CAP);RW=new Float32Array(CAP);FC=new Int32Array(CAP);NC=new Int16Array(CAP)}}
+function node(a){var i=top++;NA[i]=a;NV[i]=WV[i]=RN[i]=RW[i]=0;FC[i]=-1;NC[i]=0;return i}
+function expand(i,S){var L=legal(S),k;if(top+L.length>=CAP)return false;
+  if(!L.length){FC[i]=-2;return true}   // Sauce: no legal last stone (only reachable mid-turn)
+  FC[i]=top;NC[i]=L.length;for(k=0;k<L.length;k++)node(L[k]);return true}
+function select(i){
+  var f=FC[i],e=f+NC[i],k,n,q,b,v,best=-1e9,bk=f,ln=Math.log(NV[i]+1);
+  for(k=f;k<e;k++){n=NV[k];
+    if(n>0){q=WV[k]/n;if(RN[k]>0){b=Math.sqrt(RK/(3*n+RK));q=(1-b)*q+b*RW[k]/RN[k]}v=q+UC*Math.sqrt(ln/n)}
+    else v=(RN[k]>0?RW[k]/RN[k]:.5)+.25;
+    v+=Math.random()*1e-6;if(v>best){best=v;bk=k}}
+  return bk}
+function rcell(S){return S.emp[Math.floor(Math.random()*S.ne)]}
+function playout(S){
+  var c,t,p;
+  while(S.w<0){p=S.turn;
+    if(VAR===0){if(S.placed>=S.mn&&S.placed<S.N&&Math.random()*(S.N-S.placed+1)<1){S.endTurn();continue}c=rcell(S)}
+    else if(S.placed===S.N-1){c=-1;
+      for(t=0;t<8;t++){c=rcell(S);if(S.lastOK(c))break;c=-1}
+      if(c<0)for(t=0;t<S.ne;t++)if(S.lastOK(S.emp[t])){c=S.emp[t];break}
+      if(c<0){if(S.placed===0){S.pass();continue}c=rcell(S)}}   // a dead end inside a playout: accepted as is
+    else c=rcell(S);
+    AM[c]=p+1;S.place(c)}
+  return S.w}
+function iterate(root,RS){
+  var S=WS.copy(RS),nd=root,d=0,w=-1,k,m,j,r,f,e,a;
+  AM.fill(0);PN[0]=root;
+  while(S.w<0){
+    if(FC[nd]===-1){if(NV[nd]>=EXPN||nd===root){if(!expand(nd,S))break}else break}
+    if(FC[nd]===-2){w=1-S.turn;break}
+    k=select(nd);m=S.turn;a=NA[k];if(a>=0)AM[a]=m+1;act(S,a);
+    d++;PN[d]=k;PM[d]=m;nd=k;if(d>1000)break}
+  if(w<0)w=S.w>=0?S.w:playout(S);
+  NV[root]++;
+  for(j=1;j<=d;j++){k=PN[j];m=PM[j];r=w===2?.5:w===m?1:0;NV[k]++;WV[k]+=r;
+    f=FC[PN[j-1]];e=f+NC[PN[j-1]];
+    for(;f<e;f++){a=NA[f];if(a>=0&&AM[a]===m+1){RN[f]++;RW[f]+=r}}}}
+function search(root,RS,ms,cap){var t0=Date.now(),it=0;
+  while(it<cap){iterate(root,RS);it++;if((it&31)===0&&Date.now()-t0>=ms)break}
+  return it}
+// returns the history entries of the computer's whole turn
+function aiTurn(st){
+  var orig=st,lv=+$("level").value,P=st.S.turn,T0=Date.now(),total=lv===1?400:lv===2?2400:hardMs(),cap=lv===1?1500:1e9,seq=[],root,f,e,k,bk,bv,v,left,L;
+  if(st.S.w>=0)return seq;
+  pool();top=0;if(!WS||WS.b.length!==NN)WS=new Sim();
+  root=node(-9);expand(root,st.S);
+  while(st.S.w<0&&st.S.turn===P){
+    if(FC[root]===-2){   // stuck in Sauce: restart the turn and pass
+      while(seq.length&&seq[seq.length-1].S.turn===P&&seq[seq.length-1].S.placed>0)seq.pop();
+      st=seq.length?seq[seq.length-1]:orig;st=step(st,PASS);seq.push(st);break}
+    L=NC[root];
+    if(L>1){left=Math.max(1,st.S.N-st.S.placed);search(root,st.S,Math.max(30,(T0+total-Date.now())/left),cap)}
+    f=FC[root];e=f+L;bk=f;bv=-1;
+    var badPass=VAR===1&&st.S.passes===1&&st.S.placed===0&&st.S.result()!==P;   // passing now would end the game without a win
+    for(k=f;k<e;k++){v=NV[k]+(lv===1?Math.random()*NV[k]*.8:0)+Math.random()*1e-3;if(badPass&&NA[k]===PASS&&L>1)v=-1;if(v>bv){bv=v;bk=k}}
+    st=step(st,NA[bk]);seq.push(st);
+    root=bk;if(FC[root]===-1&&!expand(root,st.S)){top=0;root=node(-9);expand(root,st.S)}}
+  return seq}
+var sim=null,LOCK=["size","vr","mode","side","level","hardT","new","undo","redo","endt","pass","simN","simR","nFirst","nPrev","nNext","nLast"];
+function runSim(){   // computer vs computer, to look for first/second-player advantage
+  if(sim){sim.stop=true;return}
+  var me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?2:+$("simR").value)),
+      done=0,w=[0,0,0],un=0,g=newState(),turns=0,len=0,pas=0,big=0,lvName=$("level").options[$("level").selectedIndex].text,nm=GAME.sides.map(function(x){return x.name});
+  LOCK.forEach(function(i){$(i).disabled=true});
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function finish(stopped){
+    sim=null;$("sim").textContent="Simulation";
+    ["size","vr","mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";
+    var mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games of "+(VAR?"Sauce":"Catchup")+" on hexhex "+B+" at "+lvName+" level (computer vs computer), first "+RND+" turns random.\n"+
+      "First player ("+nm[0]+") won "+pc(w[0])+" ("+w[0]+" games, margin ±"+mg+" points at 95% confidence). Second player ("+nm[1]+") won "+pc(w[1])+" ("+w[1]+" games)."+(w[2]?" Draws: "+w[2]+".":"")+
+      " Average length: "+(done?(len/done).toFixed(1):"n/a")+" turns. Average winning group: "+(done?(big/done).toFixed(1):"n/a")+" stones."+(VAR?" Passes: "+pas+".":"")+(un?" Unfinished: "+un+".":"");
+    render()}
+  function stepSim(){
+    if(me.stop){finish(true);return}
+    var t0=Date.now(),seq,i;
+    while(Date.now()-t0<40){
+      if(g.S.w>=0||turns>=NN*2){
+        if(g.S.w>=0){w[g.S.w]++;big+=Math.max(g.S.big[0],g.S.big[1])}else un++;
+        done++;len+=turns;g=newState();turns=0;
+        if(done>=TOTALG){finish(false);return}
+        continue}
+      if(turns<RND){var P=g.S.turn;while(g.S.w<0&&g.S.turn===P)g=randMove(g)}
+      else{seq=aiTurn(g);if(!seq.length){turns=NN*2;continue}
+        for(i=0;i<seq.length;i++)if(seq[i].mv.a===PASS)pas++;g=seq[seq.length-1]}
+      turns++}
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG;
+    setTimeout(stepSim,0)}
+  stepSim()}
+
+/* =============================== 3. INTERFACE =============================== */
+var hist,redo=[],view=null,over,busy,note="";   // view: null = live position, otherwise the index being reviewed
+var GOLD="#e0a800",HH=Math.sqrt(3)/2,BOARD="#e9a7a3",BOARD2="#c77d78",CELL="#f6cfcc",CELLE="#cf8e89",SR=.38,HR=1/Math.sqrt(3);
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}   // every position, including those that can still be redone
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";render()}
+function aiMode(){return $("mode").value==="ai"}
+function humanStart(s){return s.S.w<0&&s.S.turn===+$("side").value&&s.S.placed===0}
+// Undo/Redo while reviewing: leave review and play on from the reviewed position (in computer mode, from the nearest position where it is the human's turn)
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if(aiMode()){
+    j=k;while(j>=0&&j<Ln.length&&Ln[j].S.w<0&&Ln[j].S.turn!==+$("side").value)j+=dir;
+    if(j>=0&&j<Ln.length)k=j}
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";over=false;render();maybeAI()}
+function humanTurn(){return $("mode").value==="2p"||cur().S.turn===+$("side").value}
+function start(){
+  build(+$("size").value);VAR=+$("vr").value;
+  $("gsub").textContent=GAME.subtitle();
+  hist=[newState()];redo=[];view=null;note="";$("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI()}
+function px(q,r){return q+r/2}
+function py(r){return r*HH}
+function X(c){return px(Q[c],R[c])}
+function Y(c){return py(R[c])}
+function f3(v){return Math.round(v*1000)/1000}
+function hexPts(x,y,rr){var p=[],k,a;for(k=0;k<6;k++){a=Math.PI/180*(60*k-90);p.push(f3(x+rr*Math.cos(a))+","+f3(y+rr*Math.sin(a)))}return p.join(" ")}
+function ring(c,r,clr,w){return'<circle cx="'+f3(X(c))+'" cy="'+f3(Y(c))+'" r="'+r+'" fill="none" stroke="'+clr+'" stroke-width="'+w+'" pointer-events="none"/>'}
+// a flat disk
+function stone(c,v,cls){var sd=GAME.sides[v-1];
+  return'<circle'+(cls?' class="'+cls+'"':'')+' cx="'+f3(X(c))+'" cy="'+f3(Y(c))+'" r="'+SR+'" fill="'+sd.color+'" stroke="'+sd.dark+'" stroke-width=".035" pointer-events="none"/>'}
+function render(){
+  var br=browsing(),s=shown(),S=s.S,sd=GAME.sides,g=[],P=S.turn,c,i,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,HL=$("showHL").checked,
+      W=M,x0=-W-1.9,y0=-M*HH-1.35,canAct,st,lastOnly,ok;
+  over=S.w>=0;
+  canAct=!br&&!over&&humanTurn()&&!lock;
+  lastOnly=VAR===1&&S.placed===S.N-1;
+  g.push('<svg viewBox="'+f3(x0)+' '+f3(y0)+' '+f3(2*W+3.6)+' '+f3(2*M*HH+2.95)+'" role="img" aria-label="Catchup board" font-family="system-ui,sans-serif">');
+  // the light red board: a hexagon a little larger than the outermost cells, then the cells
+  var k=(M+.9)/M,hp=CORNERS.map(function(c){return[X(c)*k,Y(c)*k]});
+  hp.sort(function(a,b){return Math.atan2(a[1],a[0])-Math.atan2(b[1],b[0])});
+  g.push('<polygon points="'+hp.map(function(p){return f3(p[0])+","+f3(p[1])}).join(" ")+'" fill="'+BOARD+'" stroke="'+BOARD2+'" stroke-width=".12" stroke-linejoin="round"/>');
+  for(c=0;c<NN;c++)g.push('<polygon points="'+hexPts(X(c),Y(c),HR*.97)+'" fill="'+CELL+'" stroke="'+CELLE+'" stroke-width=".04" pointer-events="none"/>');
+  // coordinates: letters at the lower end of each slanting row, numbers at the left end of each row
+  (function(){var tx=function(x,y,t){g.push('<text x="'+f3(x)+'" y="'+f3(y)+'" font-size=".34" text-anchor="middle" dominant-baseline="central" fill="var(--mute)" pointer-events="none">'+t+'</text>')},q,r,o=1.25;
+    for(q=-M;q<=M;q++){r=Math.min(M,M-q);tx(px(q,r)+.5*o,py(r)+HH*o,String.fromCharCode(97+q+M))}
+    for(r=-M;r<=M;r++){q=Math.max(-M,-M-r);tx(px(q,r)-o,py(r),M-r+1)}})();
+  for(c=0;c<NN;c++){
+    if(S.b[c])continue;
+    ok=!lastOnly||S.lastOK(c);
+    if(canAct)g.push('<g class="sl" data-i="'+c+'">'+(HL&&ok?stone(c,P+1,"pv"):'')+'<polygon points="'+hexPts(X(c),Y(c),HR)+'" fill="#000" fill-opacity="0"/></g>');
+    else g.push('<polygon data-i="'+c+'" points="'+hexPts(X(c),Y(c),HR)+'" fill="#000" fill-opacity="0"/>')}
+  for(c=0;c<NN;c++)if(S.b[c])g.push('<g data-i="'+c+'">'+stone(c,S.b[c])+'</g>');
+  if(HL){
+    // dots on every stone of each player's largest group(s)
+    for(c=0;c<NN;c++)if(S.b[c]){var p=S.b[c]-1,r=S.find(c);if(S.big[p]>1&&S.sz[r]===S.big[p])g.push('<circle cx="'+f3(X(c))+'" cy="'+f3(Y(c))+'" r=".08" fill="'+sd[p].dot+'" pointer-events="none"/>')}
+    (s.tm.length?s.tm:s.lt).forEach(function(c){g.push(ring(c,SR+.05,GOLD,.075))})}
+  g.push('</svg>');
+  $("board").innerHTML=g.join("");
+  var names=sd.map(function(x){return x.name});
+  for(i=0;i<2;i++){var t=GAME.stats(s,i);$("s"+i).textContent=t.big;$("d"+i).textContent=t.text;
+    $("p"+i).className="pl"+(!over&&P===i?" on":"");$("p"+i).style.borderLeft="8px solid "+(i?sd[i].color:"#d9d5ca");
+    $("n"+i).textContent=names[i]}
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)st=resultText(S);
+  else if(!humanTurn())st=names[P]+" to move (computer thinking…)";
+  else if(S.placed===0)st=names[P]+" to move: place "+allowText(S)+(VAR===0&&S.N===3?" (catch-up bonus)":"")+".";
+  else if(VAR===0)st=names[P]+": "+S.placed+" stone"+(S.placed>1?"s":"")+" placed; place another (up to "+S.N+") or press End turn.";
+  else st=names[P]+": place "+(S.N-S.placed)+" more stone"+(S.N-S.placed>1?"s":"")+"."+(lastOnly?" The last stone must leave the two largest groups different in size.":"");
+  $("status").textContent=st;
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT;
+  $("endt").hidden=!(canAct&&VAR===0&&S.placed>=S.mn&&S.placed<S.N);$("endt").disabled=lock;
+  $("pass").hidden=!(canAct&&VAR===1&&S.placed===0);$("pass").disabled=lock;
+}
+function play(ns){hist.push(ns);redo=[];note="";render();maybeAI()}
+function click(i){
+  if(over||busy||sim||browsing()||!humanTurn())return;
+  var s=cur(),S=s.S;note="";
+  if(S.b[i])note="That cell is already taken.";
+  else if(VAR===1&&S.placed===S.N-1&&!S.lastOK(i)){
+    note="Not there: the largest groups would be the same size after this turn.";
+    if(!legal(S).length)note+=" No cell works, so press Undo and place your earlier stones differently, or pass."}
+  else{play(step(s,i));return}
+  render()}
+function maybeAI(){
+  if(over||sim||!aiMode()||cur().S.w>=0||cur().S.turn===+$("side").value)return;
+  busy=true;render();
+  setTimeout(function(){
+    var seq=aiTurn(cur());busy=false;
+    if(seq.length){seq.forEach(function(x){hist.push(x)});redo=[]}
+    render();maybeAI()},60)}
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+function li(x){return"<li>"+x+"</li>"}
+$("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+$("side").innerHTML=GAME.sides.map(function(x,i){return'<option value="'+i+'">You are '+x.name+(i?"":" (first)")+'</option>'}).join("");
+$("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
+$("new").onclick=start;$("sim").onclick=runSim;$("showHL").onchange=render;
+$("endt").onclick=function(){var s=cur();if(!over&&!busy&&!sim&&!browsing()&&humanTurn()&&VAR===0&&s.S.placed>=s.S.mn&&s.S.placed<s.S.N)play(step(s,END))};
+$("pass").onclick=function(){var s=cur();if(!over&&!busy&&!sim&&!browsing()&&humanTurn()&&VAR===1&&s.S.placed===0)play(step(s,PASS))};
+$("mode").onchange=$("side").onchange=$("size").onchange=$("vr").onchange=start;
+// Undo: one stone in two-player mode or in the middle of your own turn; otherwise back to the start of your previous turn
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  var mid=cur().S.placed>0&&humanTurn();
+  redo.push(hist.pop());
+  if(aiMode()&&!mid)while(hist.length>1&&!humanStart(cur()))redo.push(hist.pop());
+  over=false;note="";render();maybeAI()};
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  hist.push(redo.pop());
+  if(aiMode())while(redo.length&&cur().S.w<0&&!humanStart(cur())&&!(humanTurn()&&cur().S.placed>0))hist.push(redo.pop());
+  note="";render()};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+start();
+})();
+
+document.getElementById("hardT").onchange=function(){this.value=hardSecs()};
+</script>
+</body>
+</html>
