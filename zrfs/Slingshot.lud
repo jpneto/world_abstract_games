@@ -1,0 +1,573 @@
+
+// * Slingshot by Phil Leduc, coded October 21, 2026 ***********************************************************************************
+
+(define "DiagonalNESW"
+    // Detrmine sites on a NE to SW diagonal, '/', that includes the given site, #1.
+    // #1 = Second Custodial Piece Site = (to)
+    (union (sites Direction from:#1 NE included:True) (sites Direction from:#1 SW))
+)
+
+(define "DiagonalSENW"
+    // Detrmine sites on a SE to NW diagonal, '\', that includes the given site, #1.
+    // #1 = Second Custodial Piece Site = (to)
+    (union (sites Direction from:#1 SE included:True) (sites Direction from:#1 NW))
+)
+
+(define "StackOntoOpponentPiece"
+    // Add a Mover piece onto an Enemy lone piece, stack size = 1. 
+    // #1 = Target Piece Site = (to)
+    (move Add
+        (piece (id "disc" Mover)) 
+        (to (sites Occupied by:Enemy )
+            if:(= (size Stack at:(to)) 1)
+        ) 
+        stack:True
+    )
+)
+
+(define "IsValidCP1forOrthogonal"
+    // Check if there is an empty square that is two squares in the given direction, #2, 
+    // from the given site, #1, and if there is a Enemy piece on the column or row, 
+    // #4 and #5, adjacent to the given site in the given direction.
+    // #1 = First Custodial Piece Site = (to)
+    // #2 = Direction = E | W | N | S
+    // #3 = Side of Board = Right | Left | Top | Bottom
+    // #4 = Target line type = Column | Row
+    // #5 = Target line type (lowercase) = column | row
+    (and {
+        // Truncate sites that cannot possibly have an empty square in the given
+        // direction. These are the two rows or column along the given sides 
+        (is In #1 (difference (sites Board)(expand (sites #3))))
+        (is Empty (ahead #1 steps:2 #2))
+        (>= (count Sites in:
+                (intersection {
+                    (sites Occupied by:Enemy)
+                    (sites #4 (#5 of:(/ (+ #1 (ahead #1 steps:2 #2))2)) ) 
+                })
+            )
+            1
+        )
+    })
+)
+
+(define "IsValidCP1forDiagonal"
+    // Check if there is an empty square that is two squares in the given direction, #2, 
+    // from the given site, #1, and if there is a Enemy piece on the perpendicular
+    // diagonal, #3, adjacent to the given site and the given direction.
+    // #1 = First Custodial Piece Site = (to)
+    // #2 = Direction to second CP = NE | | SW | NW | SE
+    // #3 = Diagonal macro name - the target line perpendicular to #2 above
+    // #4 = Side of Board = Top | Bottom
+    // #5 = Side of Board = Right | Left
+
+    (and {
+        (is In #1
+            // Truncate sites that cannot possibly have an empty square in the given
+            // direction. These are the two rows or column along the given sides 
+            // of the board. 
+            (difference 
+                (sites Board)
+                (expand (union (sites #4) (sites #5)))
+            )
+        )
+        (is Empty (ahead #1 steps:2 #2))
+        (>= (count Sites in:
+                (intersection {
+                    (sites Occupied by:Enemy)
+                    ("#3" (/ (+ #1 (ahead #1 steps:2 #2)) 2))
+                })
+            )
+            1
+        )
+    })
+)
+
+(define "Place1stCustodialPiece"
+    // Move type 1: Place first custodial piece on an empty square that meets requirements.
+    (move Add
+        (piece (id "disc" Mover)) 
+        (to (sites Empty)
+            if:(or {
+                    // Check if there is an empty square two squares to the E, and 
+                    // if there is a Enemy piece on the perpendicular, vertical, column 
+                    // between the two sites, (to) and the empty site.
+                    ("IsValidCP1forOrthogonal" (to) E Right Column column)
+                    // Check if there is an empty square two squares to the W of (to), and 
+                    // if there is a Enemy piece on the perpendicular column between
+                    // the two sites, (to) and the empty site.
+                    ("IsValidCP1forOrthogonal" (to) W Left Column column)
+                    // Check if there is an empty square two squares to the N of (to), and 
+                    // if there is a Enemy piece on the perpendicular, horizontal,
+                    // row between the two sites, (to) and the empty site.
+                    ("IsValidCP1forOrthogonal" (to) N Top Row row)
+                    // Check if there is an empty square two squares to the S of (to), and 
+                    // if there is a Enemy piece on the row between the two sites.
+                    ("IsValidCP1forOrthogonal" (to) S Bottom Row row)
+                    // Check if there is an empty square two squares to the NE of (to), and 
+                    // if there is a Enemy piece on the perpendicular, SE to NW, diagonal
+                    // between the two sites.
+                    ("IsValidCP1forDiagonal" (to) NE DiagonalSENW Top Right)
+                    // Check if there is an empty square two squares to the SW of (to), and 
+                    // if there is a Enemy piece on the perpendicular, SE to NW diagonal
+                    // between the two sites.
+                    ("IsValidCP1forDiagonal" (to) SW DiagonalSENW Bottom Left)
+                    // Check if there is an empty square two squares to the NW of (to), and 
+                    // if there is a Enemy piece on the perpendicular, NE to SW, diagonal 
+                    // between the two sites.
+                    ("IsValidCP1forDiagonal" (to) NW DiagonalNESW Top Left)
+                    // Check if there is an empty square two squares to the SE of (to), and 
+                    // if there is a Enemy piece on the perpendicular, NE to SW, diagonal
+                    // between the two sites.
+                    ("IsValidCP1forDiagonal" (to) SE DiagonalNESW Bottom Right)
+                })
+        )
+        stack:True  
+        (then 
+            (and {
+                (set Var "MoveType" 2)
+                (set Var "CP1" (last To))
+                (moveAgain)
+            })
+        )
+    )
+)
+
+(define "Place2ndCustodialPiece"
+    // Move type 2: Place a piece exactly two away from the first placed piece
+    // and which has a horizontal, vertical, or diagonal target line between them.
+    (move Add
+        (piece (id "disc" Mover)) 
+        (to (sites Empty)
+            if:(and {
+                (is In (to) (sites Around (var "CP1") distance:2))
+                (or {
+                    (and {
+                        // Has a perpendicular vertical line, slope '|'
+                        (= (column of:(var "CP1")) (column of:(to)) )
+                        (>= (count Sites in:
+                                (intersection 
+                                    (sites Occupied by:Enemy)
+                                    (sites Row (row of:(/ (+ (var "CP1") (to)) 2)))
+                                )
+                            )
+                        1)
+                    })
+                    (and {
+                        // Has a perpendicular, horizontal line, slope '-'
+                        (= (row of:(var "CP1")) (row of:(to)) )
+                        (>= (count Sites in:
+                                (intersection 
+                                    (sites Occupied by:Enemy)
+                                    (sites Column (column of:(/ (+ (var "CP1") (to)) 2)))
+                                )
+                            )
+                        1)
+                    })
+                    (and {
+                        // If diagonal slope is 1 '/'
+                        (or
+                            (and 
+                                (< (column of:(var "CP1")) (column of:(to)))
+                                (< (row of:(var "CP1")) (row of:(to)))
+                            )
+                            (and 
+                                (< (column of:(to)) (column of:(var "CP1")))
+                                (< (row of:(to)) (row of:(var "CP1")))
+                            )
+                        )
+                        (>= (count Sites in:
+                                (intersection 
+                                    (sites Occupied by:Enemy)
+                                    ("DiagonalSENW" (/ (+ (var "CP1") (to)) 2))
+                                )
+                            )
+                        1)
+                    })
+                    (and {
+                        // If diagonal slope is -1 '\'
+                        (or
+                            (and 
+                                (< (column of:(var "CP1")) (column of:(to)))
+                                (> (row of:(var "CP1")) (row of:(to)))
+                            )
+                            (and 
+                                (< (column of:(to)) (column of:(var "CP1")))
+                                (> (row of:(to)) (row of:(var "CP1")))
+                            )
+                        )
+                        (>= (count Sites in:
+                                (intersection 
+                                    (sites Occupied by:Enemy)
+                                    ("DiagonalNESW" (/ (+ (var "CP1") (to)) 2))
+                                )
+                            )
+                        1)
+                    })
+                })
+            })
+        ) 
+        stack:True  
+        (then 
+            (and {
+                (set Var "MoveType" 3)
+                (set Var "CP2" (last To))
+                (moveAgain)
+            })
+        )
+    )
+)
+
+(define "ReplaceTargetPiece"
+    // Move type 3: Replace an opponent piece that is on the target line that runs between
+    // the two previously selected Custodial Points, CP1 and CP2.
+    (move Add
+        (piece (id "disc" Mover)) 
+        (to (sites Occupied by:Enemy)
+            if:(or {
+                // Vertical TARGET line, slope '|'
+                (and {
+                    (= (row of:(var "CP1")) (row of:(var "CP2")) )
+                    (is In (to) 
+                            (intersection 
+                                (sites Occupied by:Enemy)
+                                (sites Column (column of:(/ (+ (var "CP1") (var "CP2")) 2)))
+                            )
+                    )
+                })
+                // Horizontal TARGET line, slope '-'
+                (and {
+                    (= (column of:(var "CP1")) (column of:(var "CP2")) )
+                    (is In (to) 
+                            (intersection 
+                                (sites Occupied by:Enemy)
+                                (sites Row (row of:(/ (+ (var "CP1") (var "CP2")) 2)))
+                            )
+                    )
+                })
+                // SE to NW Diagonal TARGET line, slope '/'
+                (and {
+                    (or
+                        (and 
+                            (< (column of:(var "CP1")) (column of:(var "CP2")))
+                            (< (row of:(var "CP1")) (row of:(var "CP2")))
+                        )
+                        (and 
+                            (< (column of:(var "CP2")) (column of:(var "CP1")))
+                            (< (row of:(var "CP2")) (row of:(var "CP1")))
+                        )
+                    )
+                    (is In (to) 
+                            (intersection 
+                                (sites Occupied by:Enemy)
+                                ("DiagonalSENW" (/ (+ (var "CP1") (var "CP2")) 2))
+                            )
+                    )
+                })
+                // NE to SW Diagonal TARGET line, slope '\''
+                (and {
+                        (or
+                            (and 
+                                (< (column of:(var "CP1")) (column of:(var "CP2")))
+                                (> (row of:(var "CP1")) (row of:(var "CP2")))
+                            )
+                            (and 
+                                (< (column of:(var "CP2")) (column of:(var "CP1")))
+                                (> (row of:(var "CP2")) (row of:(var "CP1")))
+                            )
+                        )
+                    (is In (to) 
+                            (intersection 
+                                (sites Occupied by:Enemy)
+                                ("DiagonalNESW" (/ (+ (var "CP1") (var "CP2")) 2))
+                            )
+                    )
+                })
+                })
+
+            (apply (remove (to)))
+        )
+         stack:True  
+        (then 
+            (set Var "MoveType" 1)
+        )
+    )
+)
+
+// NoteInfo is an excellent way to get site and count
+// information.
+// (note ([player:<int>] | [player:<roleType>]) (<string> (<int> |
+// <intArrayFunction> | <floatFunction> | <boolean> | <region> |
+// <rangeFunction> | <direction> | <graphFunction>) ([to:<player>]
+// ([to:<roleType>]))
+// NoteInfo should be invoked within a (then...) *non-decision* block.
+// NoteInfo displays data that has already been determined due to a decision block of code.
+(define "NoteInfo"
+    (and {
+        (note (sites Occupied by:Next))
+        (forEach Site (sites Occupied by:Next)
+            (and {
+                (note (site)) 
+                // (note (column of:(site)))
+                (note (size Stack at:(site)))
+            })
+        )
+    })
+)
+
+// ***********************************************
+
+(game "Slingshot" 
+    (players 2) 
+    (equipment { 
+        (board (square <Board:bsize>))
+
+        (hand Each size:1)
+
+        (piece "disc" Each) 
+
+        (regions P1 {(sites Side N) (sites Side S) })
+        (regions P2 {(sites Side W) (sites Side E) })
+
+    }) 
+
+    (rules
+        <Setup:Random> 
+        // (start {
+        //     (place Random (sites Empty) {"disc2"} count:2) 
+        // })
+
+        (play 
+            (or {
+                // If selected, manually set up the board with two second player's pieces
+                <Setup:Manual>
+                // (if (< (count Pieces All) 2)
+                // //  /*** Add two pieces to any empty squares.***
+                //     (move Add
+                //         (piece (id "disc" P2)) 
+                //         (to (sites Empty )) 
+                //         stack:True
+                //     )
+                // )
+
+                // Move type 1: Place a custodial piece provided it can be used to target an opponent piece.
+                (if (<= (var "MoveType") 1)
+                        "Place1stCustodialPiece"
+                    (then
+                        // Clear the turn completed flag, meaning all 3 peices of a pleyer's 
+                        // turn have not been placed yet. The flag is set to 1, after all
+                        // three pieces are placed. it is used to prevent a win after only
+                        // only one or two pieces are placed. A player must finish a turn
+                        // before a win can be declared.
+                        (set Var "TurnCompleted" 0)
+                    )
+                )
+
+                // Move type 2: Place a 2nd custodial piece.
+                (if (= (var "MoveType") 2)
+                    "Place2ndCustodialPiece"
+                )
+
+                // Move type 3: Replace a targeted piece with an oen piece.
+                (if (= (var "MoveType") 3)
+                    "ReplaceTargetPiece"
+                    (then 
+                        (and {
+                            // Set flag indicating all 3 slingshot pieces have been placed.
+                            (set Var "TurnCompleted" 1)
+                            // If the next player cannot make a slingshot move, start the
+                            // game resolution phase.
+                            (if (no Moves Next) 
+                                (set Var "MoveType" 4)
+                            )
+                        })
+                    )
+                )
+
+                // Move type 4: .
+                (if (= (var "MoveType") 4)
+                    ("StackOntoOpponentPiece" (to))
+                    (then
+                        (if (not (is Connected Orthogonal Mover))
+                            (forEach Site (sites Occupied by:Mover top:True)
+                                (if (= 2 (size Stack at:(site)))
+                                    (and {
+                                        (remove (site) level:0) 
+                                        (if (is Next P1)
+                                            (add (piece "disc1") (to (site)))
+                                            (add (piece "disc2") (to (site)))
+                                        )
+                                    })
+                                )
+                            )
+                        )
+                    )
+                )
+            })
+        )
+        
+        (end {
+            (if (and (= (var "TurnCompleted") 1) (is Connected Orthogonal Mover)) (result Mover Win)  )
+        })
+    )
+)
+
+// *****************************************************
+
+(option "Setup" <Setup> args:{ <Manual> <Random> }
+    {
+        (item "Manual*"      
+            <            
+            (if (< (count Pieces All) 2)
+                // Add two pieces to any empty squares.
+                (move Add
+                    (piece (id "disc" P2)) 
+                    (to (sites Empty )) 
+                    stack:True
+                )
+            )
+            >
+            // No random set up code needed.            
+            <
+            >
+            "Manual Setup"
+        )*  
+        (item "Random"      
+            // No manual set up code needed.
+            <
+            >
+            <
+            (start {
+                (place Random (sites Empty) {"disc2"} count:2) 
+            })
+            >
+            "Random Setup"
+        )
+    }
+)  
+(option "Board Size" <Board> args:{ <bsize> } 
+    {
+    (item   "5x5" 
+            <5>
+            "Board dimensions 5x5")
+    (item   "7x7" 
+            <7>
+            "Board dimensions 7x7")
+    (item   "8x8" 
+            <8>
+            "Board dimensions 8x8")
+    (item   "9x9*" 
+            <9>
+            "Board dimensions 9x9")*
+    (item   "11x11" 
+            <11>
+            "Board dimensions 11x11")
+    }
+)
+
+(option "Colors" <Theme> 
+    args: {<PhaseC0> <PhaseC1>  <Player1> <Stroke1>  <Player2> <Stroke2>}
+
+    {
+        (item "Black-Teal*"
+            <(colour "#d0e0c3")> <(colour "#ffffff")> 
+            <(colour "#1f363d")> <(colour "#1f363d")> 
+            <(colour "#05a4a4")> <(colour "#05a4a4")> 
+            "Black and Teal"
+        )*
+        (item "Blue-Red" 
+            <(colour "#ced4da")> <(colour "#ffffff")>
+            <(colour "#2274a5")> <(colour "#2274a5")> 
+            <(colour "#c81d25")> <(colour "#c81d25")>
+            "Blue and Red"
+        )
+        (item "Green-Blue" 
+            <(colour "#d0e0c3")> <(colour "#ffffff")> 
+            <(colour "#05668d")> <(colour "#05668d")> 
+            <(colour "#02c39a")> <(colour "#02c39a")> 
+            "Green and Blue"
+        )
+        (item "Orange-Red" 
+            <(colour "#fad58e")> <(colour "#ffffff")> 
+            <(colour "#780116")> <(colour "#888888")> 
+            <(colour "#db7c26")> <(colour "#888888")> 
+            "Orange and Red"
+        )
+        (item "Orange-Black" 
+            <(colour "#e9c46a")> <(colour "#ffffff")> 
+            <(colour "#264653")> <(colour "#264653")> 
+            <(colour "#e76f51")> <(colour "#e76f51")> 
+            "Orange and Black"
+        )
+        (item "Red-Green" 
+            <(colour "#b2e6e3")> <(colour "#fdfdff")> 
+            <(colour "#26a269")> <(colour "#26a269")> 
+            <(colour "#e01b24")> <(colour "#e01b24")>
+            "Red and Green"
+        )
+        (item "Black-White"
+            <(colour "#ced4da")> <(colour "#ffffff")>
+            <(colour "#1f363d")> <(colour "#ffffff")> 
+            <(colour "#ffffff")> <(colour "#1f363d")> 
+            "Black and White"
+        )
+    }
+)
+
+(metadata 
+    
+    (info
+        {
+        (description "Slingshot is a traverse connection game played on a 9 x 9 checkerboard, for two players. The game mechanics include the use of a pie rule, opposing traverse goals, and remote custodial flipping. Game play is tense as both players multi-task trying to build their connection path and disrupt their opponent."
+        )
+
+        (rules "Slingshot is played in up to three phases: setup, movement, and possibly stalemate resolution.
+
+        Black's goal is to create an orthogonally connected path from the top to bottom of the board. Teal's goal is to orthgonally connect the left and right sides of the board.
+
+        In the setup phase, either player places two teal pieces on any empty two squares. The other player decides who will play first using the black pieces. Movement turns then alternate.
+
+        In the movement phase, on a turn, a player targets an opponent piece and places two pieces on either side of a line of squares containing the target and then replaces the target with a third pieces. If a side-to-side connection path is completed the active player wins.
+
+        If a player in unable to place all three slingshot singleton pieces, none are placed, and the stalemate resolution phase begins. 
+        
+        In the stalemate resolution phase, on a turn, the active player stacks a piece on top of an opponent piece. Stacks can be used by either player to complete a path. The first player to complete a path composed of singletons and stacks wins."
+        ) 
+
+        (source "<a href=\"https://sites.google.com/site/theowlsnest02/home/slingshot\" target=\"_blank\" class=\"style1\" style=\"color: #0000EE\" />The Owl's Nest</a>")
+        (version "1.3.13")
+        (classification "board/space/territory")
+        (credit "Phil Leduc")
+        (author "Phil Leduc")
+        // Web published 10-09-1026
+        (date "10-09-2026")
+        }
+    )
+
+    (graphics {
+        (board Checkered)
+        (board Colour Phase0 <Theme:PhaseC0>)
+        (board Colour Phase1 <Theme:PhaseC1>)
+        (board Style ConnectiveGoal)
+        (board StyleThickness OuterEdges 0.6)
+
+        (piece Scale P1 "disc" 0.85)
+        (piece Scale P2 "disc" 0.85)
+
+        (player Colour P1 <Theme:Player1>)
+        (player Colour P2 <Theme:Player2>)
+
+        (piece Colour P1 "disc" strokeColour:<Theme:Stroke1>)
+        (piece Colour P2 "disc" strokeColour:<Theme:Stroke2>)
+
+    })
+
+    // (ai 
+    //     "Slingshot_ai"
+    // )
+    (ai
+        (bestAgent "Alpha-Beta")
+        (heuristics 
+            (score)
+        )
+    )
+)
