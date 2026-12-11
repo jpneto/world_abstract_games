@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rampart</title>
+<meta name="claude:search" content="Rampart is an abstract strategy board game played in the browser against other people or the computer at Easy, Medium or Hard level. Click points or stones on the Go board to place a stone or remove a dead group; the page shows the rules, board coordinates, move history with undo and redo, and a computer-vs-computer simulation tool.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--cell:#dfe3cf;--edge:#b9bfa3;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1080px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:860px){.layout{grid-template-columns:minmax(0,600px) minmax(300px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:100%;max-width:600px;margin:0 auto;touch-action:manipulation}
+#board .sl{cursor:pointer}
+#board .sl .pv{opacity:0;transition:opacity .08s}
+#board .sl:hover .pv{opacity:.55}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+</style>
+
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend">Click an empty point next to one of your stones to place a stone there. Click any stone of a dead enemy group to remove that whole group (this uses your turn). Red crosses mark the stones that make a group dead. A gold ring marks the last stone placed; dashed gold circles mark the points of the last group removed.</p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="size" aria-label="Board and setup"><option value="11" selected>11×11 (official)</option><option value="13">13×13 (official)</option><option value="13a">13×13 alternative setup</option></select>
+</div>
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <label class="f" title="Maximum thinking time per move for the Hard level, 1 to 60 seconds">Hard time (s) <input id="hardT" type="number" min="1" max="60" step="1" value="5"></label>
+  <select id="side" aria-label="Your side"></select>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+  <label class="f"><input type="checkbox" id="showHL" checked> Show highlights</label>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="status" aria-live="polite"></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening moves <input id="simR" type="number" min="0" max="20" value="4"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+// the Hard level's thinking time comes from the "Hard time (s)" box: 1 to 60 seconds (an empty or invalid box means 5)
+function hardSecs(){var e=document.getElementById("hardT"),v=e?parseFloat(e.value):5;if(!isFinite(v))v=5;return Math.max(1,Math.min(60,v))}
+function hardMs(){return hardSecs()*1000-300}   // 0.3 s kept back for drawing the move
+
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - Rampart rules: grow your groups one stone at a time, or remove a dead enemy group;
+                         a group is dead when one of its stones has no empty neighbour (and, on 11×11, touches an enemy stone)
+   2. ENGINE           - alpha-beta negamax with iterative deepening and a beam, a removal-only quiescence search;
+                         static estimate = live groups, threatened groups, safe growth points, nearer empty points; simulations
+   3. INTERFACE        - SVG Go board, click handling (place or remove), controls
+   Board: N×N points, point p = y*N+x, y=0 at the top. b[p]: 0 empty, 1 Black, 2 White.
+   Player 0 = Black (moves first), player 1 = White. Colour of player P = P+1.
+   A move is {t:"p", p} (place) or {t:"r", g:[points]} (remove a dead enemy group). A forced pass is folded into the
+   state as ps (the player who had to pass). A state is {b, turn, w: winner (-1 none), mv, ps, n}.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var N=11,NC,ADJ,BIG=false,SETUP="11";
+var SETUPS={
+  // [black points, white points] as [x, y], y=0 at the top
+  "11":function(){var B=[],W=[];[0,4,8].forEach(function(y){[0,4,8].forEach(function(x){B.push([x,y]);W.push([x+2,y+2])})});return[B,W]},
+  "13":function(){var B=[],W=[];[0,4,8,12].forEach(function(y){[2,6,10].forEach(function(x){B.push([x,y]);W.push([y,x])})});return[B,W]},
+  "13a":function(){var rows={0:"W.B.W",2:".W.B.",4:"B.W.B",6:".B.W.",8:"W.B.W",10:".W.B.",12:"B.W.B"},B=[],W=[];
+    for(var y in rows)for(var i=0;i<5;i++){var c=rows[y][i],x=i*3;if(c==="B")B.push([x,+y]);if(c==="W")W.push([x,+y])}return[B,W]}
+};
+var GAME={
+  title:"Rampart",
+  subtitle:function(){return "Corey L. Clark (2012). "+N+"×"+N+" Go board, "+(SETUP==="13a"?"alternative setup, ":"official setup, ")+(BIG?"large-board death rule":"small-board death rule")+". Grow your groups and clear the board of enemy groups."},
+  sides:[{name:"Black"},{name:"White"}],
+  rules:[
+  {h:"Board and setup",items:[
+    "Rampart is played on the points of a Go board. Each player starts with a fixed number of single stones: 9 each on 11×11, 12 each on 13×13. The rules also show an alternative 13×13 setup with 9 stones each.",
+    "A group is any set of orthogonally connected stones of one colour.",
+    "Black moves first."]},
+  {h:"A turn",items:[
+    "On your turn you must do exactly one of these:",
+    {t:"Place a stone",sub:["Put one of your stones on an empty point orthogonally next to one of your own stones. A stone may never start a new group: it must extend (or join) your existing groups."]},
+    {t:"Remove a dead enemy group",sub:["Take a whole dead enemy group off the board. This uses your whole turn, so you place no stone on that turn.",
+      "Removal is never automatic and never forced: you may leave a dead enemy group on the board for as long as you like.",
+      "You may never remove your own dead groups."]},
+    "You pass only when you have no legal move (this happens by itself). Passing is otherwise not allowed."]},
+  {h:"Life and death",items:[
+    "A group is dead if any one of its stones has no orthogonally adjacent empty point and has at least one enemy stone orthogonally adjacent.",
+    "On boards larger than 11×11 (here, both 13×13 setups) only the first condition applies: a stone with no adjacent empty point makes its group dead even when it touches no enemy stone.",
+    "Life and death are checked on the current position at any time, so a move can kill an enemy group and one of your own groups at once. A group that becomes dead can live again if removing an enemy group gives it an empty point.",
+    "A group you make dead cannot be removed until your following turn."]},
+  {h:"End",items:[
+    "You win when the board holds no enemy stones: clear the board of every enemy group. A game of Rampart cannot end in a draw."]}],
+  stats:function(s,i){var A=info(s.b),c=i+1;
+    return{big:A.live[c]+A.dead[c],text:"groups · "+A.stones[c]+" stones"+(A.dead[c]?", "+A.dead[c]+" dead":"")}},
+  describe:function(s){return evText(s)}
+};
+function build(){
+  NC=N*N;ADJ=[];var p,x,y;
+  for(p=0;p<NC;p++){x=p%N;y=(p/N)|0;var a=[];if(x>0)a.push(p-1);if(x<N-1)a.push(p+1);if(y>0)a.push(p-N);if(y<N-1)a.push(p+N);ADJ.push(a)}
+  GID=new Int16Array(NC);LIB=new Uint8Array(NC);ENA=new Uint8Array(NC);QQ=new Int16Array(NC);DA=new Int16Array(NC);DB=new Int16Array(NC);
+}
+function cn(p){return String.fromCharCode(97+p%N)+(N-((p/N)|0))}
+function nm(P){return GAME.sides[P].name}
+function hasNb(b,p,col){var a=ADJ[p];for(var i=0;i<a.length;i++)if(b[a[i]]===col)return true;return false}
+function stoneDead(b,p){   // the stone on p has no empty neighbour (and touches an enemy, on 11×11)
+  var a=ADJ[p],c=b[p],en=false,i,v;
+  for(i=0;i<a.length;i++){v=b[a[i]];if(!v)return false;if(v!==c)en=true}
+  return BIG||en;
+}
+// the group containing p, as a list of points
+function groupAt(b,p){var c=b[p],seen={},q=[p],h,i,a;seen[p]=1;
+  for(h=0;h<q.length;h++){a=ADJ[q[h]];for(i=0;i<a.length;i++)if(b[a[i]]===c&&!seen[a[i]]){seen[a[i]]=1;q.push(a[i])}}return q}
+function groupDead(b,g){for(var i=0;i<g.length;i++)if(stoneDead(b,g[i]))return true;return false}
+// all groups on the board: {id:[group of each point], gs:[{c, pts, dead}]}
+function groups(b){
+  var id=new Int16Array(NC).fill(-1),gs=[],p,h,i,a,q,c,d;
+  for(p=0;p<NC;p++)if(b[p]&&id[p]<0){c=b[p];q=[p];id[p]=gs.length;d=false;
+    for(h=0;h<q.length;h++){if(!d&&stoneDead(b,q[h]))d=true;a=ADJ[q[h]];for(i=0;i<a.length;i++)if(b[a[i]]===c&&id[a[i]]<0){id[a[i]]=gs.length;q.push(a[i])}}
+    gs.push({c:c,pts:q,dead:d})}
+  return{id:id,gs:gs};
+}
+function info(b){var G=groups(b),r={live:[0,0,0],dead:[0,0,0],stones:[0,0,0]};
+  G.gs.forEach(function(g){if(g.dead)r.dead[g.c]++;else r.live[g.c]++;r.stones[g.c]+=g.pts.length});return r}
+// legal moves of player P: removals first, then placements
+function legal(b,P){
+  var col=P+1,out=[],G=groups(b),p;
+  G.gs.forEach(function(g){if(g.dead&&g.c!==col)out.push({t:"r",g:g.pts})});
+  for(p=0;p<NC;p++)if(!b[p]&&hasNb(b,p,col))out.push({t:"p",p:p});
+  return out;
+}
+function count(b,col){var n=0;for(var p=0;p<NC;p++)if(b[p]===col)n++;return n}
+function newState(){
+  var b=new Uint8Array(NC),S=SETUPS[SETUP]();
+  S[0].forEach(function(q){b[q[1]*N+q[0]]=1});S[1].forEach(function(q){b[q[1]*N+q[0]]=2});
+  return{b:b,turn:0,w:-1,mv:null,ps:-1,n:0};
+}
+function doMove(s,m){
+  var b=s.b.slice(),P=s.turn,i;
+  if(m.t==="p")b[m.p]=P+1;else for(i=0;i<m.g.length;i++)b[m.g[i]]=0;
+  var ns={b:b,turn:1-P,w:-1,mv:{t:m.t,p:m.p,g:m.g,by:P},ps:-1,n:s.n+1};
+  if(m.t==="r"&&!count(b,2-P))ns.w=P;   // the opponent has no stones left
+  else if(!legal(b,ns.turn).length){   // forced pass (it cannot happen twice in a row, but guard it anyway)
+    ns.ps=ns.turn;ns.turn=P;if(!legal(b,P).length)ns.w=1-P;
+  }
+  return ns;
+}
+function evText(s){
+  if(!s.mv)return"";
+  var m=s.mv,t=nm(m.by)+" ";
+  if(m.t==="p")t+="placed at "+cn(m.p)+".";
+  else t+="removed a dead "+nm(1-m.by)+" group of "+m.g.length+" stone"+(m.g.length>1?"s":"")+(m.g.length<=4?" ("+m.g.map(cn).join(", ")+")":"")+".";
+  if(s.ps>=0)t+=" "+nm(s.ps)+" has no legal move and passes.";
+  if(s.w>=0)t+=" "+nm(1-s.w)+" has no stones left: "+nm(s.w)+" wins.";
+  return t;
+}
+
+/* ================================ 2. ENGINE ================================ */
+// Static estimate from the view of the player to move. For each colour:
+//   100 per live group (+2 per stone), 10 per dead group (it is a hostage at best),
+//   threatened live groups (a stone with one empty neighbour that the opponent can fill): heavy penalty when the opponent is to move,
+//   safe growth points (placements that do not kill one of your own groups): mobility, and a big penalty for having none,
+//   empty points nearer to your stones (territory).
+var GID,LIB,ENA,QQ,DA,DB,DEAD=0,nodes=0,TOK={},WIN=100000;
+function TO(){if(DEAD&&(++nodes&15)===0&&Date.now()>DEAD)throw TOK}
+function bfs(b,col,D){
+  var h=0,t=0,p,i,a,n;
+  for(p=0;p<NC;p++)if(b[p]===col){D[p]=0;QQ[t++]=p}else D[p]=999;
+  while(h<t){p=QQ[h++];a=ADJ[p];for(i=0;i<a.length;i++){n=a[i];if(!b[n]&&D[n]>D[p]+1){D[n]=D[p]+1;QQ[t++]=n}}}
+}
+function est(b,turn){
+  TO();
+  var p,i,a,v,c,h,t,q,ng=0,gc=[],gs=[],gd=[],S=[0,0,0];
+  // libs and enemy contact of every stone
+  for(p=0;p<NC;p++){c=b[p];if(!c)continue;a=ADJ[p];var l=0,e=0;for(i=0;i<a.length;i++){v=b[a[i]];if(!v)l++;else if(v!==c)e=1}LIB[p]=l;ENA[p]=e}
+  GID.fill(-1);
+  for(p=0;p<NC;p++)if(b[p]&&GID[p]<0){c=b[p];GID[p]=ng;h=0;t=0;QQ[t++]=p;var sz=0,d=false;
+    while(h<t){q=QQ[h++];sz++;if(!LIB[q]&&(BIG||ENA[q]))d=true;a=ADJ[q];for(i=0;i<a.length;i++)if(b[a[i]]===c&&GID[a[i]]<0){GID[a[i]]=ng;QQ[t++]=a[i]}}
+    gc.push(c);gs.push(sz);gd.push(d);ng++}
+  if(!ng)return 0;
+  var stn=[0,0,0];for(i=0;i<ng;i++){stn[gc[i]]+=gs[i];S[gc[i]]+=gd[i]?10:100+2*gs[i]}
+  if(!stn[1])return turn===0?-WIN:WIN;if(!stn[2])return turn===1?-WIN:WIN;
+  // empty points: threats, safe growth
+  var thr=new Float64Array(ng),mob=[0,0,0];
+  for(p=0;p<NC;p++){if(b[p])continue;a=ADJ[p];var nb1=0,nb2=0,emp=0;
+    for(i=0;i<a.length;i++){v=b[a[i]];if(v===1)nb1=1;else if(v===2)nb2=1;else emp++}
+    for(c=1;c<=2;c++){var mine=c===1?nb1:nb2,his=c===1?nb2:nb1;
+      // can the opponent (3-c) play here and kill a live group of c?
+      if(his)for(i=0;i<a.length;i++){q=a[i];if(b[q]===c&&LIB[q]===1&&!gd[GID[q]])thr[GID[q]]=1}
+      if(mine){   // is this a safe growth point for c?
+        var bad=(emp===0&&(BIG||his));
+        for(i=0;i<a.length&&!bad;i++){q=a[i];if(b[q]===c&&LIB[q]===1&&!gd[GID[q]]&&(BIG||ENA[q]))bad=true}
+        if(!bad)mob[c]++}
+    }
+  }
+  var tv=[[0,0],[0,0],[0,0]];   // the two largest threatened group values per colour
+  for(i=0;i<ng;i++)if(thr[i]){var val=100+2*gs[i],T=tv[gc[i]];if(val>T[0]){T[1]=T[0];T[0]=val}else if(val>T[1])T[1]=val}
+  var mover=turn+1;
+  for(c=1;c<=2;c++){
+    if(c===mover)S[c]-=.85*tv[c][1]+.15*tv[c][0];   // you can save one threatened group, not two
+    else S[c]-=.85*tv[c][0]+.3*tv[c][1];
+    S[c]+=1.5*Math.min(mob[c],25);if(!mob[c])S[c]-=c===mover?80:40;
+  }
+  bfs(b,1,DA);bfs(b,2,DB);
+  for(p=0;p<NC;p++)if(!b[p]){if(DA[p]<DB[p])S[1]+=.6;else if(DB[p]<DA[p])S[2]+=.6}
+  return mover===1?S[1]-S[2]:S[2]-S[1];
+}
+// quiescence: the player to move may also take a dead enemy group off the board
+function qs(s,d){
+  if(s.w>=0)return s.w===s.turn?WIN:-WIN;
+  var sp=est(s.b,s.turn);
+  if(d<=0)return sp;
+  var G=groups(s.b),col=s.turn+1,best=sp,i,v;
+  for(i=0;i<G.gs.length;i++){var g=G.gs[i];if(!g.dead||g.c===col)continue;
+    var ns=doMove(s,{t:"r",g:g.pts});v=ns.w>=0?WIN:(ns.turn===s.turn?qs(ns,d-1):-qs(ns,d-1));if(v>best)best=v}
+  return best;
+}
+function children(s){
+  var P=s.turn,ms=legal(s.b,P),out=[],i,ns,v;
+  for(i=0;i<ms.length;i++){ns=doMove(s,ms[i]);
+    v=ns.w>=0?(ns.w===P?WIN:-WIN):(ns.turn===P?est(ns.b,ns.turn):-est(ns.b,ns.turn));
+    out.push({m:ms[i],ns:ns,v:v})}
+  out.sort(function(x,y){return y.v-x.v});
+  return out;
+}
+function nega(s,d,al,be,K){
+  if(s.w>=0)return s.w===s.turn?WIN+d:-WIN-d;
+  if(d<=0)return qs(s,2);
+  var ms=children(s),i,v,best=-1e9;
+  if(!ms.length)return 0;
+  if(ms[0].v>=WIN)return WIN+d;
+  if(ms.length>K)ms.length=K;
+  for(i=0;i<ms.length;i++){var ns=ms[i].ns;
+    v=ns.w>=0?(ns.w===s.turn?WIN+d:-WIN-d):ns.turn===s.turn?nega(ns,d-1,al,be,K):-nega(ns,d-1,-be,-al,K);
+    if(v>best)best=v;if(best>al)al=best;if(al>=be)break}
+  return best;
+}
+var NOISE=[0,40,4,.5];
+function thinkMs(lv,simm){return simm?[0,0,250,500][lv]:lv===3?hardMs():[0,0,2700,0][lv]}
+function aiMove(s,simm){
+  var lv=+$("level").value,P=s.turn,ms,pick,i,v,best;
+  nodes=0;DEAD=0;
+  ms=children(s);if(!ms.length)return null;
+  ms.forEach(function(m){m.r=m.v+Math.random()*NOISE[lv]});
+  ms.sort(function(x,y){return y.r-x.r});
+  pick=ms[0];
+  if(lv===1||ms[0].v>=WIN)return pick;
+  DEAD=Date.now()+thinkMs(lv,simm);
+  var plan=lv===2?[[2,50,99],[3,20,12],[4,14,9],[5,10,7]]:[[2,80,99],[3,30,14],[4,20,12],[5,14,9],[6,12,8],[7,10,7],[8,8,6]];   // [depth, root beam, inner beam]
+  for(var k=0;k<plan.length;k++){
+    var d=plan[k][0],R=ms.slice(0,plan[k][1]),bp=null;best=-1e9;
+    try{
+      for(i=0;i<R.length;i++){var ns=R[i].ns;
+        v=ns.w>=0?(ns.w===P?WIN+d:-WIN):ns.turn===P?nega(ns,d-1,best,1e9,plan[k][2]):-nega(ns,d-1,-1e9,-best,plan[k][2]);
+        R[i].sv=v;v+=Math.random()*NOISE[lv];
+        if(v>best){best=v;bp=R[i]}
+      }
+      pick=bp;
+      ms=R.slice().sort(function(x,y){return y.sv-x.sv}).concat(ms.slice(plan[k][1]));   // best first for the next depth
+      if(best>=WIN)break;
+    }catch(e){if(e!==TOK)throw e;if(k===0&&bp)pick=bp;break}
+  }
+  DEAD=0;return pick;
+}
+var sim=null,LOCK=["size","mode","side","level","hardT","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast"];
+function runSim(){   // computer vs computer, to look for first/second-player advantage
+  if(sim){sim.stop=true;return}
+  var CAP=4*NC,me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
+      done=0,w=[0,0],un=0,len=0,g=newState(),lvName=$("level").options[$("level").selectedIndex].text,names=GAME.sides.map(function(x){return x.name});
+  LOCK.forEach(function(i){$(i).disabled=true});
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function finish(stopped){
+    sim=null;$("sim").textContent="Simulation";
+    ["size","mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";
+    var f=done?w[0]/done:0,mg=done?(196*Math.sqrt(f*(1-f)/done)).toFixed(1):"0";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games on "+$("size").options[$("size").selectedIndex].text+" at "+lvName+" level (computer vs computer, shortened thinking time), first "+RND+" moves random.\n"+
+      "First player ("+names[0]+") won "+pc(w[0])+" ("+w[0]+" games, margin ±"+mg+" points at 95% confidence). Second player ("+names[1]+") won "+pc(w[1])+" ("+w[1]+" games)."+
+      (done?" Average length "+(len/done).toFixed(0)+" moves.":"")+(un?" Unfinished: "+un+".":"");
+    render();
+  }
+  function stepSim(){
+    if(me.stop){finish(true);return}
+    var t0=Date.now(),m;
+    while(Date.now()-t0<40){
+      if(g.w>=0||g.n>=CAP){
+        if(g.w>=0){w[g.w]++;len+=g.n}else un++;
+        done++;g=newState();
+        if(done>=TOTALG){finish(false);return}
+        continue;
+      }
+      if(g.n<RND){var ls=legal(g.b,g.turn).filter(function(x){return x.t==="p"});g=doMove(g,ls[Math.floor(Math.random()*ls.length)]);continue}
+      m=aiMove(g,true);if(!m){g.n=CAP;continue}
+      g=m.ns;
+    }
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG+" (game "+(done+1)+", move "+g.n+")";
+    setTimeout(stepSim,0);
+  }
+  stepSim();
+}
+
+/* =============================== 3. INTERFACE =============================== */
+var hist,redo=[],view=null,over,busy,note="";
+var GOLD="#e0a800",HI="#e0491b",R=.47;
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";render();
+}
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if($("mode").value==="ai"){
+    j=k;while(j>=0&&j<Ln.length&&Ln[j].w<0&&Ln[j].turn!==+$("side").value)j+=dir;
+    if(j>=0&&j<Ln.length)k=j;
+  }
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";over=false;render();maybeAI();
+}
+function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").value}
+function start(){
+  SETUP=$("size").value;N=parseInt(SETUP,10);BIG=N>11;build();
+  $("gsub").textContent=GAME.subtitle();
+  hist=[newState()];redo=[];view=null;note="";$("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI();
+}
+function XX(p){return p%N}function YY(p){return (p/N)|0}
+function stone(x,y,P,op){
+  return'<circle cx="'+x+'" cy="'+y+'" r="'+R+'" fill="url(#'+(P?"gW":"gB")+')" stroke="'+(P?"#9aa0aa":"#000")+'" stroke-width=".02" filter="url(#fSh)" pointer-events="none"'+(op?' opacity="'+op+'"':'')+'/>';
+}
+function ring(x,y,col,r,dash){return'<circle cx="'+x+'" cy="'+y+'" r="'+r+'" fill="none" stroke="'+col+'" stroke-width=".08"'+(dash?' stroke-dasharray=".12 .08"':'')+' pointer-events="none"/>'}
+function cross(x,y){var d=.16;return'<path d="M'+(x-d)+' '+(y-d)+'L'+(x+d)+' '+(y+d)+'M'+(x+d)+' '+(y-d)+'L'+(x-d)+' '+(y+d)+'" stroke="'+HI+'" stroke-width=".09" stroke-linecap="round" pointer-events="none"/>'}
+function render(){
+  var br=browsing(),s=shown(),sd=GAME.sides,h=[],P=s.turn,i,p,x,y,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,HL=$("showHL").checked,
+      LX=N-1,M=1.25,W=LX+2*M,G=groups(s.b);
+  over=s.w>=0;
+  h.push('<svg viewBox="'+(-M)+' '+(-M)+' '+W+' '+W+'" role="img" aria-label="Rampart board">');
+  h.push('<defs><radialGradient id="gB" cx=".35" cy=".3" r=".75"><stop offset="0" stop-color="#6a6a6a"/><stop offset=".35" stop-color="#2a2a2a"/><stop offset="1" stop-color="#0a0a0a"/></radialGradient>'+
+    '<radialGradient id="gW" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#ffffff"/><stop offset=".55" stop-color="#eef0f4"/><stop offset="1" stop-color="#b9bec8"/></radialGradient>'+
+    '<linearGradient id="gWood" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#EDBE78"/><stop offset=".5" stop-color="#E6B26A"/><stop offset="1" stop-color="#DDA65C"/></linearGradient>'+
+    '<filter id="fGrain" x="0" y="0" width="1" height="1"><feTurbulence type="fractalNoise" baseFrequency=".9 .035" numOctaves="2" seed="7"/><feColorMatrix values="0 0 0 0 .45  0 0 0 0 .28  0 0 0 0 .1  0 0 0 .55 -.18"/><feComposite in2="SourceGraphic" operator="in"/></filter>'+
+    '<filter id="fSh" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx=".05" dy=".07" stdDeviation=".05" flood-color="#000" flood-opacity=".4"/></filter></defs>');
+  h.push('<rect x="'+(-M)+'" y="'+(-M)+'" width="'+W+'" height="'+W+'" rx=".2" fill="url(#gWood)" pointer-events="none"/>');
+  h.push('<rect x="'+(-M)+'" y="'+(-M)+'" width="'+W+'" height="'+W+'" rx=".2" fill="#fff" filter="url(#fGrain)" pointer-events="none"/>');
+  for(i=0;i<N;i++){h.push('<line x1="0" y1="'+i+'" x2="'+LX+'" y2="'+i+'" stroke="#6b4a22" stroke-width=".035" pointer-events="none"/>');
+    h.push('<line x1="'+i+'" y1="0" x2="'+i+'" y2="'+LX+'" stroke="#6b4a22" stroke-width=".035" pointer-events="none"/>')}
+  var so=N<13?2:3,st3=[so,(N-1)/2,N-1-so];
+  st3.forEach(function(a){st3.forEach(function(c){h.push('<circle cx="'+a+'" cy="'+c+'" r=".08" fill="#6b4a22" pointer-events="none"/>')})});
+  (function(){   // coordinates: letters = columns, numbers = rows, row 1 at the bottom
+    function lab(x,y,t){h.push('<text x="'+x+'" y="'+y+'" font-size=".34" text-anchor="middle" dominant-baseline="central" fill="#6b4a22" pointer-events="none">'+t+'</text>')}
+    for(var q=0;q<N;q++){var Lt=String.fromCharCode(97+q);lab(q,-.9,Lt);lab(q,LX+.9,Lt);lab(-.9,q,N-q);lab(LX+.9,q,N-q)}
+  })();
+  for(p=0;p<NC;p++)if(s.b[p])h.push(stone(XX(p),YY(p),s.b[p]-1));
+  if(HL){
+    G.gs.forEach(function(g){if(g.dead)g.pts.forEach(function(q){if(stoneDead(s.b,q))h.push(cross(XX(q),YY(q)))})});
+    if(s.mv){if(s.mv.t==="p")h.push(ring(XX(s.mv.p),YY(s.mv.p),GOLD,R+.02));else s.mv.g.forEach(function(q){if(!s.b[q])h.push(ring(XX(q),YY(q),GOLD,.3,true))})}
+  }
+  var canAct=!br&&!over&&humanTurn()&&!busy&&!sim,ok={};
+  if(canAct)for(p=0;p<NC;p++)if(!s.b[p]&&hasNb(s.b,p,P+1))ok[p]=1;
+  for(p=0;p<NC;p++){x=XX(p);y=YY(p);
+    h.push('<g class="sl" data-i="'+p+'">'+(HL&&ok[p]?'<g class="pv">'+stone(x,y,P)+'</g>':'')+'<rect x="'+(x-.5)+'" y="'+(y-.5)+'" width="1" height="1" fill="#000" fill-opacity="0"/></g>');
+  }
+  h.push('</svg>');
+  $("board").innerHTML=h.join("");
+  var names=sd.map(function(x){return x.name}),st;
+  for(i=0;i<2;i++){var tt=GAME.stats(s,i);$("s"+i).textContent=tt.big;$("d"+i).textContent=tt.text;
+    $("p"+i).className="pl"+(!over&&s.turn===i?" on":"")}
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)st="Game over: "+names[s.w]+" wins by clearing the board of "+names[1-s.w]+" stones.";
+  else if(!humanTurn())st=names[P]+" to move (computer thinking…)";
+  else{var rm=G.gs.filter(function(g){return g.dead&&g.c!==P+1}).length;
+    st=names[P]+" to move: place a stone next to one of your stones"+(rm?", or click a dead "+names[1-P]+" group to remove it ("+rm+" available)":"")+"."}
+  $("status").textContent=st;
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT;
+}
+function play(ns){hist.push(ns);redo=[];note="";render();maybeAI()}
+function click(p){
+  if(over||busy||browsing()||!humanTurn()||sim)return;
+  var s=cur(),col=s.turn+1,v=s.b[p];note="";
+  if(!v){
+    if(hasNb(s.b,p,col)){play(doMove(s,{t:"p",p:p}));return}
+    note="A new stone must touch one of your own stones: it may never start a new group.";
+  }else{
+    var g=groupAt(s.b,p),dead=groupDead(s.b,g);
+    if(v===col)note=dead?"That is your own dead group: you may never remove it.":"That point is taken.";
+    else if(!dead)note="That "+nm(v-1)+" group is alive, so it cannot be removed.";
+    else{play(doMove(s,{t:"r",g:g}));return}
+  }
+  render();
+}
+function maybeAI(){
+  if(over||$("mode").value!=="ai"||cur().turn===+$("side").value)return;
+  busy=true;render();
+  setTimeout(function(){
+    var m=aiMove(cur(),false);busy=false;
+    if(m){hist.push(m.ns);redo=[]}
+    render();maybeAI();
+  },60);
+}
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+function li(x){return"<li>"+(typeof x==="string"?x:"<b>"+x.t+"</b><ul>"+x.sub.map(li).join("")+"</ul>")+"</li>"}
+$("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+$("side").innerHTML=GAME.sides.map(function(x,i){return'<option value="'+i+'">You are '+x.name+(i?"":" (first)")+'</option>'}).join("");
+for(var i=0;i<2;i++)$("n"+i).textContent=GAME.sides[i].name;
+$("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
+$("showHL").onchange=function(){render()};
+$("new").onclick=start;$("sim").onclick=runSim;
+$("mode").onchange=$("side").onchange=$("size").onchange=start;
+function aiSide(){return $("mode").value==="ai"&&cur().turn!==+$("side").value}
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  hist.push(redo.pop());
+  while(redo.length&&aiSide())hist.push(redo.pop());
+  note="";render();
+};
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;note="";render();maybeAI();
+};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+start();
+})();
+
+document.getElementById("hardT").onchange=function(){this.value=hardSecs()};
+</script>
+</body>
+</html>
