@@ -1,0 +1,302 @@
+// Integrity - 
+// to prevent draws, your last piece of each type cannot be captured.
+//------------------
+// General Defines
+
+(define "StepIfIsAHop"
+ (step Orthogonal
+  (to 
+   if:(or
+    (and
+     (is In (from) (union (sites Empty) (sites {(var "Origin")}))) 
+     (not (is In (to) (sites Empty)))
+    )
+    (and
+     {
+      (is In (to) (sites Empty)) 
+      (not (is In (from) (union (sites Empty) (sites {(var "Origin")}))))
+     }
+)))))
+
+(define "FindAdditionalHopDestsFrom"
+ (forEach Value
+  (array
+   (sites To
+    (select 
+     (from  #1) //(difference (sites (values Remembered)) (sites (values Remembered "Dest")))) 
+     (to      
+      (intersection 
+       (difference
+        (sites Around (sites Around (from) Orthogonal includeSelf:True) Orthogonal)
+        (sites Around (from) Diagonal)
+       )
+       (sites Distance Orthogonal ("StepIfIsAHop") from:(from) (exact 2))
+      )
+      if:(and (is Empty (to)) (!= (to) (var "Origin")))
+  ))))
+  (if
+   (not (is In (value) (union (values Remembered "Dest") (values Remembered "New"))))
+   (remember Value "New" (value) unique:True)
+   (if
+    (not (is In (value) (values Remembered "Dest")))
+    (remember Value "Dest" (value) unique:True)
+))))   
+
+(define "HopToSamePhaseXorStepDiagonally" 
+ (forEach Site
+  (sites Occupied by:Mover)
+  (do
+   (set Var "Origin" (site))
+   next:(do
+    (seq
+     {
+      (set Var "NewCount" 0) 
+      (set Var "HopCount" 0)
+      ("FindAdditionalHopDestsFrom" (site))
+      (while
+       (and 
+        // no more to process.
+        (!= (var "NewCount") (count Sites in:(sites (values Remembered "New")))) 
+        // finiteness guarantee
+        (< (var "HopCount") (* 6 (count Cells)))
+       )
+       (seq
+        {
+         (set Var "NewCount" (count Sites in:(sites (values Remembered "New"))))
+         (set Var "HopCount" (+ 1 (var "HopCount")))
+         ("FindAdditionalHopDestsFrom"
+          (difference (sites (values Remembered "New")) (sites (values Remembered "Dest")))
+         )
+        }
+      ))
+      (forEach Value
+       (difference (values Remembered "New") (values Remembered "Dest"))
+       (remember Value "Dest" (value) unique:True)
+      )
+     }
+    ) 
+    next:(move
+     (from (site))
+     (to
+      (union
+       (sites Around (from) Diagonal if:(is Empty (to))) // the step move
+       (intersection 
+        (sites Phase (phase of:(from)))
+        (sites (values Remembered "Dest"))
+      ))
+      if:(!= (to) (from))
+     )
+     (then
+      (and
+       {
+        (forget Value "Dest" All)
+        (forget Value "New" All)
+       }
+  )))))
+  (then (and ("ScoreFor" P1) ("ScoreFor" P2)))
+))
+
+(define "ScoreFor"
+ (set Score #1 0
+  (then
+   (forEach Group Orthogonal if:(is In (to) (sites Occupied by:#1))
+    (addScore #1 
+     (-
+      0
+      (+
+       {
+        (^
+         (- ("CG" row (sites)) ("CG" row (difference (sites Occupied by:#1) (sites))))
+         2
+        )
+        (^
+         (-
+          (- ("CG" row (sites)) ("CG" row (difference (sites Occupied by:#1) (sites))))
+          (- ("CG" column (sites)) ("CG" column (difference (sites Occupied by:#1) (sites))))
+         )
+         2
+        )
+        (^
+         (- ("CG" column (sites)) ("CG" column (difference (sites Occupied by:#1) (sites))))
+         2
+        )
+       }
+)))))))
+
+(define "CG"
+ (/
+  (+
+   (results
+    from:#2
+    to:0
+    (#1 of:(from))
+  ))
+  (max 1 (count Sites in:#2))
+))
+
+(define "CaptureMove" 
+ (move 
+  (from (sites Occupied by:Mover))
+  (to 
+   (sites Around (from) Diagonal)
+   if:(and
+    (is Next (who at:(to))) // capture opponent's piece
+    (< 1 (count Pieces Next in:(sites Phase (phase of:(from))))) //if more than 1 on the board.
+   )
+   (apply (remove (to)))
+)))
+
+//-------------------------------------------
+(game "Integrity"
+ (players 2)
+ (equipment
+  {
+   <SetUp:board>  
+   (piece "Disc" Each)
+  }
+ )
+ (rules
+  (meta (no Repeat Positional))
+  (start
+   {
+    (place "Disc1" <SetUp:startP1>)
+    (place "Disc2" <SetUp:startP2>)
+   }
+  )
+  (play
+   (or
+    {
+     <Variant:captures>
+     ("HopToSamePhaseXorStepDiagonally")
+    }
+  ))
+  (end
+   {
+    (if 
+     (= (size Group at:(last To)) (count Pieces of:(who at:(last To))))
+     (result Next Loss)
+    )
+   }
+)))
+
+(define "Immortals"
+ (forEach (sites Occupied by:All) 
+  if:(= 1 (count Pieces of:(who at:(site)) in:(sites Phase (phase of:(site))))) 
+))
+
+//--------------------------------
+(option "Board Size" <SetUp> args:{ <board> <startP1> <startP2>} 
+ {
+  (item "Order 2 hexagon" 
+   <(board (trim (rotate 0 (remove (hex 4 5) cells:{47 44 25 18 4 0}))) use:Cell)> 
+   <{0 3 11 15 20 28 31 35 40}>
+   <{2 8 9 13 17 22 32 39 41}>
+   "Order 3 board")
+  (item "Order 3 hexagon" 
+   <(board (trim (rotate 0 (remove (hex 6 7) cells:{107..106 103..101 95 67 57..56 45..44 34 14 7..5 1..0}))) use:Cell)> 
+   <{0 3 9 12 20 27 35 46 54 65 68 75 78 83 88}>
+   <{2 8 14 17 18 25 29 37 48 56 72 79 82 87 89}>
+//   <{0 3 9 12 20 27 31 35 43 46 54 60 65 68 75 78 83 88}>
+//   <{2 8 14 17 18 25 29 33 37 40 48 56 61 72 79 82 87 89}>
+   "Order 3 board")
+  (item "Order 4 hexagon" 
+   <(board (trim (remove (hex 8 9) cells:{191..189 186..182 176..174 165 128 115..114 100..98 85..83 69..68 55 29 19..17 10..6 2..0})) use:Cell)>
+   <{0 3 9 18 21 42 67 78 92 117 130 133 141 149 154}>
+   <{2 8 17 26 29 30 55 69 80 105 137 140 148 153 155}>
+   "Order 4 board")
+  (item "Order v hexagon" <(board (trim (remove (hex 8 9) cells:{})) use:Cell)>  "Order 4 board")
+ }
+)
+
+(option "Variant" <Variant> args:{ <captures> }
+ {
+  (item "Standard" 
+   <("CaptureMove")>
+   "Captures are standard: 
+    -- They can be made only by a diagonal step.
+    -- A piece that is the last of its kind cannot be captured.
+   "
+  )
+  (item "No Captures"
+   <>
+   "This variant is played without any capturing moves.
+   "
+  )
+ }
+)
+
+(metadata
+ (info
+  {
+   (description "Integrity is a unification game on a diagonal, limping hex grid. with pieces that must stay on their own phase color starting on distant edges.
+   
+   This is a race game: First to unify wins.
+   
+   The pieces start grouped by player and kind with each group associated with a separate diagonal board edge.
+   Edge ownership alternates, so pieces of one kind start opposite the other player's pieces of the same kind.
+   
+   The game is always hot, meaning that one player can always finish first from a given position. But this does not mean that blocking and gambits do not play important roles.
+     
+    Capturing can be used to break the opponent's configurations, or to lure his pieces away. However the last piece of each kind is immortal, and so can be used to block and threaten, but it is also more likely to be needed for connecting your own pieces on other colors together.
+    
+   For games on larger boards with more than 5 pieces of each type, a player can also win by reducing the opponent to 2 immortals (i.e. singletons) while leaving more than 5 of the other cell color. Such games are excessively long and are not implemented here.
+   "
+   )    
+   (rules "Pieces on cells of the same color start in separate regions associated with alternating edges around the board. They step or jump, but they always end up on the same color as they started on.
+    
+    The goal is to bring all your pieces together into a single group across all the colors.
+        
+    Rules:
+    Start as shown.
+    On your turn you move one of your pieces.
+    The piece can either:
+    1. Move diagonally to any or the 6 nearest same color cell, if it is empty.
+    2. Capture an opponent's piece by replacement when moving to a diagonally adjacent cell.  
+    3. Make a series of orthogonal short hops over either player's pieces.
+    -- Each hop is directly across a single piece to an empty space. 
+    -- Hopping moves do not make captures.
+    -- The move must end on an empty cell of the same color as where it began.
+   
+    Capture Restriction: 
+    You are not allowed to capture the opponent's last piece of any color, which means that when a player has only one piece on a given color, that piece is immortal.
+   
+    A player wins as soon as he connects all his pieces in a single group. 
+    ----------------------------------------------------
+    
+    For completeness, the following rule is also implemented:
+    
+    Move Restriction:
+    Repeat board positions are not allowed (Super Ko).
+    (There is no valid reason for rational players to bump into this rule...)
+   "
+   )  
+   
+   (source "Author")
+   (version "1.3.14")
+   (classification "experimental")
+   (author "Dale Walton")
+   (credit "Dale Walton")
+   (date "2026-11-17")
+  } 
+ ) 
+ (graphics
+  {
+   (player Colour P1 (colour lightBlue))
+   (player Colour P2 (colour 173 29 39)) //Bronze))
+   (board Checkered) //Style Chess)
+   (board Background image:"Disc.svg" fillColour:(colour DarkGrey) scale:1.2)
+   (board Colour InnerEdges (colour DarkGrey))
+   (board Colour OuterEdges (colour DarkGrey))
+   (board Colour Phase0 (colour 190 180 170)) //(colour 200 190 180))
+   (board Colour Phase1 (colour 225 220 195))
+   (board Colour Phase2 (colour 255 245 215))
+   (piece Scale .8)
+   (show Score Never)
+   (show Symbol "Disc.svg" ("Immortals") fillColour:(colour Black) scale:1)
+  }
+ )
+ (ai (alphaBeta)
+  (heuristics (score))
+ )
+  
+)
