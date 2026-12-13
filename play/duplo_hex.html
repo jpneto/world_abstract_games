@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>DuploHex</title>
+<meta name="claude:search" content="DuploHex is an abstract connection board game, a Hex variant with discs and rings, played in the browser against other people or the computer at Easy, Medium or Hard level. Each turn you make one disc action and one ring action; the page shows the rules, board coordinates, move history with undo and redo, and a computer-vs-computer simulation tool.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#f1efe9;--ink:#211f1b;--mute:#6a655b;--hi:#f08a24;--panel:#fff;--line:#cfc8b8;--mat:#f7f7f5;--matl:#d9d9d6;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#17171a;--ink:#ecebe6;--mute:#a19d93;--panel:#222226;--line:#3d3b38;--mat:#e4e4e1;--matl:#9a9a96}}
+:root[data-theme="dark"]{--bg:#17171a;--ink:#ecebe6;--mute:#a19d93;--panel:#222226;--line:#3d3b38;--mat:#e4e4e1;--matl:#9a9a96}
+[hidden]{display:none!important}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1140px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:880px){.layout{grid-template-columns:minmax(0,740px) minmax(290px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.tog[aria-pressed="true"]{border-color:var(--hi);box-shadow:inset 0 0 0 1px var(--hi);font-weight:600}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px}
+.pl.on{border-color:var(--hi)}
+#status{min-height:3em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:100%;max-width:740px;margin:0 auto;touch-action:manipulation}
+#board polygon[data-i]{cursor:pointer}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+button.ctl.icon{padding:6px 9px;display:inline-flex;align-items:center}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;font-size:.9rem;color:var(--mute)}
+</style>
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend">Black connects the top and bottom edges (dark borders), White the left and right edges (light grey borders), with a chain of their discs or a chain of their rings. Each turn: one disc action and one ring action, in either order. Choose Disc or Ring, then click an empty cell to add a piece, or click one of your loose pieces and then a neighbouring cell to move it. The last turn is marked in gold and selections in orange (untick Show highlights to hide them).</p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="size" aria-label="Board size"><option value="6">6×6</option><option value="7" selected>7×7</option><option value="9">9×9</option><option value="11">11×11</option><option value="19">19×19</option></select>
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <label class="f" title="Maximum thinking time per move for the Hard level, 1 to 60 seconds">Hard time (s) <input id="hardT" type="number" min="1" max="60" step="1" value="5"></label>
+  <select id="side" aria-label="Your colour"><option value="0">You play White (moves first)</option><option value="1">You play Black</option></select>
+</div>
+<div class="bar">
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+  <button class="ctl" id="back" title="Take back the first action of this turn, or drop the selected piece">Cancel step</button>
+</div>
+<div class="bar" role="group" aria-label="Piece to play">
+  <span class="f">Piece:</span>
+  <button class="ctl tog" id="tD" aria-pressed="true">● Disc</button>
+  <button class="ctl tog" id="tR" aria-pressed="false">◯ Ring</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+  <label class="f"><input type="checkbox" id="showHL" checked> Show highlights</label>
+</div>
+<div class="score"><div class="pl" id="p0"><span id="n0"></span></div><div class="pl" id="p1"><span id="n1"></span></div></div>
+<div id="status" aria-live="polite"></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening turns <input id="simR" type="number" min="0" max="20" value="2"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details><summary>Rules</summary><ul id="rules"></ul></details>
+</aside>
+</div>
+</main>
+<script>
+// the Hard level's thinking time comes from the "Hard time (s)" box: 1 to 60 seconds (an empty or invalid box means 5)
+function hardSecs(){var e=document.getElementById("hardT"),v=e?parseFloat(e.value):5;if(!isFinite(v))v=5;return Math.max(1,Math.min(60,v))}
+function hardMs(){return hardSecs()*1000-300}   // 0.3 s kept back for drawing the move
+(function(){
+/* 1. GAME DEFINITION (rules, move generation)  2. ENGINE (computer, simulation)  3. INTERFACE (SVG board, clicks)
+   Board: N x N rhombus of hexagons, cell c = row*N + col.
+   State: {d: Uint8Array N*N discs (0 none, 1 White, 2 Black), r: Uint8Array N*N rings (same codes), turn: 0 White / 1 Black,
+           w: winner or -1, draw, lm: last turn, ply: turns played}.
+   A cell holds nothing, a disc, a ring, or a ring with a disc inside (fixed for the rest of the game).
+   Action: {t:"d"|"r" (disc or ring), f: cell moved from or -1 for an added piece, c: target cell, fb: true for the
+            "no legal action" fallback (a disc added onto a ring, or a ring added around a disc)}.
+   Move (one turn): {a:[actions]}: White's opening turn has one action; every later turn one disc action and one ring action
+   in either order (an action type with no legal option at its moment is skipped). */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var N=7,NB,DA,DB,CS,QB,QL=[0,0,0,0,0],INF=99999,
+    HR=[-1,-1,0,0,1,1],HC=[0,1,-1,1,-1,0];     // hex neighbours: NW, NE, W, E, SW, SE
+var NAMES=["White","Black"],PART={d:"disc",r:"ring"};
+function setN(n){N=n;NB=[];
+  for(var c=0;c<n*n;c++){var r=c/n|0,k=c%n,a=[],d,rr,kk;
+    for(d=0;d<6;d++){rr=r+HR[d];kk=k+HC[d];if(rr>=0&&rr<n&&kk>=0&&kk<n)a.push(rr*n+kk)}
+    NB[c]=a}
+  DA=new Int32Array(n*n);DB=new Int32Array(n*n);CS=new Int32Array(n*n);
+  QB=[0,1,2,3,4].map(function(){return new Int32Array(n*n*8)})}
+function cn(c){return String.fromCharCode(97+c%N)+((c/N|0)+1)}
+var GAME={
+  title:"DuploHex",
+  subtitle:"Hex with discs and rings (José Manuel Astilleros García-Monge, 2015). Each turn, one disc action and one ring action. Connect your sides with either kind of piece.",
+  rules:[
+  {h:"Board and pieces",items:["Played on a Hex board (a rhombus of hexagons), 7×7 as in the published game; 6×6, 9×9 (deluxe edition), 11×11 and 19×19 are also available.",
+    "Each player has discs and rings of their colour, White or Black (here the supply never runs out). Black owns the top and bottom edges (dark borders), White the left and right edges (light grey borders).",
+    "A cell can hold a disc, a ring, or a ring with a disc inside. Pieces are never stacked otherwise."]},
+  {h:"A turn",items:[
+    "The board starts empty. White opens by adding one piece (a disc or a ring) to any cell.",
+    "From then on, starting with Black, each player on their turn makes one action with a disc and one action with a ring, in either order. Passing is not allowed.",
+    "Disc action: add one of your discs to an empty cell, or move one of your discs already on the board into a neighbouring ring of either colour (that ring must be empty).",
+    "Ring action: add one of your rings to an empty cell, or move one of your rings already on the board onto a neighbouring disc of either colour, so the ring surrounds it (that disc must not be inside a ring already).",
+    "A ring with a disc inside can never be moved again, neither the ring nor the disc.",
+    "If you cannot make a legal disc action, you must instead add one of your discs inside any empty ring on the board (anywhere); if you cannot make a legal ring action, you must add one of your rings around any loose disc on the board."]},
+  {h:"Winning",items:[
+    "The game ends the moment a player forms an unbroken chain of their own discs, or of their own rings, linking their two edges. A disc inside a ring counts for the disc's owner's disc chain and the ring's owner's ring chain.",
+    "Implementation notes: the game ends as soon as the chain appears, even after the first action of a turn. If an action type has no legal option at all (not even the fallback), that action is skipped. A draw is declared if a player has no action of either kind; on a full board one player always has a disc chain, so this cannot happen in practice."]}],
+  describe:function(s){var l=s.lm;if(!l)return"";
+    var who=isAI()?pname(l.c)+" ("+NAMES[l.c]+")":NAMES[l.c];
+    return who+" "+l.a.map(actText).join(", then ")+"."}
+};
+function actText(a){
+  if(a.fb)return a.t==="d"?"added a disc inside the ring on "+cn(a.c)+" (no other disc action)":"added a ring around the disc on "+cn(a.c)+" (no other ring action)";
+  if(a.f<0)return"added a "+PART[a.t]+" on "+cn(a.c);
+  return a.t==="d"?"moved a disc from "+cn(a.f)+" into the ring on "+cn(a.c):"moved a ring from "+cn(a.f)+" around the disc on "+cn(a.c)}
+function newGame(){return{d:new Uint8Array(N*N),r:new Uint8Array(N*N),turn:0,w:-1,draw:false,lm:null,ply:0}}
+// legal actions of type t for player p on (d, r)
+function acts(d,r,p,t){
+  var out=[],c,i,n,nb,A=t==="d"?d:r,B=t==="d"?r:d;   // A: layer of the moving piece, B: the other layer
+  for(c=0;c<N*N;c++)if(!d[c]&&!r[c])out.push({t:t,f:-1,c:c});
+  for(c=0;c<N*N;c++)if(A[c]===p&&!B[c]){nb=NB[c];for(i=0;i<nb.length;i++){n=nb[i];if(B[n]&&!A[n])out.push({t:t,f:c,c:n})}}
+  if(!out.length)for(c=0;c<N*N;c++)if(B[c]&&!A[c])out.push({t:t,f:-1,c:c,fb:true});
+  return out}
+function hasAct(d,r,p,t){var A=t==="d"?d:r,B=t==="d"?r:d,c,i,nb;
+  for(c=0;c<N*N;c++){if(!d[c]&&!r[c])return true;if(B[c]&&!A[c])return true}   // empty cell, or a fallback target
+  return false}
+function same(a,b){return a.t===b.t&&a.f===b.f&&a.c===b.c}
+function doA(d,r,a,p){var A=a.t==="d"?d:r;if(a.f>=0)A[a.f]=0;A[a.c]=p}
+function undoA(d,r,a){var A=a.t==="d"?d:r,p=A[a.c];A[a.c]=0;if(a.f>=0)A[a.f]=p}
+function edge(p,side,i){return p===2?(side?(N-1)*N+i:i):(side?i*N+N-1:i*N)}   // Black top/bottom rows, White left/right columns
+// does p have a chain in layer L (discs or rings)?
+var FQ,FS;
+function chain(L,p){
+  if(!FQ||FQ.length<N*N){FQ=new Int32Array(N*N);FS=new Uint8Array(N*N)}
+  FS.fill(0);var h=0,t=0,i,c,nb,n;
+  for(i=0;i<N;i++){c=edge(p,0,i);if(L[c]===p){FS[c]=1;FQ[t++]=c}}
+  while(h<t){c=FQ[h++];
+    if(p===2?(c/N|0)===N-1:c%N===N-1)return true;
+    nb=NB[c];for(i=0;i<nb.length;i++){n=nb[i];if(!FS[n]&&L[n]===p){FS[n]=1;FQ[t++]=n}}}
+  return false}
+function wins(d,r,p){return chain(d,p)||chain(r,p)}
+// what the player still has to do this turn, given the actions already made
+function need(s,done){
+  if(s.ply===0)return done.length?[]:["d","r"];
+  return["d","r"].filter(function(t){return!done.some(function(a){return a.t===t})})}
+function apply(s,m){
+  var d=s.d.slice(),r=s.r.slice(),p=s.turn+1,i,w=-1;
+  for(i=0;i<m.a.length;i++){doA(d,r,m.a[i],p);if(wins(d,r,p)){w=s.turn;break}}
+  return{d:d,r:r,turn:1-s.turn,w:w,draw:false,lm:{c:s.turn,a:m.a.slice(0,w>=0?i+1:i)},ply:s.ply+1}}
+// a player with no action of either kind: draw (cannot happen in practice, see the rules)
+function settle(ns){var p=ns.turn+1;if(ns.w<0&&!hasAct(ns.d,ns.r,p,"d")&&!hasAct(ns.d,ns.r,p,"r"))ns.draw=true;return ns}
+
+/* ================================ 2. ENGINE ================================ */
+/* Each player has two ways to win: a disc chain and a ring chain. For each layer a cheapest path is computed (Dial's
+   algorithm, cell costs below, opposing pieces of that layer block):
+     own piece of the layer 0; empty cell 2 (one add);
+     a cell with the other kind of piece only (a loose ring for the disc layer, a loose disc for the ring layer):
+     3 if the player has a loose piece of the layer's kind next to it (it can be moved in), otherwise 4.
+   A turn has one disc action and one ring action, so each layer gains at most one cell a turn: a layer cost of 3 or less
+   means a win next turn.
+   Evaluation (mover's side, opponent to move next): (opponent's better layer - own better layer)
+     + 0.3 x (opponent's other layer - own other layer) + a small bonus for own pieces on near-cheapest paths,
+     - a large penalty when the opponent has a layer at cost 3 or less (they can win next turn).
+   Candidate turns: every single disc and ring action on "hot" cells (near-cheapest paths of either player in either
+   layer) is scored; the best few of each kind are combined with the best of the other kind (applied after it, so
+   moves the first action makes possible are seen too). Easy picks among the top 3 turns; Medium and Hard let the
+   opponent answer with its best turn (2-ply) and keep the turn that leaves it worst off, within their time limits
+   (Medium 3 s, Hard the "Hard time (s)" box). Hard uses wider candidate lists and then looks one turn deeper (3-ply)
+   at its best few turns: each against the opponent's top 5 replies, scored by its own best answer in the worst case. */
+function rn(n){return Math.floor(Math.random()*n)}
+function shuf(a){for(var i=a.length-1,j,t;i>0;i--){j=rn(i+1);t=a[i];a[i]=a[j];a[j]=t}return a}
+function costs(d,r,p,L){
+  var A=L?r:d,B=L?d:r,o=3-p,c,i,nb,w;
+  for(c=0;c<N*N;c++){
+    if(A[c]===p)CS[c]=0;else if(A[c]===o)CS[c]=-1;else if(!B[c])CS[c]=2;
+    else{w=4;nb=NB[c];for(i=0;i<nb.length;i++)if(A[nb[i]]===p&&!B[nb[i]]){w=3;break}CS[c]=w}}}
+function dmap(p,side,dd){
+  var cur=0,pend=0,i,j,c,n,nb,nd,k,e,q,best=INF;
+  dd.fill(INF);for(i=0;i<5;i++)QL[i]=0;
+  for(i=0;i<N;i++){c=edge(p,side,i);if(CS[c]<0)continue;if(CS[c]<dd[c]){dd[c]=CS[c];k=CS[c]%5;QB[k][QL[k]++]=c;pend++}}
+  while(pend>0){k=cur%5;q=QB[k];
+    for(j=0;j<QL[k];j++){c=q[j];pend--;if(dd[c]!==cur)continue;nb=NB[c];
+      for(i=0;i<nb.length;i++){n=nb[i];if(CS[n]<0)continue;nd=cur+CS[n];
+        if(nd<dd[n]){dd[n]=nd;e=nd%5;QB[e][QL[e]++]=n;pend++}}}
+    QL[k]=0;cur++}
+  for(i=0;i<N;i++){c=edge(p,1-side,i);if(dd[c]<best)best=dd[c]}
+  return best}
+var OWN=0;
+// cheapest path of p in layer L; marks non-own cells within `slack` of it in mk; counts own pieces near it in OWN
+function analyse(d,r,p,L,slack,mk){
+  costs(d,r,p,L);var best=dmap(p,0,DA),c,s;OWN=0;
+  if(best>=INF||(!mk&&!slack))return best;
+  dmap(p,1,DB);
+  for(c=0;c<N*N;c++){if(CS[c]<0||DA[c]>=INF||DB[c]>=INF)continue;s=DA[c]+DB[c]-CS[c];
+    if(s<=best+slack){if(CS[c]===0)OWN++;else if(mk)mk[c]=1}}
+  return best}
+function ev(d,r,p){
+  var o=3-p,cap=4*N,m0,m1,o0,o1,own,mb,ms,ob,os,v;
+  m0=analyse(d,r,p,0,2,null);own=OWN;m1=analyse(d,r,p,1,2,null);own+=OWN;
+  if(m0===0||m1===0)return 1e6;
+  o0=analyse(d,r,o,0,0,null);o1=analyse(d,r,o,1,0,null);
+  m0=Math.min(m0,cap);m1=Math.min(m1,cap);o0=Math.min(o0,cap);o1=Math.min(o1,cap);
+  mb=Math.min(m0,m1);ms=Math.max(m0,m1);ob=Math.min(o0,o1);os=Math.max(o0,o1);
+  v=(ob-mb)+.3*(os-ms)+.03*own;
+  if(ob<=3)v-=1e4;else if(mb<=3)v+=.5;
+  return v}
+function ctr(c){return.02*(Math.abs((c/N|0)-(N-1)/2)+Math.abs(c%N-(N-1)/2))}
+function byV(x,y){return y.v-x.v}
+function key(a){return a.t+a.f+","+a.c}
+// candidate turns for p; single: only one action this turn (White's opening). w=[first actions per kind, second actions per kind]
+function cands(d,r,p,w,single){
+  var o=3-p,hot=new Uint8Array(N*N),L,lists={},out=[],t,u,i,j,a,b,v,sec,bestKeys,nh=0;
+  analyse(d,r,p,0,2,hot);analyse(d,r,p,1,2,hot);analyse(d,r,o,0,2,hot);analyse(d,r,o,1,2,hot);
+  for(i=0;i<N*N;i++)nh+=hot[i];
+  function score(a,ptr){doA(d,r,a,p);var x;
+    if(wins(d,r,p))x=1e6;else x=ev(d,r,p)+Math.random()*.1-ctr(a.c);
+    undoA(d,r,a);return x}
+  ["d","r"].forEach(function(t){
+    var all=acts(d,r,p,t),sc=[];
+    all.forEach(function(a){if(a.f<0&&!a.fb&&nh>3&&!hot[a.c])return;sc.push({a:a,v:score(a)})});
+    if(sc.length<3)all.forEach(function(a){if(a.f<0&&!a.fb&&!hot[a.c])sc.push({a:a,v:score(a)-.5})});
+    sc.sort(byV);lists[t]=sc});
+  for(t in lists)if(lists[t].length&&lists[t][0].v>=1e6)return[{m:{a:[lists[t][0].a]},v:1e6,win:true}];
+  if(single){out=lists.d.concat(lists.r).map(function(x){return{m:{a:[x.a]},v:x.v}});out.sort(byV);return out}
+  ["d","r"].forEach(function(t){
+    u=t==="d"?"r":"d";bestKeys={};lists[u].slice(0,w[1]).forEach(function(x){bestKeys[key(x.a)]=1});
+    var firsts=lists[t].slice(0,w[0]);
+    if(!firsts.length&&!lists[u].length)return;
+    for(i=0;i<firsts.length;i++){a=firsts[i].a;doA(d,r,a,p);
+      sec=acts(d,r,p,u);
+      if(sec.length>w[1]+6){var f2=sec.filter(function(b){return b.f>=0||b.fb||bestKeys[key(b)]||(NB[a.c].indexOf(b.c)>=0&&hot[b.c])});if(f2.length)sec=f2}
+      if(!sec.length&&!hasAct(d,r,p,u))out.push({m:{a:[a]},v:firsts[i].v});
+      for(j=0;j<sec.length;j++){b=sec[j];doA(d,r,b,p);
+        if(wins(d,r,p)){undoA(d,r,b);undoA(d,r,a);return(out=[{m:{a:[a,b]},v:1e6,win:true}])}
+        out.push({m:{a:[a,b]},v:ev(d,r,p)+Math.random()*.1-ctr(a.c)-ctr(b.c)});undoA(d,r,b)}
+      undoA(d,r,a)}});
+  if(out.length&&out[0].win)return out;
+  if(!out.length){   // no action of one kind now: the other kind alone (or nothing)
+    out=lists.d.concat(lists.r).map(function(x){return{m:{a:[x.a]},v:x.v}})}
+  out.sort(byV);return out}
+function randMove(s){
+  var p=s.turn+1,d=s.d.slice(),r=s.r.slice(),ts=shuf(["d","r"]),m=[],i,L;
+  if(s.ply===0)ts=ts.slice(0,1);
+  for(i=0;i<ts.length;i++){L=acts(d,r,p,ts[i]);if(!L.length)continue;var a=L[rn(L.length)];doA(d,r,a,p);m.push(a);if(wins(d,r,p))break}
+  return m.length?{a:m}:null}
+var WIDTH={1:[[6,8],[4,6]],2:[[8,10],[5,7]],3:[[12,14],[6,8]]};
+function aiMove(s,lv){
+  if(lv===undefined)lv=+$("level").value;
+  if(lv<1)return randMove(s);
+  var t0=Date.now(),lim=lv===3&&!sim?hardMs():lv===2&&!sim?2800:sim?250:0,p=s.turn+1,d=s.d.slice(),r=s.r.slice(),W=WIDTH[lv],
+      single=s.ply===0,pool,i,best=-1e9,pick=null,ns,rep,v,cap;
+  pool=cands(d,r,p,W[0],single);
+  if(!pool.length)return randMove(s);
+  if(pool[0].win)return pool[0].m;
+  if(lv===1)return pool[rn(Math.min(3,pool.length))].m;
+  cap=lv===2?12:sim?16:Math.max(16,Math.round(16*hardSecs()/5));
+  pool=pool.slice(0,cap);
+  for(i=0;i<pool.length;i++){
+    if(i>=2&&Date.now()-t0>lim)break;   // out of time
+    ns=apply(s,pool[i].m);
+    if(ns.w>=0)return pool[i].m;
+    rep=cands(ns.d,ns.r,3-p,W[1],false);
+    if(!rep.length)v=pool[i].v;
+    else v=rep[0].win?-1e5:-rep[0].v+.2*pool[i].v+Math.random()*.05;
+    pool[i].s2=v;
+    if(v>best){best=v;pick=pool[i].m}}
+  if(lv<3)return pick;
+  // Hard, with time left: 3-ply on the best 2-ply turns. For each, the opponent's top replies each get my best answer;
+  // the turn's score is its worst case over those replies.
+  var top=pool.filter(function(x){return x.s2!==undefined&&x.s2>-1e4}).sort(function(x,y){return y.s2-x.s2}).slice(0,6),j,k,ns2,mine,w3,b3=-1e9,p3=null;
+  for(i=0;i<top.length;i++){
+    if(Date.now()-t0>lim*.6)break;
+    ns=apply(s,top[i].m);rep=cands(ns.d,ns.r,3-p,W[1],false).slice(0,5);w3=1e9;
+    for(k=0;k<rep.length;k++){if(rep[k].win){w3=-1e5;break}
+      ns2=apply(ns,rep[k].m);mine=cands(ns2.d,ns2.r,p,W[1],false);
+      v=!mine.length?ev(ns2.d,ns2.r,p):mine[0].win?1e5:mine[0].v;
+      if(v<w3)w3=v}
+    top[i].s3=w3+Math.random()*.05;
+    if(top[i].s3>b3){b3=top[i].s3;p3=top[i].m}}
+  return p3||pick}
+var sim=null;
+function runSim(){
+  if(sim){sim.stop=true;return}
+  var CAP=2*N*N+10,me=sim={stop:false},TOTAL=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?2:+$("simR").value)),
+      done=0,wc=[0,0],un=0,g=null,plies=0,len=0,lvName=$("level").options[$("level").selectedIndex].text,
+      ids=["size","mode","side","level","hardT","new","undo","redo","back","tD","tR","simN","simR","nFirst","nPrev","nNext","nLast"];
+  ids.forEach(function(i){$(i).disabled=true});
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTAL;
+  function fin(stopped){
+    sim=null;$("sim").textContent="Simulation";
+    $("size").disabled=$("mode").disabled=$("new").disabled=$("simN").disabled=$("simR").disabled=false;
+    $("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games ("+N+"×"+N+", "+lvName+" level, computer vs computer), first "+RND+" turns random.\nWhite (first player) won "+pc(wc[0])+", Black won "+pc(wc[1])+". Average length: "+(done?(len/done).toFixed(0):"n/a")+" turns."+(un?" Unfinished or drawn: "+un+".":"");
+    render()}
+  function step(){
+    if(me.stop){fin(true);return}
+    var t0=Date.now();
+    while(Date.now()-t0<40){
+      if(!g){g=newGame();plies=0}
+      if(g.w>=0||g.draw||plies>=CAP){if(g.w>=0)wc[g.w]++;else un++;len+=plies;done++;g=null;if(done>=TOTAL){fin(false);return}continue}
+      var mv=aiMove(g,plies<RND?0:undefined);
+      if(!mv){g.draw=true;continue}
+      g=settle(apply(g,mv));plies++}
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTAL;
+    setTimeout(step,0)}
+  step()}
+
+/* =============================== 3. INTERFACE =============================== */
+var S3=Math.sqrt(3),HH=S3/2,RS=1/S3,
+    V=[[0,-RS],[.5,-RS/2],[.5,RS/2],[0,RS],[-.5,RS/2],[-.5,-RS/2]],   // hex corners
+    BLUE="#4a8bd9",GOLD="#f5c518",SEL="#ff7a1a",EDGEB="#1e2024",EDGEW="#c9cacb";
+var hist,redo=[],view=null,over,busy,note="",pend,kind="d";   // view: null = live position, otherwise the index being reviewed
+// pend: {a: actions already made this turn, sel: selected piece cell or -1}
+function hline(){return hist.concat(redo.slice().reverse())}
+function browsing(){return view!==null}
+function shown(){return view===null?cur():hline()[view]}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";pend=fresh();render()}
+function unlock(dir){
+  var L=hline(),k=view,j;
+  if(isAI()){j=k;while(j>=0&&j<L.length&&L[j].w<0&&!isHuman(L[j]))j+=dir;if(j>=0&&j<L.length)k=j}
+  hist=L.slice(0,k+1);redo=L.slice(k+1).reverse();view=null;note="";pend=fresh();over=false;render();maybeAI()}
+function fresh(){return{a:[],sel:-1}}
+function cur(){return hist[hist.length-1]}
+function hc(){return+$("side").value}
+function isAI(){return $("mode").value==="ai"}
+function isHuman(s){return!isAI()||s.turn===hc()}
+function pname(c){return isAI()?(c===hc()?"You":"Computer"):NAMES[c]}
+function pverb(c,a,b){return pname(c)==="You"?b:a}
+function start(){hist=[newGame()];redo=[];view=null;note="";pend=fresh();kind="d";$("level").disabled=$("hardT").disabled=$("side").disabled=!isAI();over=false;busy=false;render();maybeAI()}
+function px(r,k){return k+r/2}
+function py(r){return r*HH}
+function X(c){return px(c/N|0,c%N)}
+function Y(c){return py(c/N|0)}
+function f3(v){return Math.round(v*1000)/1000}
+function hexPts(x,y){return V.map(function(v){return f3(x+v[0])+","+f3(y+v[1])}).join(" ")}
+function circ(c,r,fill,stroke,w,extra){return'<circle cx="'+f3(X(c))+'" cy="'+f3(Y(c))+'" r="'+r+'" fill="'+fill+'"'+(stroke?' stroke="'+stroke+'" stroke-width="'+w+'"':'')+(extra||'')+' pointer-events="none"/>'}
+function disc(c,v,small,op){var R=small?.22:.3,ex=op?' opacity="'+op+'"':'';
+  return v===2?circ(c,R,"url(#gB)","#000",.03,ex):circ(c,R,"url(#gW)","#9c9c9c",.03,ex)}
+function ringP(c,v,op){var ex=op?' opacity="'+op+'"':'';
+  return v===2?circ(c,.355,"none","#0b0b0c",.15,ex)+circ(c,.355,"none","#2c2d30",.07,ex)
+              :circ(c,.355,"none","#8d8d8d",.16,ex)+circ(c,.355,"none","#f7f7f5",.11,ex)}
+// the board's coloured border: four triangles from the centre to corners pushed out along the diagonals
+function borders(){
+  var cs=[0,N-1,N*N-1,N*N-N],cx=0,cy=0,Q=[],i,g=[],dd=.9;
+  cs.forEach(function(c){cx+=X(c)/4;cy+=Y(c)/4});
+  cs.forEach(function(c,i){var x=X(c)-cx,y=Y(c)-cy,l=Math.hypot(x,y)||1,m=i%2?dd/HH:2*dd;Q.push([X(c)+x/l*m,Y(c)+y/l*m])});
+  for(i=0;i<4;i++){var a=Q[i],b=Q[(i+1)%4];
+    g.push('<polygon points="'+f3(cx)+','+f3(cy)+' '+f3(a[0])+','+f3(a[1])+' '+f3(b[0])+','+f3(b[1])+'" fill="'+(i%2?EDGEW:EDGEB)+'" stroke="'+(i%2?EDGEW:EDGEB)+'" stroke-width=".02"/>')}
+  return{svg:g.join(""),Q:Q}}
+// board shown: the position plus the actions already made this turn
+function work(){var s=shown(),d=s.d.slice(),r=s.r.slice(),p=s.turn+1;if(!browsing())pend.a.forEach(function(a){doA(d,r,a,p)});return{s:s,d:d,r:r,p:p}}
+function render(){
+  var br=browsing(),W=work(),s=W.s,d=W.d,r=W.r,p=W.p,g=[],c,i,l=s.lm,hu,HL=$("showHL").checked,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,
+      B=borders(),xs=B.Q.map(function(q){return q[0]}),ys=B.Q.map(function(q){return q[1]}),
+      x0=Math.min.apply(0,xs)-.7,x1=Math.max.apply(0,xs)+.7,y0=Math.min.apply(0,ys)-.7,y1=Math.max.apply(0,ys)+.7;
+  over=s.w>=0||s.draw;hu=!br&&isHuman(s)&&!over&&!lock;
+  var nd=need(s,pend.a);if(hu&&nd.indexOf(kind)<0&&nd.length)kind=nd[0];
+  g.push('<svg viewBox="'+f3(x0)+' '+f3(y0)+' '+f3(x1-x0)+' '+f3(y1-y0)+'" role="img" aria-label="DuploHex board" font-family="system-ui,sans-serif">');
+  g.push('<defs><radialGradient id="gB" cx=".38" cy=".32" r=".75"><stop offset="0" stop-color="#4a4b50"/><stop offset=".55" stop-color="#1c1d20"/><stop offset="1" stop-color="#0c0c0d"/></radialGradient>'+
+         '<radialGradient id="gW" cx=".38" cy=".32" r=".75"><stop offset="0" stop-color="#ffffff"/><stop offset=".6" stop-color="#f1f1ef"/><stop offset="1" stop-color="#d4d4d2"/></radialGradient></defs>');
+  g.push('<rect x="'+f3(x0+.15)+'" y="'+f3(y0+.15)+'" width="'+f3(x1-x0-.3)+'" height="'+f3(y1-y0-.3)+'" rx=".5" fill="var(--mat)" stroke="var(--matl)" stroke-width=".04"/>');
+  g.push(B.svg);
+  for(c=0;c<N*N;c++)g.push('<polygon data-i="'+c+'" points="'+hexPts(X(c),Y(c))+'" fill="'+BLUE+'" stroke="#fff" stroke-width=".055" stroke-linejoin="round"/>');
+  for(i=0;i<N;i++){
+    var Lt=String.fromCharCode(97+i),nn=i+1,ex=' font-size=".3" text-anchor="middle" fill="#7d7d7a"';
+    g.push('<text x="'+f3(px(0,i)-.3)+'" y="'+f3(py(-1.55)+.1)+'"'+ex+'>'+Lt+'</text>');
+    g.push('<text x="'+f3(px(N-1,i)+.3)+'" y="'+f3(py(N+.55)+.1)+'"'+ex+'>'+Lt+'</text>');
+    g.push('<text x="'+f3(px(i,-1.25))+'" y="'+f3(py(i)+.1)+'"'+ex+'>'+nn+'</text>');
+    g.push('<text x="'+f3(px(i,N+.25))+'" y="'+f3(py(i)+.1)+'"'+ex+'>'+nn+'</text>')}
+  for(c=0;c<N*N;c++){if(r[c])g.push(ringP(c,r[c]));if(d[c])g.push(disc(c,d[c],!!r[c]))}
+  if(HL){
+    if(l&&!(hu&&pend.a.length))l.a.forEach(function(a){g.push(circ(a.c,.45,"none",GOLD,.07));if(a.f>=0)g.push(circ(a.f,.12,GOLD,null,0))});
+    if(hu){pend.a.forEach(function(a){g.push(circ(a.c,.45,"none",SEL,.07));if(a.f>=0)g.push(circ(a.f,.12,SEL,null,0))});
+      if(pend.sel>=0){g.push(circ(pend.sel,.46,"none",SEL,.09));
+        acts(d,r,p,kind).forEach(function(a){if(a.f===pend.sel)g.push(circ(a.c,.13,SEL,"#fff",.03))})}}}
+  $("board").innerHTML=g.join("")+'</svg>';
+  var st;
+  for(i=0;i<2;i++){$("p"+i).className="pl"+(!over&&s.turn===i?" on":"");
+    $("p"+i).style.borderLeft="8px solid "+(i?EDGEB:EDGEW);
+    $("n"+i).textContent=pname(i)+" – "+NAMES[i]+(i?" (top–bottom)":" (left–right)")}
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here."+(over?" Game over.":"");
+  else if(s.draw)st="Game over: no legal action is left, so the game is drawn.";
+  else if(over)st="Game over: "+pname(s.w)+" ("+NAMES[s.w]+") "+pverb(s.w,"wins","win")+".";
+  else{
+    st=isHuman(s)?(isAI()?"Your turn ("+NAMES[s.turn]+").":NAMES[s.turn]+" to move."):"The computer is thinking…";
+    if(hu){var fb=acts(d,r,p,kind).some(function(a){return a.fb});
+      if(s.ply===0)st+=" Opening: add one disc or one ring to any cell.";
+      else st+=" Still to do: "+nd.map(function(t){return"a "+PART[t]+" action"}).join(" and ")+".";
+      if(pend.sel>=0)st+=" Now click a marked neighbouring cell to move the "+PART[kind]+" there, or click it again to deselect.";
+      else if(fb)st+=" You have no normal "+PART[kind]+" action, so click any "+(kind==="d"?"empty ring to put your disc inside it.":"loose disc to put your ring around it.");
+      else st+=" "+(kind==="d"?"Disc":"Ring")+": click an empty cell to add one, or one of your loose "+PART[kind]+"s to move it "+(kind==="d"?"into a neighbouring empty ring.":"onto a neighbouring loose disc.")}}
+  if(note)st+=" "+note;
+  $("status").textContent=st;
+  $("last").textContent=GAME.describe(s);
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("back").disabled=!(pend.a.length||pend.sel>=0)||lock||br;
+  ["d","r"].forEach(function(t){var e=$(t==="d"?"tD":"tR");e.setAttribute("aria-pressed",String(kind===t));e.disabled=!hu||nd.indexOf(t)<0||pend.sel>=0&&kind!==t});
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT}
+function play(m){kind="d";var ns=settle(apply(cur(),m));hist.push(ns);redo=[];view=null;note="";pend=fresh();render();maybeAI()}
+// a click as an action of type t (with the current selection), or a selection, or null
+function interpret(W,i,t){
+  var L=acts(W.d,W.r,W.p,t),A=t==="d"?W.d:W.r,B=t==="d"?W.r:W.d,j;
+  if(pend.sel>=0){for(j=0;j<L.length;j++)if(L[j].f===pend.sel&&L[j].c===i)return{act:L[j]};return null}
+  for(j=0;j<L.length;j++)if(L[j].f<0&&L[j].c===i)return{act:L[j]};
+  if(A[i]===W.p&&!B[i]&&L.some(function(a){return a.f===i}))return{sel:i};
+  return null}
+function click(i){
+  var s=cur(),W,nd,x,o;
+  if(over||busy||sim||browsing()||!isHuman(s))return;
+  note="";W=work();nd=need(s,pend.a);
+  if(pend.sel===i){pend.sel=-1;render();return}
+  x=interpret(W,i,kind);
+  if(!x&&pend.sel<0){o=kind==="d"?"r":"d";if(nd.indexOf(o)>=0&&(x=interpret(W,i,o)))kind=o}
+  if(!x){
+    if(pend.sel>=0)note="That is not a neighbouring "+(kind==="d"?"empty ring":"loose disc")+" of the selected "+PART[kind]+".";
+    else{var A=kind==="d"?W.d:W.r,B=kind==="d"?W.r:W.d;
+      note=A[i]===W.p&&!B[i]?"That "+PART[kind]+" has no neighbouring "+(kind==="d"?"empty ring":"loose disc")+" to move to.":W.d[i]&&W.r[i]?"A ring with a disc inside is fixed for the rest of the game.":"That is not a legal "+PART[kind]+" action."}
+    render();return}
+  if(x.sel!==undefined){pend.sel=x.sel;render();return}
+  pend.a.push(x.act);pend.sel=-1;
+  doA(W.d,W.r,x.act,W.p);
+  nd=need(s,pend.a);
+  if(wins(W.d,W.r,W.p)||!nd.length||nd.every(function(t){return!hasAct(W.d,W.r,W.p,t)})){play({a:pend.a.slice()});return}
+  kind=nd[0];render()}
+function maybeAI(){
+  var s=cur();if(over||browsing()||!isAI()||isHuman(s))return;
+  busy=true;render();
+  setTimeout(function(){var c=cur(),m=aiMove(c),ns=m?settle(apply(c,m)):(c.draw=true,c);busy=false;if(m)hist.push(ns);redo=[];render();maybeAI()},60)}
+document.title=GAME.title;$("gtitle").textContent=GAME.title;$("gsub").textContent=GAME.subtitle;
+function li(x){return"<li>"+x+"</li>"}
+$("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+$("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
+$("new").onclick=start;$("sim").onclick=runSim;
+$("back").onclick=function(){if(pend.sel>=0)pend.sel=-1;else pend=fresh();note="";render()};
+$("tD").onclick=function(){kind="d";pend.sel=-1;note="";render()};
+$("tR").onclick=function(){kind="r";pend.sel=-1;note="";render()};
+$("size").onchange=function(){setN(+$("size").value);start()};
+$("mode").onchange=$("side").onchange=start;
+function aiSide(){return isAI()&&!isHuman(cur())}
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  hist.push(redo.pop());
+  while(redo.length&&aiSide()&&cur().w<0)hist.push(redo.pop());
+  pend=fresh();note="";render();maybeAI()};
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;pend=fresh();note="";render();maybeAI()};
+$("showHL").onchange=render;
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+setN(7);start();
+})();
+
+document.getElementById("hardT").onchange=function(){this.value=hardSecs()};
+</script>
+</body>
+</html>
