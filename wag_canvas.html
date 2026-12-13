@@ -113,10 +113,16 @@
         <button data-export="ps">PS</button>
         <button data-export="pdf">PDF</button>
         <button data-export="sgf">SGF</button>
-        <button data-export="gif" title="Animation of the moves on screen, from the start">GIF</button>
         <button data-export="txt">ASCII</button>
       </div>
-      <div class="row"><label class="lbl" for="gifDelay">GIF frame</label><input id="gifDelay" type="number" min="10" step="100" value="700" style="width:70px"> ms</div>
+      <div class="row"><label class="lbl" for="animFormat">Animation</label>
+        <select id="animFormat" style="width:120px" title="GIF: 256 colours, plays everywhere. PNG and WebP: full colour.">
+          <option value="gif">GIF</option>
+          <option value="png">PNG (full colour)</option>
+          <option value="webp">WebP (full colour)</option>
+        </select>
+        <button id="animBtn" title="Animation of the moves on screen, from the start">Save</button></div>
+      <div class="row"><label class="lbl" for="gifDelay">Frame time</label><input id="gifDelay" type="number" min="10" step="100" value="700" style="width:70px"> ms</div>
       <div class="row"><button id="linkBtn" title="A link that opens this board, its moves, variations and comments">Copy shareable link</button></div>
       <input id="shareLink" type="text" readonly hidden style="width:100%;box-sizing:border-box">
       <div class="row">
@@ -1344,8 +1350,38 @@ async function toPDF() {
   return new Blob(parts, { type: "application/pdf" });
 }
 
-/* ---------- Animated GIF export (self-contained encoder) ----------
-   One frame per position of the line on screen, from the start to its last move. */
+/* ---------- Animated export: GIF, PNG (APNG) or WebP, one frame per position ----------
+   The frames follow the line on screen from the start to its last move; the last frame
+   stays up three times as long. GIF has 256 colours, so its palette is built from all
+   frames by median cut (weighted so the stones' shading gets colours, not just the
+   background) and the frames are Floyd–Steinberg dithered. PNG and WebP keep every colour. */
+const ANIM_MAX_PX = 900;   // longest side of an animation, in pixels
+
+async function animationFrames(onFrame) {
+  const line = histLine();
+  const { w, h } = board.vb, scale = Math.min(EXPORT_PX_PER_UNIT, ANIM_MAX_PX / Math.max(w, h));
+  const W = Math.round(w * scale), H = Math.round(h * scale);
+  const mode = exportBgMode() === "none" ? "embed" : exportBgMode();   // frames always get a background
+  const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+  const g = cv.getContext("2d", { alpha: false, willReadFrequently: true });
+  const saved = pos, nodes = [hist.root, ...line];
+  try {
+    for (const [k, n] of nodes.entries()) {
+      pos = positionOf(n); lastNodeOverride = n;
+      setStatus(`Drawing frame ${k + 1} of ${nodes.length}…`);
+      const url = URL.createObjectURL(new Blob([renderSVG({ bg: mode, scale })], { type: "image/svg+xml" }));
+      try {
+        const img = new Image(); img.src = url; await img.decode();
+        g.fillStyle = "#fff"; g.fillRect(0, 0, W, H); g.drawImage(img, 0, 0, W, H);
+        await onFrame(cv, g, k, nodes.length);
+      } finally { URL.revokeObjectURL(url); }
+    }
+  } finally { pos = saved; lastNodeOverride = null; }
+  return { W, H, count: nodes.length };
+}
+function frameDelay() { return Math.max(10, parseInt($("gifDelay").value, 10) || 700); }
+
+// --- GIF ---
 function gifLZW(px, minCode) {
   const clear = 1 << minCode, eoi = clear + 1, out = [];
   let size = minCode + 1, next = eoi + 1, cur = 0, bits = 0, dict = new Map();
@@ -1364,84 +1400,102 @@ function gifLZW(px, minCode) {
   if (bits > 0) out.push(cur & 255);
   return out;
 }
-// Palette by median cut over a 5-bit-per-channel histogram of a few frames
-function gifPalette(samples) {
-  const count = new Map();
-  for (const data of samples) for (let i = 0; i < data.length; i += 4) {
-    const k = (data[i] >> 3) << 10 | (data[i + 1] >> 3) << 5 | (data[i + 2] >> 3);
-    count.set(k, (count.get(k) || 0) + 1);
-  }
-  const entries = [...count].map(([k, n]) => [k >> 10 & 31, k >> 5 & 31, k & 31, n]);
-  const range = box => { let best = -1, ch = 0; for (let c = 0; c < 3; c++) { const v = box.map(e => e[c]), r = Math.max(...v) - Math.min(...v); if (r > best) { best = r; ch = c; } } return [best, ch]; };
-  let boxes = [entries];
-  while (boxes.length < 256) {
-    // split the box with the most pixels that can still be split
-    let pick = -1, most = 0;
-    boxes.forEach((box, j) => { if (box.length > 1) { const n = box.reduce((t, e) => t + e[3], 0); if (n > most) { most = n; pick = j; } } });
+// GIF palette, from the colours actually on the frames (counted in 6-bit-per-channel buckets,
+// with each bucket's exact average colour):
+//  1. colours covering a large area (background, grid, flat pieces) get an exact entry each,
+//     so flat areas stay clean;
+//  2. the remaining entries go by median cut to everything else (the shading of every stone
+//     colour on the board). Boxes are split by (pixels^0.5 × colour range), so a big
+//     gradient doesn't take all the entries from a small one.
+function gifPalette(count, sums, total) {
+  const entries = [];
+  count.forEach((n, k) => { if (n) entries.push([sums[3 * k] / n, sums[3 * k + 1] / n, sums[3 * k + 2] / n, n]); });
+  entries.sort((p, q) => q[3] - p[3]);
+  const colors = [];
+  let rest = entries;
+  const big = entries.findIndex(e => e[3] < total * .004);
+  const nBig = Math.min(64, big < 0 ? entries.length : big);
+  for (const e of entries.slice(0, nBig)) colors.push(e.slice(0, 3).map(Math.round));
+  rest = entries.slice(nBig);
+  const stats = box => {
+    let n = 0, best = -1, ch = 0;
+    for (const e of box) n += e[3];
+    for (let c = 0; c < 3; c++) { let lo = 255, hi = 0; for (const e of box) { if (e[c] < lo) lo = e[c]; if (e[c] > hi) hi = e[c]; } if (hi - lo > best) { best = hi - lo; ch = c; } }
+    return { n, ch, score: Math.sqrt(n) * best };
+  };
+  let boxes = rest.length ? [{ box: rest, ...stats(rest) }] : [];
+  while (boxes.length && colors.length + boxes.length < 256) {
+    let pick = -1, top = 0;
+    boxes.forEach((b, j) => { if (b.box.length > 1 && b.score > top) { top = b.score; pick = j; } });
     if (pick < 0) break;
-    const box = boxes[pick], [, ch] = range(box);
+    const { box, ch, n } = boxes[pick];
     box.sort((p, q) => p[ch] - q[ch]);
-    let half = most / 2, cut = 1;
-    for (let k = 0, run = 0; k < box.length - 1; k++) { run += box[k][3]; if (run >= half) { cut = k + 1; break; } }
-    boxes.splice(pick, 1, box.slice(0, cut), box.slice(cut));
+    let cut = 1;
+    for (let k = 0, run = 0; k < box.length - 1; k++) { run += box[k][3]; if (run >= n / 2) { cut = k + 1; break; } }
+    const a = box.slice(0, cut), b = box.slice(cut);
+    boxes.splice(pick, 1, { box: a, ...stats(a) }, { box: b, ...stats(b) });
   }
-  const colors = boxes.map(box => {
-    const n = box.reduce((t, e) => t + e[3], 0);
-    return [0, 1, 2].map(c => Math.round(box.reduce((t, e) => t + (e[c] * 8 + 4) * e[3], 0) / n));
-  });
+  for (const { box, n } of boxes) colors.push([0, 1, 2].map(c => Math.round(box.reduce((t, e) => t + e[c] * e[3], 0) / n)));
   while (colors.length < 256) colors.push([0, 0, 0]);
-  const lookup = new Int16Array(32768).fill(-1);
+  // nearest palette colour, cached per 6-bit bucket
+  const lookup = new Int16Array(1 << 18).fill(-1);
   const index = (r, g, b) => {
-    const k = (r >> 3) << 10 | (g >> 3) << 5 | (b >> 3);
+    const k = (r >> 2) << 12 | (g >> 2) << 6 | (b >> 2);
     if (lookup[k] < 0) {
-      const rr = (r >> 3) * 8 + 4, gg = (g >> 3) * 8 + 4, bb = (b >> 3) * 8 + 4;
+      const rr = (r & ~3) + 2, gg = (g & ~3) + 2, bb = (b & ~3) + 2;
       let best = 0, bd = Infinity;
-      colors.forEach(([pr, pg, pb], j) => { const d = (pr - rr) ** 2 + (pg - gg) ** 2 + (pb - bb) ** 2; if (d < bd) { bd = d; best = j; } });
+      for (let j = 0; j < 256; j++) { const [pr, pg, pb] = colors[j], d = 2 * (pr - rr) ** 2 + 4 * (pg - gg) ** 2 + 3 * (pb - bb) ** 2; if (d < bd) { bd = d; best = j; } }
       lookup[k] = best;
     }
     return lookup[k];
   };
   return { colors, index };
 }
-// 4×4 ordered dither, a few levels either way, so gradients don't band
-const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map(v => (v / 16 - .47) * 10);
 async function exportGIF() {
-  const line = histLine();
-  if (!line.length) { setStatus("There are no moves to animate yet."); return; }
-  const delay = Math.max(10, parseInt($("gifDelay").value, 10) || 700);
-  const { w, h } = board.vb, scale = Math.min(48, 640 / Math.max(w, h));
-  const W = Math.round(w * scale), H = Math.round(h * scale);
-  const mode = exportBgMode() === "none" ? "embed" : exportBgMode();   // GIF frames always get a background
-  const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
-  const g = cv.getContext("2d", { willReadFrequently: true });
-  const saved = pos, frames = [];
-  setStatus(`Drawing ${line.length + 1} frames…`);
-  try {
-    for (const n of [hist.root, ...line]) {
-      pos = positionOf(n); lastNodeOverride = n;
-      const url = URL.createObjectURL(new Blob([renderSVG({ bg: mode, scale })], { type: "image/svg+xml" }));
-      try {
-        const img = new Image(); img.src = url; await img.decode();
-        g.fillStyle = "#fff"; g.fillRect(0, 0, W, H); g.drawImage(img, 0, 0, W, H);
-        frames.push(g.getImageData(0, 0, W, H).data);
-      } finally { URL.revokeObjectURL(url); }
+  // pass 1: draw every frame once, keep the pixels and count colours
+  const frames = [], count = new Uint32Array(1 << 18), sums = new Float64Array(3 << 18);
+  let total = 0;
+  const { W, H } = await animationFrames((cv, g) => {
+    const data = g.getImageData(0, 0, cv.width, cv.height).data;
+    frames.push(data);
+    for (let i = 0; i < data.length; i += 4) {
+      const k = (data[i] >> 2) << 12 | (data[i + 1] >> 2) << 6 | (data[i + 2] >> 2);
+      count[k]++; sums[3 * k] += data[i]; sums[3 * k + 1] += data[i + 1]; sums[3 * k + 2] += data[i + 2];
     }
-  } finally { pos = saved; lastNodeOverride = null; }
-  const pal = gifPalette([frames[0], frames[frames.length >> 1], frames[frames.length - 1]]);
+    total += data.length / 4;
+  });
+  setStatus("Encoding GIF…");
+  await new Promise(r => setTimeout(r));
+  const pal = gifPalette(count, sums, total), delay = frameDelay();
   const bytes = [];
   const u16 = v => bytes.push(v & 255, v >> 8 & 255);
   const str = t => { for (const ch of t) bytes.push(ch.charCodeAt(0)); };
   str("GIF89a"); u16(W); u16(H); bytes.push(0xF7, 0, 0);
   for (const [r, gg, b] of pal.colors) bytes.push(r, gg, b);
   bytes.push(0x21, 0xFF, 0x0B); str("NETSCAPE2.0"); bytes.push(3, 1, 0, 0, 0);   // loop forever
+  const err = new Float32Array((W + 2) * 3 * 2);   // Floyd–Steinberg error, this row and the next
   frames.forEach((data, k) => {
     const px = new Uint8Array(W * H);
-    const cl = v => v < 0 ? 0 : v > 255 ? 255 : v;
-    for (let i = 0, j = 0; j < px.length; i += 4, j++) {
-      const t = BAYER[(j % W & 3) + ((j / W | 0) & 3) * 4];
-      px[j] = pal.index(cl(data[i] + t), cl(data[i + 1] + t), cl(data[i + 2] + t));
+    err.fill(0);
+    let cur = 0, nxt = (W + 2) * 3;
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const i = (y * W + x) * 4, e = cur + (x + 1) * 3, rgbv = [0, 0, 0];
+        for (let c = 0; c < 3; c++) { const v = data[i + c] + err[e + c]; rgbv[c] = v < 0 ? 0 : v > 255 ? 255 : v; }
+        const j = pal.index(rgbv[0] | 0, rgbv[1] | 0, rgbv[2] | 0), pc = pal.colors[j];
+        px[y * W + x] = j;
+        for (let c = 0; c < 3; c++) {
+          const d = (rgbv[c] - pc[c]) * .85;   // a little less than full error: fewer stray specks
+          err[e + 3 + c] += d * 7 / 16;
+          err[nxt + x * 3 + c] += d * 3 / 16;
+          err[nxt + (x + 1) * 3 + c] += d * 5 / 16;
+          err[nxt + (x + 2) * 3 + c] += d / 16;
+        }
+      }
+      [cur, nxt] = [nxt, cur];
+      err.fill(0, nxt, nxt + (W + 2) * 3);
     }
-    const cs = Math.round(delay / 10) * (k === frames.length - 1 ? 3 : 1);   // hold the last frame longer
+    const cs = Math.round(delay / 10) * (k === frames.length - 1 ? 3 : 1);
     bytes.push(0x21, 0xF9, 4, 0x04); u16(cs); bytes.push(0, 0);
     bytes.push(0x2C); u16(0); u16(0); u16(W); u16(H); bytes.push(0, 8);
     const lzw = gifLZW(px, 8);
@@ -1451,6 +1505,105 @@ async function exportGIF() {
   bytes.push(0x3B);
   setStatus("");
   download(new Blob([new Uint8Array(bytes)], { type: "image/gif" }), baseName() + ".gif");
+}
+
+// --- Animated PNG (APNG): the browser's own PNG frames, rewrapped ---
+const CRC_TABLE = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc32(bytes) { let c = 0xFFFFFFFF; for (const b of bytes) c = CRC_TABLE[(c ^ b) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+function pngChunks(bytes) {
+  const out = [], dv = new DataView(bytes.buffer, bytes.byteOffset);
+  for (let p = 8; p < bytes.length;) {
+    const len = dv.getUint32(p), type = String.fromCharCode(...bytes.subarray(p + 4, p + 8));
+    out.push({ type, data: bytes.subarray(p + 8, p + 8 + len) });
+    p += 12 + len;
+  }
+  return out;
+}
+function pngChunk(type, data) {
+  const body = new Uint8Array(4 + data.length);
+  for (let k = 0; k < 4; k++) body[k] = type.charCodeAt(k);
+  body.set(data, 4);
+  const out = new Uint8Array(12 + data.length), dv = new DataView(out.buffer);
+  dv.setUint32(0, data.length); out.set(body, 4); dv.setUint32(8 + data.length, crc32(body));
+  return out;
+}
+async function exportAPNG() {
+  const pngs = [];
+  const { W, H, count } = await animationFrames(async cv => {
+    pngs.push(new Uint8Array(await (await new Promise(r => cv.toBlob(r, "image/png"))).arrayBuffer()));
+  });
+  setStatus("Encoding PNG…");
+  const delay = frameDelay(), parts = [pngs[0].subarray(0, 8)];
+  const u32 = (dv, p, v) => dv.setUint32(p, v);
+  let seq = 0;
+  pngs.forEach((png, k) => {
+    const chunks = pngChunks(png);
+    if (k === 0) {
+      parts.push(pngChunk("IHDR", chunks.find(c => c.type === "IHDR").data));
+      const actl = new Uint8Array(8), dv = new DataView(actl.buffer); u32(dv, 0, count); u32(dv, 4, 0);   // loop forever
+      parts.push(pngChunk("acTL", actl));
+    }
+    const fctl = new Uint8Array(26), dv = new DataView(fctl.buffer);
+    u32(dv, 0, seq++); u32(dv, 4, W); u32(dv, 8, H); u32(dv, 12, 0); u32(dv, 16, 0);
+    dv.setUint16(20, delay * (k === count - 1 ? 3 : 1)); dv.setUint16(22, 1000); fctl[24] = 0; fctl[25] = 0;
+    parts.push(pngChunk("fcTL", fctl));
+    for (const c of chunks.filter(c => c.type === "IDAT")) {
+      if (k === 0) { parts.push(pngChunk("IDAT", c.data)); continue; }
+      const fd = new Uint8Array(4 + c.data.length); new DataView(fd.buffer).setUint32(0, seq++); fd.set(c.data, 4);
+      parts.push(pngChunk("fdAT", fd));
+    }
+  });
+  parts.push(pngChunk("IEND", new Uint8Array(0)));
+  setStatus("");
+  download(new Blob(parts, { type: "image/png" }), baseName() + "-animated.png");
+}
+
+// --- Animated WebP: the browser's own WebP frames, rewrapped (needs a browser that writes WebP) ---
+async function exportAnimatedWebP() {
+  const frames = [];
+  const { W, H, count } = await animationFrames(async cv => {
+    const blob = await new Promise(r => cv.toBlob(r, "image/webp", .92));
+    if (!blob || blob.type !== "image/webp") throw new Error("this browser can't write WebP; use GIF or PNG instead");
+    frames.push(new Uint8Array(await blob.arrayBuffer()));
+  });
+  setStatus("Encoding WebP…");
+  const delay = frameDelay();
+  const u24 = (a, p, v) => { a[p] = v & 255; a[p + 1] = v >> 8 & 255; a[p + 2] = v >> 16 & 255; };
+  const chunk = (type, data) => {
+    const out = new Uint8Array(8 + data.length + (data.length & 1)), dv = new DataView(out.buffer);
+    for (let k = 0; k < 4; k++) out[k] = type.charCodeAt(k);
+    dv.setUint32(4, data.length, true); out.set(data, 8);
+    return out;
+  };
+  const vp8x = new Uint8Array(10); vp8x[0] = 0x02; u24(vp8x, 4, W - 1); u24(vp8x, 7, H - 1);   // animation flag
+  const anim = new Uint8Array(6); anim.set([255, 255, 255, 255, 0, 0]);                        // white, loop forever
+  const parts = [chunk("VP8X", vp8x), chunk("ANIM", anim)];
+  frames.forEach((webp, k) => {
+    // the image data of a still WebP: its ALPH, VP8 or VP8L chunks (colour profile and metadata
+    // chunks aren't allowed inside animation frames)
+    const body = [];
+    const dv = new DataView(webp.buffer, webp.byteOffset);
+    for (let p = 12; p + 8 <= webp.length;) {
+      const type = String.fromCharCode(...webp.subarray(p, p + 4)), len = dv.getUint32(p + 4, true), size = 8 + len + (len & 1);
+      if (type === "VP8 " || type === "VP8L" || type === "ALPH") body.push(webp.subarray(p, p + size));
+      if (type === "ALPH" || type === "VP8L") vp8x[0] |= 0x10;   // may carry transparency
+      p += size;
+    }
+    const head = new Uint8Array(16);
+    u24(head, 6, W - 1); u24(head, 9, H - 1); u24(head, 12, delay * (k === count - 1 ? 3 : 1)); head[15] = 0x02;   // don't blend
+    const data = new Uint8Array(16 + body.reduce((t, b) => t + b.length, 0));
+    data.set(head); let p = 16; for (const b of body) { data.set(b, p); p += b.length; }
+    parts.push(chunk("ANMF", data));
+  });
+  const size = 4 + parts.reduce((t, b) => t + b.length, 0), riff = new Uint8Array(12);
+  riff.set([82, 73, 70, 70]); new DataView(riff.buffer).setUint32(4, size, true); riff.set([87, 69, 66, 80], 8);
+  setStatus("");
+  download(new Blob([riff, ...parts], { type: "image/webp" }), baseName() + "-animated.webp");
+}
+async function exportAnimation() {
+  if (!histLine().length) { setStatus("There are no moves to animate yet."); return; }
+  const kind = $("animFormat").value;
+  if (kind === "png") await exportAPNG(); else if (kind === "webp") await exportAnimatedWebP(); else await exportGIF();
 }
 
 /* ---------- Shareable link ----------
@@ -2055,6 +2208,7 @@ function initUI() {
   $("rotation").addEventListener("input", () => { pushUndo("rotation"); rebuild(true); });
   $("checkered").addEventListener("change", () => { pushUndo(); draw(); });
   $("importBtn").addEventListener("click", () => $("importFile").click());
+  $("animBtn").addEventListener("click", () => exportAnimation().catch(err => setStatus("Animation export failed: " + err.message)));
   $("linkBtn").addEventListener("click", () => makeLink().catch(err => setStatus("Couldn't make the link: " + err.message)));
   window.addEventListener("hashchange", loadFromHash);
   $("importFile").addEventListener("change", e => {
@@ -2164,7 +2318,6 @@ function initUI() {
     else if (kind === "svg") exportSVG();
     else if (kind === "ps") exportPS().catch(err => setStatus("PostScript export failed: " + err.message));
     else if (kind === "pdf") exportPDF().catch(err => setStatus("PDF export failed: " + err.message));
-    else if (kind === "gif") exportGIF().catch(err => setStatus("GIF export failed: " + err.message));
     else if (kind === "sgf") { try { exportSGF(); } catch (err) { setStatus("SGF export failed: " + err.message); } }
     else download(new Blob([toAscii()], { type: "text/plain" }), baseName() + ".txt");
   }));
