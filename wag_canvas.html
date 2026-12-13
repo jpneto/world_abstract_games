@@ -24,6 +24,8 @@
   button { font:inherit; padding:4px 10px; border:1px solid #bbb; border-radius:5px; background:#fafafa; cursor:pointer; }
   button:hover { background:#eef2f7; }
   button.on { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .row.nav { gap:4px; flex-wrap:nowrap; }
+  .row.nav button { padding:4px 0; flex:1 1 0; min-width:0; white-space:nowrap; }
   .tools button { min-width:36px; font-family:"DejaVu Sans","Segoe UI Symbol","Noto Sans Symbols 2","Apple Symbols",sans-serif; }
   .swatches { display:flex; gap:6px; flex-wrap:wrap; }
   .sw { display:flex; align-items:center; gap:3px; font-family:ui-monospace, Menlo, Consolas, monospace; cursor:pointer; }
@@ -66,6 +68,8 @@
       </div>
       <div class="row"><label class="lbl" for="cycle">Colour cycle</label><input id="cycle" type="text" value="ox"></div>
       <div class="swatches" id="swatches" title="Click a colour to add it to the cycle"></div>
+      <div class="row"><label title="Each stone placed on an empty cell takes the colour after the previous move's colour"><input type="checkbox" id="autoCycle"> Automatic cycle</label>
+        <span id="nextColor" class="hint"></span></div>
     </fieldset>
 
     <fieldset>
@@ -87,6 +91,20 @@
     </fieldset>
 
     <fieldset>
+      <legend>History</legend>
+      <div class="row nav">
+        <button id="histStart" title="Start (Home)">|◀</button>
+        <button id="histBack10" title="Back 10 moves (Page Down)">−10</button>
+        <button id="histBack" title="Back one move (←)">◀</button>
+        <button id="histFwd" title="Forward one move (→)">▶</button>
+        <button id="histFwd10" title="Forward 10 moves (Page Up)">+10</button>
+        <button id="histEnd" title="End (End)">▶|</button>
+      </div>
+      <div class="row"><span id="moveInfo">Move 0 / 0</span></div>
+      <p class="hint">Keys: ← → one move, Page Down / Page Up ten moves, Home / End start and end. Placing a stone while back in the history replaces the moves after it.</p>
+    </fieldset>
+
+    <fieldset>
       <legend>Export / Import</legend>
       <div class="row"><label class="lbl" for="fileName">File name</label><input id="fileName" type="text" value="board" style="width:140px"></div>
       <div class="row"><label><input type="checkbox" id="transparent"> Transparent background</label></div>
@@ -95,11 +113,13 @@
         <button data-export="webp">WebP</button>
         <button data-export="svg">SVG</button>
         <button data-export="ps">PS</button>
+        <button data-export="pdf">PDF</button>
+        <button data-export="sgf">SGF</button>
         <button data-export="txt">ASCII</button>
       </div>
       <div class="row">
-        <button id="importBtn">Import ASCII…</button>
-        <input type="file" id="importFile" accept=".txt,text/plain" hidden>
+        <button id="importBtn">Import ASCII / SGF…</button>
+        <input type="file" id="importFile" accept=".txt,.sgf,text/plain,application/x-go-sgf" hidden>
       </div>
       <div id="status"></div>
     </fieldset>
@@ -359,6 +379,7 @@ function rebuild(keepPosition) {
   board = b;
   if (!keepPosition) {
     pos = new Map();
+    resetHistory();
     $("numNext").value = 1;
     $("letNext").value = "A";
   }
@@ -522,7 +543,7 @@ function renderSVG(opts) {
   return s + "</svg>";
 }
 
-function draw() { $("board").innerHTML = renderSVG({ bg: "display", interactive: true }); }
+function draw() { $("board").innerHTML = renderSVG({ bg: "display", interactive: true }); updateHistoryUI(); updateNextColor(); }
 
 /* ============================================================
    Clicking
@@ -532,13 +553,93 @@ function cycleCodes() { return [...$("cycle").value.toLowerCase()].filter(ch => 
 function cellState(i) { if (!pos.has(i)) pos.set(i, { color: null, mark: null }); return pos.get(i); }
 function tidy(i) { const st = pos.get(i); if (st && !st.color && !st.mark) pos.delete(i); }
 
+/* ============================================================
+   Move history
+   ------------------------------------------------------------
+   hist.base  : start position, Map cellIndex -> { color, mark }
+   hist.steps : [{ changes: [{ i, color?, mark? }], stone }] where each change
+                gives the new colour and/or mark of one cell (null = none)
+   hist.cur   : number of steps applied to reach the position on screen
+   `pos` is always the base with the first `cur` steps applied. A stone click
+   adds a step (dropping any steps after the current one); clicking the same
+   cell again straight away changes that step instead of adding another.
+   A mark placed by hand belongs to the position where it was placed.
+   ============================================================ */
+let hist = { base: new Map(), steps: [], cur: 0 };
+
+function clonePos(p) { return new Map([...p].map(([i, st]) => [i, { color: st.color, mark: st.mark }])); }
+function applyChanges(p, changes) {
+  for (const ch of changes) {
+    const st = p.get(ch.i) || { color: null, mark: null };
+    if ("color" in ch) st.color = ch.color;
+    if ("mark" in ch) st.mark = ch.mark;
+    if (st.color || st.mark) p.set(ch.i, st); else p.delete(ch.i);
+  }
+}
+function positionAt(k) {
+  const p = clonePos(hist.base);
+  for (let s = 0; s < k; s++) applyChanges(p, hist.steps[s].changes);
+  return p;
+}
+// Changes that turn position a into position b
+function diffPositions(a, b) {
+  const out = [];
+  for (const i of new Set([...a.keys(), ...b.keys()])) {
+    const sa = a.get(i) || {}, sb = b.get(i) || {}, ch = { i };
+    if ((sa.color || null) !== (sb.color || null)) ch.color = sb.color || null;
+    if (JSON.stringify(sa.mark || null) !== JSON.stringify(sb.mark || null)) ch.mark = sb.mark || null;
+    if ("color" in ch || "mark" in ch) out.push(ch);
+  }
+  return out.sort((x, y) => x.i - y.i);
+}
+// Start a fresh history whose start position is the current position
+function resetHistory() { hist = { base: clonePos(pos), steps: [], cur: 0 }; }
+function goToMove(k) {
+  hist.cur = Math.max(0, Math.min(hist.steps.length, k));
+  pos = positionAt(hist.cur);
+  draw();
+}
+function updateHistoryUI() {
+  const el = $("moveInfo");
+  if (!el) return;
+  el.textContent = `Move ${hist.cur} / ${hist.steps.length}`;
+  $("histBack").disabled = $("histBack10").disabled = $("histStart").disabled = hist.cur === 0;
+  $("histFwd").disabled = $("histFwd10").disabled = $("histEnd").disabled = hist.cur === hist.steps.length;
+}
+// Record what a click did to cell i (before = its state before the click)
+function recordClick(i, before, isStone) {
+  const after = pos.get(i) || { color: null, mark: null }, ch = { i };
+  if ((before.color || null) !== (after.color || null)) ch.color = after.color || null;
+  if (JSON.stringify(before.mark || null) !== JSON.stringify(after.mark || null)) ch.mark = after.mark || null;
+  if (!("color" in ch) && !("mark" in ch)) return;
+  if (!isStone) {
+    // hand-placed mark: part of the start position, or of the step that led here
+    if (hist.cur === 0) { hist.base = clonePos(pos); return; }
+    const step = hist.steps[hist.cur - 1], old = step.changes.find(c => c.i === i);
+    if (old) old.mark = ch.mark; else step.changes.push({ i, mark: ch.mark });
+    step.stone = false;
+    return;
+  }
+  hist.steps.length = hist.cur;                 // a new move drops the moves after this one
+  const last = hist.steps[hist.cur - 1];
+  if (last && last.stone && last.changes.length === 1 && last.changes[0].i === i) {
+    // same cell clicked again: fold into the last move, and drop it if nothing is left
+    const merged = diffPositions(positionAt(hist.cur - 1), pos);
+    if (merged.length) last.changes = merged;
+    else { hist.steps.pop(); hist.cur--; }
+    return;
+  }
+  hist.steps.push({ changes: [ch], stone: true });
+  hist.cur++;
+}
+
 function clickStone(i) {
   const cyc = cycleCodes();
   if (!cyc.length) { setStatus("The colour cycle has no valid colour codes (use " + Object.keys(COLORS).join(" ") + ")."); return; }
   const st = cellState(i);
   const k = st.color ? cyc.indexOf(st.color) : -1;
   if (!st.color) {
-    st.color = cyc[0];
+    st.color = $("autoCycle").checked ? nextAutoColor() : cyc[0];
     // Mark sequence: a new stone on a cell without a number gets the next number
     if ($("markSeq").checked && !(st.mark && st.mark.type === "number")) {
       const n = parseInt($("numNext").value, 10) || 1;
@@ -555,6 +656,25 @@ function clickStone(i) {
     }
   } else st.color = cyc[k + 1];
   tidy(i);
+}
+
+// Automatic cycle: the colour after the one placed by the move that led to this position,
+// so stepping back in the history steps the cycle back too
+function nextAutoColor() {
+  const cyc = cycleCodes();
+  for (let k = hist.cur - 1; k >= 0; k--) {
+    const placed = hist.steps[k].changes.filter(ch => ch.color).map(ch => ch.color);
+    if (placed.length) {
+      const j = cyc.indexOf(placed[placed.length - 1]);
+      return cyc[j < 0 ? 0 : (j + 1) % cyc.length];
+    }
+  }
+  return cyc[0];
+}
+function updateNextColor() {
+  const el = $("nextColor"), cyc = cycleCodes();
+  if (!el) return;
+  el.textContent = $("autoCycle").checked && cyc.length ? "Next: " + COLORS[nextAutoColor()].name : "";
 }
 
 function nextLetter(s) {
@@ -593,7 +713,10 @@ function onBoardClick(e, forceMark) {
   const i = +t.dataset.i;
   setStatus("");
   const mode = document.querySelector("input[name=mode]:checked").value;
-  if (forceMark || e.shiftKey || mode === "marks") clickMark(i); else clickStone(i);
+  const isMark = forceMark || e.shiftKey || mode === "marks";
+  const st = pos.get(i), before = { color: st ? st.color : null, mark: st ? st.mark : null };
+  if (isMark) clickMark(i); else clickStone(i);
+  recordClick(i, before, !isMark);
   draw();
 }
 
@@ -646,7 +769,7 @@ async function download(blob, name) {
 
 // File name from the box, without folders, characters files can't hold, or an extension
 function baseName() {
-  const n = $("fileName").value.trim().replace(/[\\/:*?"<>|\x00-\x1f]/g, "").replace(/\.(png|webp|svg|txt)$/i, "");
+  const n = $("fileName").value.trim().replace(/[\\/:*?"<>|\x00-\x1f]/g, "").replace(/\.(png|webp|svg|ps|pdf|sgf|txt)$/i, "");
   return n || "board";
 }
 
@@ -820,6 +943,463 @@ async function exportPS() {
   download(new Blob([ps], { type: "application/postscript" }), baseName() + ".ps");
 }
 
+/* ---------- PDF export (vector, self-contained writer; same drawing as the PostScript) ---------- */
+// Helvetica-Bold advance widths (1/1000 em) for centring number and letter marks
+const HB_W = (() => {
+  const w = {}, put = (chars, vals) => [...chars].forEach((ch, i) => { w[ch] = vals[i]; });
+  put("0123456789", Array(10).fill(556));
+  put("ABCDEFGHIJKLMNOPQRSTUVWXYZ", [722,722,722,722,667,611,778,722,278,556,722,611,833,722,778,667,778,722,667,611,722,667,944,667,667,611]);
+  put("abcdefghijklmnopqrstuvwxyz", [556,611,556,611,556,333,611,611,278,278,556,278,889,611,611,611,611,389,556,333,611,556,778,556,556,500]);
+  return w;
+})();
+function pdfTextWidth(t) { let s = 0; for (const ch of t) s += HB_W[ch] || 600; return s / 1000; }
+
+function pdfRGB(h) { return rgb(h).map(v => +(v / 255).toFixed(4)).join(" "); }
+function pdfPath(pts) { return pts.map(([x, y], i) => `${f(x)} ${f(y)} ${i ? "l" : "m"}`).join(" ") + " h"; }
+// Circle as four Bézier arcs (PDF has no arc operator)
+function pdfCircle(x, y, r) {
+  const k = .5523 * r;
+  return `${f(x + r)} ${f(y)} m ${f(x + r)} ${f(y + k)} ${f(x + k)} ${f(y + r)} ${f(x)} ${f(y + r)} c ` +
+    `${f(x - k)} ${f(y + r)} ${f(x - r)} ${f(y + k)} ${f(x - r)} ${f(y)} c ` +
+    `${f(x - r)} ${f(y - k)} ${f(x - k)} ${f(y - r)} ${f(x)} ${f(y - r)} c ` +
+    `${f(x + k)} ${f(y - r)} ${f(x + r)} ${f(y - k)} ${f(x + r)} ${f(y)} c h`;
+}
+function pdfString(t) { return "(" + t.replace(/[\\()]/g, c => "\\" + c).replace(/[^\x20-\x7e]/g, "") + ")"; }
+function pdfFunction(stops) {
+  const seg = [];
+  for (let k = 0; k < stops.length - 1; k++)
+    seg.push(`<< /FunctionType 2 /Domain [0 1] /C0 [${pdfRGB(stops[k][1])}] /C1 [${pdfRGB(stops[k + 1][1])}] /N 1 >>`);
+  if (seg.length === 1) return seg[0];
+  const bounds = stops.slice(1, -1).map(st => st[0]).join(" ");
+  return `<< /FunctionType 3 /Domain [0 1] /Functions [${seg.join(" ")}] /Bounds [${bounds}] /Encode [${seg.map(() => "0 1").join(" ")}] >>`;
+}
+
+async function toPDF() {
+  const { vb, cells, lines, stars, checks } = board;
+  const U = PS_PT_PER_UNIT, W = Math.ceil(vb.w * U), H = Math.ceil(vb.h * U);
+  const style = $("pieceStyle").value;
+  const enc = new TextEncoder();
+  const objs = [];                                   // objs[n-1] = Uint8Array body of object n
+  const addObj = body => { objs.push(typeof body === "string" ? enc.encode(body) : body); return objs.length; };
+  const stream = (dict, data) => {
+    const bytes = typeof data === "string" ? enc.encode(data) : data;
+    const head = enc.encode(`<< ${dict} /Length ${bytes.length} >>\nstream\n`), tail = enc.encode("\nendstream");
+    const out = new Uint8Array(head.length + bytes.length + tail.length);
+    out.set(head); out.set(bytes, head.length); out.set(tail, head.length + bytes.length);
+    return out;
+  };
+  const shadings = [], images = {}, alphas = {};
+  const sh = dict => { shadings.push(addObj(dict)); return `/Sh${shadings.length} sh`; };
+  const alpha = (a, stroke) => { const k = (stroke ? "S" : "F") + a; alphas[k] = alphas[k] || addObj(`<< /Type /ExtGState /${stroke ? "CA" : "ca"} ${a} >>`); return `/GS${k.replace(".", "_")} gs`; };
+  const radial = (stops, cx, cy, R) => sh(`<< /ShadingType 3 /ColorSpace /DeviceRGB /Coords [${f(cx)} ${f(cy)} 0 ${f(cx)} ${f(cy)} ${f(R)}] /Extend [true true] /Function ${pdfFunction(stops)} >>`);
+  const linear = (stops, x0, y0, x1, y1) => sh(`<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [${f(x0)} ${f(y0)} ${f(x1)} ${f(y1)}] /Extend [true true] /Function ${pdfFunction(stops)} >>`);
+
+  function piece(c, code) {
+    const { x, y } = c, r = PIECE_R, hex = COLORS[code].hex;
+    if (style === "go") {
+      const R = goRadius(code) * 2 * r;
+      return `q ${pdfCircle(x, y, r)} W n ${radial(goStops(code), x - r + 2 * r * .35, y - r + 2 * r * .3, R)} Q\n` +
+        `${pdfCircle(x, y, r)} ${pdfRGB(goStroke(code))} RG .02 w S\n`;
+    }
+    if (style === "checkers") {
+      const rim = pieceRim(code), ri = r * .84;
+      return `${pdfCircle(x, y, r)} ${pdfRGB(rim)} rg f\n` +
+        `q ${pdfCircle(x, y, ri)} W n ${linear(ckStops(code), x - ri, y - ri, x + ri, y + ri)} Q\n` +
+        `${pdfCircle(x, y, r * .56)} ${pdfRGB(rim)} RG .045 w S\n` +
+        `q ${alpha(.6, true)} ${pdfCircle(x, y, r * .3)} ${pdfRGB(rim)} RG .03 w S Q\n`;
+    }
+    if (style === "hexagon") {
+      const outer = hexPiecePts(x, y, HEX_PIECE_R), inner = hexPiecePts(x, y, HEX_PIECE_R * .8), [x0, y0, x1, y1] = bbox(inner);
+      return `${pdfPath(outer)} ${pdfRGB(pieceRim(code))} rg f\n` +
+        `q ${pdfPath(inner)} W n ${linear(ckStops(code), x0, y0, x1, y1)} Q\n`;
+    }
+    return `${pdfCircle(x, y, r)} ${pdfRGB(hex)} rg ${pdfRGB(mix(hex, "#000000", .4))} RG .03 w B\n`;
+  }
+
+  function mark(c, m, code) {
+    const { x, y } = c, col = pdfRGB(markColor(code));
+    const shape = markShape(m.type, x, y);
+    const stroke = `${col} RG .06 w 1 J 1 j S\n`;
+    if (shape) {
+      if (shape.poly) return `${pdfPath(shape.poly)} ${stroke}`;
+      if (shape.circle) return `${pdfCircle(x, y, shape.circle)} ${stroke}`;
+      return `${shape.segs.map(([a, b, cc, d]) => `${f(a)} ${f(b)} m ${f(cc)} ${f(d)} l`).join(" ")} ${stroke}`;
+    }
+    if (CHESS[m.type]) {
+      if (!images[m.type]) {
+        const mk = chessMask(m.type);
+        images[m.type] = addObj(stream(`/Type /XObject /Subtype /Image /Width ${mk.N} /Height ${mk.N} /ImageMask true /BitsPerComponent 1 /Decode [1 0] /Filter /ASCIIHexDecode`, mk.hex + ">"));
+      }
+      // image rows run downwards from the top of the cell, so flip back into image space
+      return `q ${col} rg 1 0 0 -1 ${f(x - .5)} ${f(y + .5)} cm /Im${images[m.type]} Do Q\n`;
+    }
+    const txt = String(m.value), fs = textSize(txt);
+    return `${col} rg BT /F1 ${fs} Tf 1 0 0 -1 ${f(x - pdfTextWidth(txt) * fs / 2)} ${f(y + fs * .36)} Tm ${pdfString(txt)} Tj ET\n`;
+  }
+
+  // Page content: y runs downwards in board units, like the SVG
+  let cs = `${U} 0 0 ${-U} ${f(-vb.x * U)} ${f(H + vb.y * U)} cm\n`;
+  const frame = pdfPath([[vb.x, vb.y], [vb.x + vb.w, vb.y], [vb.x + vb.w, vb.y + vb.h], [vb.x, vb.y + vb.h]]);
+  const mode = exportBgMode();
+  if (mode !== "none") {
+    cs += `${frame} 1 1 1 rg f\n`;
+    if (bg.embed) {
+      const img = new Image(); img.src = bg.embed; await img.decode();
+      const k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+      const iw = Math.max(1, Math.round(img.naturalWidth * k)), ih = Math.max(1, Math.round(img.naturalHeight * k));
+      const cv = document.createElement("canvas"); cv.width = iw; cv.height = ih;
+      const g = cv.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, iw, ih); g.drawImage(img, 0, 0, iw, ih);
+      const jpg = new Uint8Array(await (await new Promise(res => cv.toBlob(res, "image/jpeg", .9))).arrayBuffer());
+      images.bg = addObj(stream(`/Type /XObject /Subtype /Image /Width ${iw} /Height ${ih} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode`, jpg));
+      const sc = Math.max(vb.w / iw, vb.h / ih), w = iw * sc, h = ih * sc;   // "cover", like the SVG
+      cs += `q ${frame} W n ${f(w)} 0 0 ${f(-h)} ${f(vb.x + (vb.w - w) / 2)} ${f(vb.y + (vb.h + h) / 2)} cm /Im${images.bg} Do Q\n`;
+    }
+  }
+  if (checks && $("checkered").checked) {
+    cs += `q ${alpha(.8)} ${pdfRGB(GRID)} rg\n`;
+    for (const poly of checks) cs += `${pdfPath(poly)} f\n`;
+    cs += `Q\n`;
+  }
+  cs += `${pdfRGB(GRID)} RG ${GRID_W} w 1 j\n`;
+  for (const c of cells) if (c.poly) cs += `${pdfPath(c.poly)} S\n`;
+  if (lines.length) {
+    cs += `2 J\n`;
+    for (const [a, b, c, d] of lines) cs += `${f(a)} ${f(b)} m ${f(c)} ${f(d)} l S\n`;
+    cs += `0 J\n`;
+  }
+  if (stars.length) cs += `${pdfRGB(GRID)} rg\n` + stars.map(([x, y]) => `${pdfCircle(x, y, .08)} f\n`).join("");
+  cells.forEach((c, i) => { const st = pos.get(i); if (st && st.color) cs += piece(c, st.color); });
+  cells.forEach((c, i) => { const st = pos.get(i); if (st && st.mark) cs += mark(c, st.mark, st.color); });
+
+  const font = addObj("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>");
+  const content = addObj(stream("", cs));
+  const dict = (prefix, entries) => entries.map(([k, n]) => `/${prefix}${k} ${n} 0 R`).join(" ");
+  const res = `<< /Font << /F1 ${font} 0 R >>` +
+    ` /Shading << ${dict("Sh", shadings.map((n, i) => [i + 1, n]))} >>` +
+    ` /XObject << ${dict("Im", Object.values(images).map(n => [n, n]))} >>` +
+    ` /ExtGState << ${dict("GS", Object.entries(alphas).map(([k, n]) => [k.replace(".", "_"), n]))} >> >>`;
+  const pages = objs.length + 2;
+  const page = addObj(`<< /Type /Page /Parent ${pages} 0 R /MediaBox [0 0 ${W} ${H}] /Resources ${res} /Contents ${content} 0 R >>`);
+  addObj(`<< /Type /Pages /Kids [${page} 0 R] /Count 1 >>`);
+  const catalog = addObj(`<< /Type /Catalog /Pages ${pages} 0 R >>`);
+  const info = addObj(`<< /Title ${pdfString(baseName())} /Creator (Board Canvas) >>`);
+
+  // Assemble with a byte-exact cross-reference table
+  // header, then a comment of high bytes so tools treat the file as binary
+  const parts = [enc.encode("%PDF-1.4\n"), new Uint8Array([0x25, 0xE2, 0xE3, 0xCF, 0xD3, 0x0A])];
+  let offset = parts.reduce((s, p) => s + p.length, 0);
+  const offsets = [];
+  objs.forEach((body, i) => {
+    offsets.push(offset);
+    const head = enc.encode(`${i + 1} 0 obj\n`), tail = enc.encode("\nendobj\n");
+    parts.push(head, body, tail);
+    offset += head.length + body.length + tail.length;
+  });
+  let xref = `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n`;
+  for (const o of offsets) xref += String(o).padStart(10, "0") + " 00000 n \n";
+  xref += `trailer\n<< /Size ${objs.length + 1} /Root ${catalog} 0 R /Info ${info} 0 R >>\nstartxref\n${offset}\n%%EOF\n`;
+  parts.push(enc.encode(xref));
+  return new Blob(parts, { type: "application/pdf" });
+}
+
+async function exportPDF() {
+  download(await toPDF(), baseName() + ".pdf");
+}
+
+/* ---------- SGF export ----------
+   Standard SGF (FF[4]) where it fits, plus Board Canvas properties for the rest:
+     square boards  -> GM[1] (Go); points are (column, row)
+     hex-cell boards -> GM[11] (Hex); points are axial (column along the row, row),
+                        so the Hex rhombus is exact and other shapes sit inside a rhombus
+     BCB[...]  board line, same as the ASCII header (type, sizes, checkered, dual, rotate)
+     BCS[...]  piece style
+     BCC[code:pt]... stones in colours other than black (AB) and white (AW)
+   Marks: TR, SQ, CR, MA; numbers, letters and chess pieces as LB labels. */
+const SGF_COORD = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+function sgfText(t) { return String(t).replace(/[\\\]]/g, c => "\\" + c); }
+
+// SGF (column, row) of every cell of the current board, shared by export and import
+function sgfPoints() {
+  const { cells } = board;
+  const hexCells = !!BOARD_TYPES[board.type].dual;
+  let pts;
+  if (hexCells) {   // axial coordinates: rows keep their order, columns lean with the hex rows
+    const par = ((cells[0].ax - cells[0].ay) % 2 + 2) % 2;
+    pts = cells.map(c => [(c.ax - c.ay - par) / 2, c.ay]);
+  } else pts = cells.map(c => [c.col, c.row]);
+  const minX = Math.min(...pts.map(p => p[0])), minY = Math.min(...pts.map(p => p[1]));
+  pts = pts.map(([x, y]) => [x - minX, y - minY]);
+  const cols = Math.max(...pts.map(p => p[0])) + 1, rows = Math.max(...pts.map(p => p[1])) + 1;
+  return { hexCells, pts, cols, rows };
+}
+
+function toSGF() {
+  const { cells } = board;
+  const { hexCells, pts, cols, rows } = sgfPoints();
+  if (cols > 52 || rows > 52) throw new Error(`SGF allows at most 52×52 points; this board needs ${cols}×${rows}.`);
+  const pt = i => SGF_COORD[pts[i][0]] + SGF_COORD[pts[i][1]];
+
+  const header = `${board.type} ${board.p1}${board.p2 != null ? " " + board.p2 : ""}${board.checks && $("checkered").checked ? " checkered" : ""}${board.dual ? " dual" : ""}${board.rot ? " rotate:" + board.rot : ""}`;
+  let s = `(;FF[4]CA[UTF-8]AP[Board Canvas:1]GM[${hexCells ? 11 : 1}]SZ[${cols === rows ? cols : cols + ":" + rows}]\n`;
+  s += `GN[${sgfText(baseName())}]BCB[${sgfText(header)}]BCS[${$("pieceStyle").value}]\n`;
+
+  if (hist.steps.length) s += `BCN[${hist.cur}]\n`;   // the move on screen when saved
+  const list = (id, vals) => vals.length ? id + vals.map(v => `[${v}]`).join("") + "\n" : "";
+  const markProp = { triangle: "TR", square: "SQ", circle: "CR", cross: "MA" };
+  // SGF marks belong to one node, so every node lists all marks of its position
+  const marksOf = p => {
+    const marks = { TR: [], SQ: [], CR: [], MA: [] }, labels = [];
+    cells.forEach((c, i) => {
+      const m = p.get(i) && p.get(i).mark;
+      if (!m) return;
+      if (markProp[m.type]) marks[markProp[m.type]].push(pt(i));
+      else labels.push(pt(i) + ":" + sgfText(CHESS[m.type] || m.value));
+    });
+    return Object.keys(marks).map(id => list(id, marks[id])).join("") + list("LB", labels);
+  };
+  // Setup properties putting the given stones down (code null = take the stone away)
+  const setup = stones => {
+    const by = {};
+    for (const [i, code] of stones) (by[code || "."] = by[code || "."] || []).push(pt(i));
+    return list("AB", by.x || []) + list("AW", by.o || []) + list("AE", by["."] || []) +
+      list("BCC", Object.keys(by).filter(k => !".xo".includes(k)).flatMap(k => by[k].map(q => k + ":" + q)));
+  };
+  // Root: the start position
+  let prev = positionAt(0);
+  s += setup([...prev].filter(([, st]) => st.color).map(([i, st]) => [i, st.color])) + marksOf(prev);
+  // One node per move: a plain B/W move when a black or white stone goes on an empty point, setup otherwise
+  for (let k = 1; k <= hist.steps.length; k++) {
+    const next = positionAt(k);
+    const stones = diffPositions(prev, next).filter(ch => "color" in ch).map(ch => [ch.i, ch.color]);
+    let node = ";";
+    if (stones.length === 1 && (stones[0][1] === "x" || stones[0][1] === "o") && !(prev.get(stones[0][0]) || {}).color)
+      node += `${stones[0][1] === "x" ? "B" : "W"}[${pt(stones[0][0])}]\n`;
+    else node += setup(stones);
+    s += node + marksOf(next);
+    prev = next;
+  }
+  return s + ")\n";
+}
+
+function exportSGF() {
+  download(new Blob([toSGF()], { type: "application/x-go-sgf" }), baseName() + ".sgf");
+}
+
+/* ---------- SGF import ----------
+   Board Canvas SGF files come back exactly (BCB / BCS / BCC properties).
+   Other SGF files: GM[1] (Go, or no GM) opens on a square intersection board and
+   GM[11] (Hex) on a Hex rhombus. The main line is played through (Go captures
+   included) and the marks of its last position are shown.
+   Hex files from HexGui and similar programs: points may be written "a1", "k11",
+   "aa12" (column letters, row number from 1) as well as Go-style "aa"; the moves
+   swap-sides / swap / pass / resign / forfeit leave the stones as they are, and
+   swap-pieces mirrors the stones in the long diagonal and swaps their colours
+   (HexGui 0.9 and older wrote swap-pieces when it meant swap-sides). */
+function parseSGF(text) {
+  let i = text.indexOf("(");
+  if (i < 0) throw new Error("No SGF game found in the file.");
+  const ws = () => { while (i < text.length && /\s/.test(text[i])) i++; };
+  function tree() {
+    i++;                                        // "("
+    const nodes = [], children = [];
+    ws();
+    while (text[i] === ";") {
+      i++;
+      const props = {};
+      for (;;) {
+        ws();
+        const m = /^[A-Za-z]+/.exec(text.slice(i, i + 40));
+        if (!m) break;
+        i += m[0].length;
+        const id = m[0].replace(/[a-z]/g, "");   // FF[3] allowed lower-case letters in names
+        const vals = props[id] || (props[id] = []);
+        ws();
+        if (text[i] !== "[") throw new Error(`Property ${id} has no value.`);
+        while (text[i] === "[") {
+          let v = "";
+          for (i++; i < text.length && text[i] !== "]"; i++) {
+            if (text[i] === "\\") { i++; if (text[i] === "\n" || text[i] === "\r") { if (text[i] === "\r" && text[i + 1] === "\n") i++; continue; } }
+            v += text[i];
+          }
+          if (i >= text.length) throw new Error("The SGF file ends inside a property value.");
+          i++; vals.push(v); ws();
+        }
+      }
+      nodes.push(props);
+      ws();
+    }
+    while (text[i] === "(") { children.push(tree()); ws(); }
+    if (text[i] !== ")") throw new Error("The SGF file isn't well formed.");
+    i++;
+    return { nodes, children };
+  }
+  const t = tree();
+  const line = [];                              // main line: first variation all the way down
+  for (let n = t; n; n = n.children[0]) line.push(...n.nodes);
+  if (!line.length) throw new Error("The SGF game has no nodes.");
+  return line;
+}
+
+const CHESS_BY_GLYPH = Object.fromEntries(Object.entries(CHESS).map(([k, g]) => [g, k]));
+
+function importSGF(text) {
+  const line = parseSGF(text), root = line[0];
+  const one = id => (root[id] || [])[0];
+  let key, p1, p2, header = null, hexFile = false;
+  const bcb = one("BCB");
+  if (bcb) {
+    const h = parseAscii("# board: " + bcb + "\n.\n").header;
+    if (!h || !BOARD_TYPES[h.type]) throw new Error(`Unknown board "${bcb}".`);
+    header = h; key = h.type; p1 = h.p1; p2 = BOARD_TYPES[h.type].params[1] ? h.p2 : null;
+  } else {
+    // No GM: Little Golem's Hex files leave it out, but name the event "hex..." or have swap moves
+    const hexHints = /^hex/i.test(one("EV") || "") || line.some(n => [...(n.B || []), ...(n.W || [])].some(v => /^(swap(-sides|-pieces)?|resign|forfeit)$/i.test(v.trim())));
+    const gm = parseInt(one("GM") || (hexHints ? "11" : "1"), 10);
+    if (gm !== 1 && gm !== 11) throw new Error(`SGF game type GM[${gm}] isn't supported (only Go, GM[1], and Hex, GM[11]).`);
+    const sz = (one("SZ") || (gm === 1 ? "19" : "11")).split(":").map(v => parseInt(v, 10));
+    const cols = sz[0], rows = sz.length > 1 ? sz[1] : sz[0], max = gm === 1 ? 52 : 60;
+    if (!(cols >= 1 && rows >= 1 && cols <= max && rows <= max)) throw new Error(`Bad board size SZ[${one("SZ")}] (at most ${max}×${max} here).`);
+    key = gm === 1 ? "intersections" : "hex"; p1 = rows; p2 = cols; hexFile = gm === 11;
+  }
+
+  // Build the board off-screen first so a bad file leaves the current board alone
+  const saved = { type: $("boardType").value, p1: $("p1").value, p2: $("p2").value, checkered: $("checkered").checked, dual: $("dual").checked, rot: $("rotation").value };
+  const savedBoard = board, savedPos = pos, savedHist = hist;
+  const restore = () => {
+    $("boardType").value = saved.type; $("p1").value = saved.p1; $("p2").value = saved.p2;
+    $("checkered").checked = saved.checkered; $("dual").checked = saved.dual; $("rotation").value = saved.rot;
+    board = savedBoard; pos = savedPos; hist = savedHist; draw();
+  };
+  $("boardType").value = key; $("p1").value = p1; $("p2").value = p2 ?? "";
+  if (header) { $("checkered").checked = header.checkered; $("dual").checked = header.dual; $("rotation").value = header.rot; }
+  else $("rotation").value = 0;
+  rebuild();
+  try {
+    const { pts } = sgfPoints();
+    const at = new Map(pts.map(([x, y], idx) => [x + "," + y, idx]));
+    // a point as [column, row]: Go-style "ab", or Hex-style "b1" / "aa12" in Hex files
+    const xy = p => {
+      let m;
+      if (hexFile) p = p.trim().toLowerCase();
+      if (hexFile && (m = /^([a-z]+)(\d+)$/.exec(p))) return [colIndex(m[1]), +m[2] - 1];
+      if (p.length === 2 && SGF_COORD.includes(p[0]) && SGF_COORD.includes(p[1])) return [SGF_COORD.indexOf(p[0]), SGF_COORD.indexOf(p[1])];
+      throw new Error(`Can't read the point "${p}".`);
+    };
+    const cellAtXY = ([x, y], p) => {
+      const idx = at.get(x + "," + y);
+      if (idx === undefined) throw new Error(`Point "${p}" is outside the board.`);
+      return idx;
+    };
+    const cellAt = p => cellAtXY(xy(p), p);
+    // point lists, with FF[4] "aa:cc" rectangles
+    const points = vals => vals.flatMap(v => {
+      if (!v.includes(":")) return [cellAt(v)];
+      const [a, b] = v.split(":"), [x0, y0] = xy(a), [x1, y1] = xy(b), out = [];
+      for (let x = Math.min(x0, x1); x <= Math.max(x0, x1); x++)
+        for (let y = Math.min(y0, y1); y <= Math.max(y0, y1); y++) out.push(cellAtXY([x, y], v));
+      return out;
+    });
+    const colors = new Map();                   // cell index -> colour code
+    const goRules = !bcb && key === "intersections";
+    const nb = idx => [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dy]) => at.get((pts[idx][0] + dx) + "," + (pts[idx][1] + dy))).filter(n => n !== undefined);
+    const captureIfDead = start => {
+      const col = colors.get(start), group = new Set([start]), todo = [start];
+      while (todo.length) for (const n of nb(todo.pop())) {
+        if (!colors.has(n)) return;             // has a liberty
+        if (colors.get(n) === col && !group.has(n)) { group.add(n); todo.push(n); }
+      }
+      for (const g of group) colors.delete(g);
+    };
+    const isPass = v => v === "" || (v === "tt" && pts.every(([x, y]) => x < 20 && y < 20));
+    const oldHexGui = /^HexGui:0\.[0-9](?![0-9])/.test(one("AP") || "");
+    const swapPieces = () => {                  // mirror in the long diagonal, swap black and white
+      const moved = new Map();
+      for (const [idx, code] of colors) {
+        const [x, y] = pts[idx], to = at.get(y + "," + x);
+        if (to === undefined) throw new Error("swap-pieces needs a square Hex board.");
+        moved.set(to, code === "x" ? "o" : code === "o" ? "x" : code);
+      }
+      colors.clear();
+      for (const [idx, code] of moved) colors.set(idx, code);
+    };
+    // Marks belong to one node in SGF: read them for each position
+    const nodeMarks = node => {
+      const marks = new Map();
+      for (const [prop, type] of [["TR", "triangle"], ["SQ", "square"], ["CR", "circle"], ["MA", "cross"], ["M", "cross"]])
+        for (const idx of points(node[prop] || [])) marks.set(idx, { type });
+      for (const v of node.LB || []) {
+        const k = v.indexOf(":"), p = v.slice(0, k), txt = v.slice(k + 1).replace(/\uFE0E/g, "").trim();
+        if (k < 0 || !txt) continue;
+        marks.set(cellAt(p), CHESS_BY_GLYPH[txt] ? { type: CHESS_BY_GLYPH[txt] }
+          : /^\d+$/.test(txt) ? { type: "number", value: +txt } : { type: "letter", value: txt.slice(0, 3) });
+      }
+      return marks;
+    };
+    const positions = [];                       // the position after each node of the main line
+    // What a swap did is read from the colours of the moves: if the next move has the same colour
+    // as the swap, the players swapped sides and the stones stay (swap-sides); if the colours keep
+    // alternating, the stone was mirrored and changed colour (swap-pieces). Only without a next
+    // move does the swap's name decide (HexGui 0.9 and older wrote swap-pieces for swap-sides).
+    const moveOf = node => {
+      for (const prop of ["B", "W"]) for (const raw of node[prop] || []) {
+        const v = raw.trim().toLowerCase();
+        if (v && v !== "pass" && v !== "tt") return { color: prop, v };
+      }
+      return null;
+    };
+    const swapMirrors = (k, swapColor, v) => {
+      for (let j = k + 1; j < line.length; j++) {
+        const m = moveOf(line[j]);
+        if (m && !["resign", "forfeit"].includes(m.v)) return m.color !== swapColor;
+      }
+      return v === "swap-pieces" && !oldHexGui;
+    };
+    for (const [k, node] of line.entries()) {
+      for (const idx of points(node.AE || [])) colors.delete(idx);
+      for (const idx of points(node.AB || [])) colors.set(idx, "x");
+      for (const idx of points(node.AW || [])) colors.set(idx, "o");
+      for (const v of node.BCC || []) {
+        const [code, p] = v.split(":");
+        if (!COLORS[code]) throw new Error(`Unknown colour code "${code}".`);
+        for (const idx of points([p])) colors.set(idx, code);
+      }
+      for (const [prop, code] of [["B", "x"], ["W", "o"]]) for (const raw of node[prop] || []) {
+        const v = hexFile ? raw.trim().toLowerCase() : raw;
+        if (isPass(v)) continue;
+        if (hexFile && ["pass", "resign", "forfeit"].includes(v)) continue;
+        if (hexFile && ["swap", "swap-sides", "swap-pieces"].includes(v)) { if (swapMirrors(k, prop, v)) swapPieces(); continue; }
+        const idx = cellAt(v);
+        colors.set(idx, code);
+        if (goRules) {
+          for (const n of nb(idx)) if (colors.has(n) && colors.get(n) !== code) captureIfDead(n);
+          captureIfDead(idx);                   // suicide
+        }
+      }
+      const p = new Map();
+      for (const [idx, code] of colors) p.set(idx, { color: code, mark: null });
+      for (const [idx, m] of nodeMarks(node)) { const st = p.get(idx) || { color: null, mark: null }; st.mark = m; p.set(idx, st); }
+      positions.push(p);
+    }
+    // History: the root is the start position, each later node that changes something is a move.
+    // (Board Canvas files keep every node, so the saved current move BCN stays in step.)
+    const steps = [];
+    for (let k = 1; k < positions.length; k++) {
+      const changes = diffPositions(positions[k - 1], positions[k]);
+      if (changes.length || bcb) steps.push({ changes, stone: false });
+    }
+    hist = { base: positions[0], steps, cur: steps.length };
+    const bcn = parseInt(one("BCN"), 10);
+    if (bcb && Number.isFinite(bcn)) hist.cur = Math.max(0, Math.min(steps.length, bcn));
+    pos = positionAt(hist.cur);
+    let maxNum = 0;
+    for (const st of pos.values()) if (st.mark && st.mark.type === "number") maxNum = Math.max(maxNum, st.mark.value);
+    if (maxNum) $("numNext").value = maxNum + 1;
+    const style = one("BCS");
+    if (style && [...$("pieceStyle").options].some(o => o.value === style)) $("pieceStyle").value = style;
+    draw();
+  } catch (e) { restore(); throw e; }
+}
+
 function colName(i) { let s = ""; i++; while (i > 0) { i--; s = String.fromCharCode(97 + i % 26) + s; i = Math.floor(i / 26); } return s; }
 
 // Lines of the ASCII grid; charAt(i) gives the character for cell i.
@@ -847,6 +1427,15 @@ function toAscii() {
     out += "\nMarks (column letter + row number; row 1 is the top row, columns counted from the left of each row):\n";
     for (const { c, m } of marks) out += `${colName(c.col)}${c.row + 1} ${markText(m)}\n`;
   }
+  // Optional move history: move 0 is the start position, then one line per move
+  if (hist.steps.length) {
+    const cellName = i => colName(cells[i].col) + (cells[i].row + 1);
+    const token = ch => cellName(ch.i) + ("color" in ch ? "=" + (ch.color || ".") : "") + ("mark" in ch ? "#" + (ch.mark ? markText(ch.mark) : ".") : "");
+    out += `\nHistory (the board above shows move ${hist.cur} of ${hist.steps.length}; each move lists what it changed: cell=colour, "=." takes the stone away, #mark sets a mark, "#." clears it; move 0 is the start position):\n`;
+    const start = diffPositions(new Map(), hist.base);
+    if (start.length) out += "0. " + start.map(token).join(" ") + "\n";
+    hist.steps.forEach((step, k) => { out += `${k + 1}. ${step.changes.map(token).join(" ")}`.trimEnd() + "\n"; });
+  }
   return out;
 }
 
@@ -856,10 +1445,31 @@ function toAscii() {
 function colIndex(letters) { let n = 0; for (const ch of letters.toLowerCase()) n = n * 26 + (ch.charCodeAt(0) - 96); return n - 1; }
 
 function parseAscii(text) {
-  let header = null, inMarks = false, gridDone = false;
+  let header = null, inMarks = false, gridDone = false, history = null;
   const grid = [], marks = [];
   for (const raw of text.replace(/\r/g, "").split("\n")) {
     const t = raw.trim();
+    if (/^history\b/i.test(t)) {
+      const m = t.match(/shows move (\d+)/i);
+      history = { cur: m ? +m[1] : null, lines: [] };
+      inMarks = false;
+      continue;
+    }
+    if (history) {
+      if (!t) continue;
+      const m = t.match(/^(\d+)\.?(?:\s+(.*))?$/);
+      if (!m) throw new Error(`Can't read the history line "${t}".`);
+      const changes = (m[2] || "").split(/\s+/).filter(Boolean).map(tok => {
+        const c = tok.match(/^([a-z]+)(\d+)(?:=([a-z.]))?(?:#(\S+))?$/i);
+        if (!c || (c[3] === undefined && c[4] === undefined)) throw new Error(`Can't read "${tok}" in history move ${m[1]}.`);
+        const ch = { col: colIndex(c[1]), row: +c[2] - 1 };
+        if (c[3] !== undefined) ch.color = c[3] === "." ? null : c[3].toLowerCase();
+        if (c[4] !== undefined) ch.mark = c[4] === "." ? null : c[4];
+        return ch;
+      });
+      history.lines.push({ n: +m[1], changes });
+      continue;
+    }
     if (inMarks) {
       if (!t) continue;
       const m = t.match(/^([a-z]+)(\d+)\s+(\S+)$/i);
@@ -883,7 +1493,7 @@ function parseAscii(text) {
   }
   if (!grid.length) throw new Error("No board found in the file.");
   const indent = Math.min(...grid.map(l => l.match(/^ */)[0].length));
-  return { header, grid: grid.map(l => l.slice(indent)), marks };
+  return { header, grid: grid.map(l => l.slice(indent)), marks, history };
 }
 
 function findBoard(parsed) {
@@ -915,7 +1525,7 @@ function findBoard(parsed) {
 function parseMarkValue(v) {
   if (MARK_TOOLS.some(t => t.id === v.toLowerCase() && !["number", "letter", "erase"].includes(t.id))) return { type: v.toLowerCase() };
   if (/^\d+$/.test(v)) return { type: "number", value: +v };
-  if (/^[a-z]{1,2}$/i.test(v)) return { type: "letter", value: v };
+  if (/^\S{1,3}$/.test(v)) return { type: "letter", value: v };
   throw new Error(`Unknown mark "${v}".`);
 }
 
@@ -946,6 +1556,30 @@ function importAscii(text) {
     if (m.mark.type === "number") maxNum = Math.max(maxNum, m.mark.value);
   }
   if (maxNum) $("numNext").value = maxNum + 1;
+  resetHistory();
+  if (parsed.history && parsed.history.lines.length) {
+    const h = parsed.history, steps = [];
+    let base = new Map();
+    for (const line of h.lines) {
+      const changes = line.changes.map(ch => {
+        const i = board.cells.findIndex(c => c.row === ch.row && c.col === ch.col);
+        if (i < 0) throw new Error(`History move ${line.n}: ${colName(ch.col)}${ch.row + 1} is outside the board.`);
+        if (ch.color && !COLORS[ch.color]) throw new Error(`History move ${line.n}: unknown colour code "${ch.color}".`);
+        const out = { i };
+        if ("color" in ch) out.color = ch.color;
+        if ("mark" in ch) out.mark = ch.mark === null ? null : parseMarkValue(ch.mark);
+        return out;
+      });
+      if (line.n === 0 && !steps.length) { applyChanges(base, changes); continue; }
+      if (line.n !== steps.length + 1) throw new Error(`History move ${line.n} is out of order (expected ${steps.length + 1}).`);
+      steps.push({ changes, stone: false });
+    }
+    // the history wins over the grid; say so if they disagree
+    hist = { base, steps, cur: Math.max(0, Math.min(steps.length, h.cur ?? steps.length)) };
+    const shown = pos;
+    pos = positionAt(hist.cur);
+    if (diffPositions(shown, pos).length) setTimeout(() => setStatus(`The board grid doesn't match move ${hist.cur} of the history; showing the history's position.`));
+  }
   draw();
 }
 
@@ -973,21 +1607,23 @@ function initUI() {
     e.target.value = "";
     if (!file) return;
     file.text().then(text => {
-      try { importAscii(text); setStatus(""); }
+      // SGF files start with "(;" (after optional whitespace); anything else is read as ASCII
+      try { (/^\s*\(\s*;/.test(text) ? importSGF : importAscii)(text); setStatus(""); }
       catch (err) { setStatus("Import failed: " + err.message); }
     });
   });
   setDefaults();
 
   $("pieceStyle").addEventListener("change", draw);
-  $("cycle").addEventListener("input", () => setStatus(""));
+  $("cycle").addEventListener("input", () => { setStatus(""); updateNextColor(); });
+  $("autoCycle").addEventListener("change", updateNextColor);
 
   const sw = $("swatches");
   for (const [code, { name, hex }] of Object.entries(COLORS)) {
     const el = document.createElement("span");
     el.className = "sw"; el.title = `${name}: click to add to the cycle`;
     el.innerHTML = `<i style="background:${hex}"></i>${code}`;
-    el.addEventListener("click", () => { $("cycle").value += code; });
+    el.addEventListener("click", () => { $("cycle").value += code; updateNextColor(); });
     sw.appendChild(el);
   }
 
@@ -1004,11 +1640,33 @@ function initUI() {
     tools.appendChild(b);
   }
 
-  $("clearBtn").addEventListener("click", () => { pos = new Map(); $("numNext").value = 1; $("letNext").value = "A"; draw(); });
+  $("clearBtn").addEventListener("click", () => { pos = new Map(); resetHistory(); $("numNext").value = 1; $("letNext").value = "A"; draw(); });
   $("clearMarksBtn").addEventListener("click", () => {
-    for (const [i, st] of pos) { st.mark = null; tidy(i); }
+    // marks go from every move of the history; moves that only changed marks disappear
+    for (const st of hist.base.values()) st.mark = null;
+    hist.base = new Map([...hist.base].filter(([, st]) => st.color));
+    let cur = hist.cur;
+    hist.steps = hist.steps.filter((step, k) => {
+      step.changes = step.changes.filter(ch => { delete ch.mark; return "color" in ch; });
+      if (!step.changes.length && k < hist.cur) cur--;
+      return step.changes.length > 0;
+    });
     $("numNext").value = 1; $("letNext").value = "A";
-    draw();
+    goToMove(cur);
+  });
+
+  // History navigation: buttons and keys
+  const nav = { histStart: () => 0, histBack10: () => hist.cur - 10, histBack: () => hist.cur - 1,
+                histFwd: () => hist.cur + 1, histFwd10: () => hist.cur + 10, histEnd: () => hist.steps.length };
+  for (const [id, to] of Object.entries(nav)) $(id).addEventListener("click", () => goToMove(to()));
+  const keys = { ArrowLeft: "histBack", ArrowRight: "histFwd", Home: "histStart", End: "histEnd", PageDown: "histBack10", PageUp: "histFwd10" };
+  document.addEventListener("keydown", e => {
+    if (!keys[e.key] || e.ctrlKey || e.altKey || e.metaKey) return;
+    const t = e.target;
+    // leave the keys alone while typing in a field
+    if (t && (t.isContentEditable || /^(TEXTAREA|SELECT)$/.test(t.tagName) || (t.tagName === "INPUT" && !/^(checkbox|radio|button|file)$/.test(t.type)))) return;
+    e.preventDefault();
+    goToMove(nav[keys[e.key]]());
   });
 
   const boardEl = $("board");
@@ -1030,6 +1688,8 @@ function initUI() {
     else if (kind === "webp") exportRaster("image/webp", "webp");
     else if (kind === "svg") exportSVG();
     else if (kind === "ps") exportPS().catch(err => setStatus("PostScript export failed: " + err.message));
+    else if (kind === "pdf") exportPDF().catch(err => setStatus("PDF export failed: " + err.message));
+    else if (kind === "sgf") { try { exportSGF(); } catch (err) { setStatus("SGF export failed: " + err.message); } }
     else download(new Blob([toAscii()], { type: "text/plain" }), baseName() + ".txt");
   }));
 }

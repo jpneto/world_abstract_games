@@ -1,0 +1,538 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Church in Town</title>
+<meta name="claude:search" content="Church in Town is an abstract strategy board game played in the browser against other people or the computer at Easy, Medium or Hard level. Drop houses, then slide them along their roof ridges to build a connected village around your church; the page shows the rules, board coordinates, move history with undo and redo, and a computer-vs-computer simulation tool.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#f1ece3;--ink:#2a2119;--mute:#6c5f51;--cell:#e5dccd;--edge:#c3b49e;--hi:#c7792f;--panel:#fff;--line:#d3c6b3;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#1b1714;--ink:#efe6da;--mute:#a8998a;--cell:#2f2822;--edge:#463b31;--panel:#251f1a;--line:#3f352c}}
+:root[data-theme="dark"]{--bg:#1b1714;--ink:#efe6da;--mute:#a8998a;--cell:#2f2822;--edge:#463b31;--panel:#251f1a;--line:#3f352c}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1080px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:860px){.layout{grid-template-columns:minmax(0,600px) minmax(300px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:100%;max-width:600px;margin:0 auto;touch-action:manipulation}
+#board .sl{cursor:pointer}
+#board .sl .pv{opacity:0;transition:opacity .08s}
+#board .sl:hover .pv{opacity:.6}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend">Drop phase: green dots mark the squares where you may drop a house; hover to preview it and press “Turn house” (or the R key) to change its ridge. Move phase: click one of your pieces, then a green dot along its ridge. A piece that cannot slide shows a green ring on the priest instead: click the priest to swap. Every piece turns 90° after it moves. Gold marks the last move: dashed for the square left, solid for the square reached. Untick “Show highlights” to show only the board and pieces.</p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <label class="f" title="Maximum thinking time per move for the Hard level, 1 to 60 seconds">Hard time (s) <input id="hardT" type="number" min="1" max="60" step="1" value="5"></label>
+  <select id="side" aria-label="Your side"></select>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+  <label class="f"><input type="checkbox" id="showHL" checked> Show highlights</label>
+</div>
+<div class="bar">
+  <button class="ctl" id="rot" title="Change the ridge direction of the next house you drop (key R)">Turn house</button>
+  <span class="f" id="rotlab" style="color:var(--mute);font-size:.9rem"></span>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="status" aria-live="polite"></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening moves <input id="simR" type="number" min="0" max="20" value="4"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+// the Hard level's thinking time comes from the "Hard time (s)" box: 1 to 60 seconds (an empty or invalid box means 5)
+function hardSecs(){var e=document.getElementById("hardT"),v=e?parseFloat(e.value):5;if(!isFinite(v))v=5;return Math.max(1,Math.min(60,v))}
+function hardMs(){return hardSecs()*1000-300}   // 0.3 s kept back for drawing the move
+var HDL=0,HT0=0,HTO={};   // deadline and start time of the running search; HTO is thrown when the deadline passes
+
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - Church in Town rules, 7×7 board, drops, ridge slides, priest swaps, village test
+   2. ENGINE           - village evaluation, iterative-deepening alpha-beta computer opponent, simulations
+   3. INTERFACE        - SVG board with wooden houses, click handling, controls
+   Cells c = y*7+x, x = 0..6 west to east (a..g), y = 0..6 north to south (row number = 7-y, row 1 in the south).
+   Cell values b[c]: 0 empty, 1+owner*3+type for a piece (owner 0 Maple, 1 Walnut; type 0 house, 1 tower, 2 nave), 7 the priest.
+   Ridge o[c]: 0 east–west (slides along the row), 1 north–south (slides along the column).
+   A move is {k:0 drop, t:cell, r:ridge} or {k:1 slide, f:from, t:to} or {k:2 swap, f:piece cell} (with the priest).
+   A state is {b, o, pr:priest cell, hd:[houses in hand], turn, w:winner (-1 none, 0, 1, 2 draw), ply, lm:last move, ev:text}.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var W=7,NC=49,PRIEST=7,HOUSES=7;
+var NB=new Int8Array(NC*4),EDGE=new Int8Array(NC);   // dirs 0 N, 1 E, 2 S, 3 W
+(function(){for(var c=0;c<NC;c++){var x=c%W,y=(c-x)/W;
+  NB[c*4]=y>0?c-W:-1;NB[c*4+1]=x<W-1?c+1:-1;NB[c*4+2]=y<W-1?c+W:-1;NB[c*4+3]=x>0?c-1:-1;
+  EDGE[c]=(x===0||y===0||x===W-1||y===W-1)?1:0}})();
+var TYPES=["house","tower","nave"];
+var GAME={
+  title:"Church in Town",
+  subtitle:function(){return "Dieter Stein’s village-building game (2016). 7×7 board, 7 houses and a two-piece church each, one neutral priest. Slide your buildings along their roof ridges until they form one village with the church inside it."},
+  sides:[{name:"Maple",wood:"#f4dcae",line:"#a88a5c"},
+         {name:"Walnut",wood:"#7a5236",line:"#3e2817"}],
+  rules:[
+  {h:"Material and setup",items:[
+    "A 7×7 board. Each player has seven houses and a church made of two pieces, the tower and the nave. There is also one neutral piece, the black priest.",
+    "Every building has a roof ridge that points either east–west or north–south. A building only ever moves along its ridge.",
+    "The two parts of each church start in opposite corners: the Maple tower on a1 and nave on g7, the Walnut tower on g1 and nave on a7, all with east–west ridges. The priest starts on the centre square d4. The houses start off the board.",
+    "Maple moves first."]},
+  {h:"First phase: dropping houses",items:[
+    "Players take turns dropping one house on an empty square that is not orthogonally adjacent to any of their own pieces (houses, tower or nave). Diagonal contact is allowed. The player chooses the direction of the ridge.",
+    "(If no such square exists, which the rules do not cover, the house may go on any empty square.)",
+    "When all fourteen houses are on the board, the second phase begins with Maple."]},
+  {h:"Second phase: moving",items:[
+    "Slide one of your pieces (a house, the tower or the nave) in either direction along its ridge, over any number of empty squares. It cannot jump over any piece, the priest included. When the piece stops, it must be turned 90°.",
+    "A piece that cannot slide in either direction (blocked by pieces or by the board edge) may instead swap places with the priest, wherever the priest stands. After the swap the piece is also turned 90°.",
+    "The priest never moves on its own."]},
+  {h:"Goal",items:[
+    "You win as soon as your village is built: all nine of your pieces are orthogonally connected in one group, the tower and the nave are orthogonally adjacent to each other, and neither church piece stands on an edge square of the board.",
+    "Only your own moves can change your village, so the player who completes a village always wins at once.",
+    "(Not in the printed rules: if the same position, with the same player to move, occurs for the third time, the game is a draw.)"]}],
+  stats:function(s,i){var g=groups(s.b,i);
+    return{big:g.big+"/9",text:"· "+(s.hd[i]?s.hd[i]+" in hand":g.n+" group"+(g.n===1?"":"s"))}},
+  describe:function(s){return s.ev||""}
+};
+function cn(c){var x=c%W,y=(c-x)/W;return String.fromCharCode(97+x)+(W-y)}
+function nm(P){return GAME.sides[P].name}
+function own(v){return v>0&&v<PRIEST?((v-1)/3|0):-1}
+function typ(v){return (v-1)%3}
+function RD(r){return r?"north–south":"east–west"}
+var QQ=new Int8Array(NC),SEEN=new Int32Array(NC),SN=0;
+// groups of player P: number of groups and the size of the largest
+function groups(b,P){
+  var n=0,big=0,c,h,q,d,nb,lo=1+P*3,hi=lo+2;SN++;
+  for(c=0;c<NC;c++)if(b[c]>=lo&&b[c]<=hi&&SEEN[c]!==SN){
+    n++;SEEN[c]=SN;QQ[0]=c;q=1;
+    for(h=0;h<q;h++)for(d=0;d<4;d++){nb=NB[QQ[h]*4+d];if(nb>=0&&SEEN[nb]!==SN&&b[nb]>=lo&&b[nb]<=hi){SEEN[nb]=SN;QQ[q++]=nb}}
+    if(q>big)big=q}
+  return{n:n,big:big};
+}
+function churchAt(b,P){var t=-1,v=-1,c;for(c=0;c<NC;c++){if(b[c]===2+P*3)t=c;else if(b[c]===3+P*3)v=c}return[t,v]}
+function adj(a,z){var ax=a%W,zx=z%W;return Math.abs(ax-zx)+Math.abs((a-ax)/W-(z-zx)/W)===1}
+function villageDone(s,P){
+  if(s.hd[P])return false;
+  var ch=churchAt(s.b,P);
+  if(ch[0]<0||ch[1]<0||EDGE[ch[0]]||EDGE[ch[1]]||!adj(ch[0],ch[1]))return false;
+  var g=groups(s.b,P);return g.n===1&&g.big===HOUSES+2;
+}
+function key(s){return s.turn+":"+s.b.join("")+s.o.join("")}
+function newState(){
+  var b=new Int8Array(NC),o=new Int8Array(NC);
+  b[42]=2;b[6]=3;     // Maple tower a1, nave g7
+  b[48]=5;b[0]=6;     // Walnut tower g1, nave a7
+  b[24]=PRIEST;
+  return{b:b,o:o,pr:24,hd:[HOUSES,HOUSES],turn:0,w:-1,ply:0,lm:null,ev:""};
+}
+function dropPhase(s){return s.hd[0]+s.hd[1]>0}
+function dropCells(s,P){
+  var o=[],any=[],c,d,nb,ok,lo=1+P*3,hi=lo+2;
+  for(c=0;c<NC;c++)if(!s.b[c]){any.push(c);ok=true;
+    for(d=0;d<4;d++){nb=NB[c*4+d];if(nb>=0&&s.b[nb]>=lo&&s.b[nb]<=hi){ok=false;break}}
+    if(ok)o.push(c)}
+  return o.length?o:any;
+}
+// squares the piece on p can slide to (along its ridge, over empty squares)
+function slides(s,p,out){
+  var b=s.b,dirs=s.o[p]?[0,2]:[1,3],i,c,nb;
+  for(i=0;i<2;i++){c=p;while(true){nb=NB[c*4+dirs[i]];if(nb<0||b[nb])break;c=nb;out.push(c)}}
+  return out;
+}
+function gen(s){
+  var out=[],P=s.turn,c,i,T,lo=1+P*3,hi=lo+2;if(s.w>=0)return out;
+  if(dropPhase(s)){T=dropCells(s,P);for(i=0;i<T.length;i++){out.push({k:0,t:T[i],r:0});out.push({k:0,t:T[i],r:1})}return out}
+  for(c=0;c<NC;c++)if(s.b[c]>=lo&&s.b[c]<=hi){
+    T=slides(s,c,[]);
+    if(T.length)for(i=0;i<T.length;i++)out.push({k:1,f:c,t:T[i]});
+    else out.push({k:2,f:c});
+  }
+  return out;
+}
+function mtext(s,m){
+  var P=s.turn,v;
+  if(m.k===0)return nm(P)+" drops a house on "+cn(m.t)+" (ridge "+RD(m.r)+").";
+  v=s.b[m.f];
+  if(m.k===1)return nm(P)+" slides the "+TYPES[typ(v)]+" "+cn(m.f)+"–"+cn(m.t)+" and turns it "+RD(1-s.o[m.f])+".";
+  return nm(P)+"’s "+TYPES[typ(v)]+" on "+cn(m.f)+" swaps with the priest on "+cn(s.pr)+" and turns "+RD(1-s.o[m.f])+".";
+}
+function act(s,m,quiet){
+  var P=s.turn,b=s.b.slice(),o=s.o.slice(),hd=s.hd,pr=s.pr,v;
+  if(m.k===0){b[m.t]=1+P*3;o[m.t]=m.r;hd=hd.slice();hd[P]--}
+  else if(m.k===1){v=b[m.f];b[m.f]=0;b[m.t]=v;o[m.t]=1-o[m.f];o[m.f]=0}
+  else{v=b[m.f];b[pr]=v;o[pr]=1-o[m.f];b[m.f]=PRIEST;o[m.f]=0;pr=m.f}
+  var ns={b:b,o:o,pr:pr,hd:hd,turn:1-P,w:-1,ply:s.ply+1,lm:{k:m.k,f:m.k===2?m.f:m.f,t:m.k===2?s.pr:m.t,P:P},ev:quiet?"":mtext(s,m)};
+  if(m.k!==0&&villageDone(ns,P)){ns.w=P;if(!quiet)ns.ev+=" "+nm(P)+" has built the village and wins!"}
+  return ns;
+}
+
+/* ================================ 2. ENGINE ================================ */
+// Static evaluation for player P (higher is better for P): fewer separate groups, a compact village
+// (distance of every piece to the village's median square), tower and nave close together and off the edge.
+var AIW={GRP:2.2,SPREAD:.55,CH:1.4,EDGE:1.6,BIG:.5,STUCK:.15};
+var PX=new Int8Array(9),PY=new Int8Array(9);
+function side(s,P){
+  var b=s.b,n=0,c,i,lo=1+P*3,hi=lo+2,t=-1,v=-1,stuck=0;
+  for(c=0;c<NC;c++)if(b[c]>=lo&&b[c]<=hi){PX[n]=c%W;PY[n]=(c-c%W)/W;n++;
+    if(b[c]===lo+1)t=c;else if(b[c]===lo+2)v=c}
+  var xs=Array.prototype.slice.call(PX,0,n).sort(),ys=Array.prototype.slice.call(PY,0,n).sort(),mx=xs[n>>1],my=ys[n>>1],sp=0;
+  mx=Math.max(1,Math.min(W-2,mx));my=Math.max(1,Math.min(W-2,my));
+  for(i=0;i<n;i++)sp+=Math.abs(PX[i]-mx)+Math.abs(PY[i]-my);
+  var g=groups(b,P),tx=t%W,ty=(t-tx)/W,vx=v%W,vy=(v-vx)/W,dch=Math.abs(tx-vx)+Math.abs(ty-vy);
+  // church distance to the village centre, too
+  var cc=Math.abs(tx-mx)+Math.abs(ty-my)+Math.abs(vx-mx)+Math.abs(vy-my);
+  return -AIW.GRP*(g.n-1)+AIW.BIG*g.big-AIW.SPREAD*sp-AIW.CH*(Math.max(0,dch-1)+.3*cc)-AIW.EDGE*(EDGE[t]+EDGE[v]);
+}
+function ev(s,P){return side(s,P)-side(s,1-P)}
+var WIN=10000,NOISE=[0,2.5,.15,.03];
+function nega(s,d,al,be){
+  if(HDL&&Date.now()>HDL)throw HTO;
+  var P=s.turn,ms=gen(s),i,v,best=-1e9,ns;
+  if(d===0)return ev(s,P);
+  for(i=0;i<ms.length;i++){ns=ms[i].ns=act(s,ms[i],true);if(ns.w===P)return WIN+d}
+  if(d===1){for(i=0;i<ms.length;i++){v=-ev(ms[i].ns,1-P);if(v>best)best=v}return best}
+  for(i=0;i<ms.length;i++)ms[i].v=-ev(ms[i].ns,1-P);
+  ms.sort(function(a,b){return b.v-a.v});
+  if(ms.length>24&&d>=3)ms=ms.slice(0,24);   // forward pruning of the weakest moves deep in the tree
+  for(i=0;i<ms.length;i++){v=-nega(ms[i].ns,d-1,-be,-al);if(v>best)best=v;if(best>al)al=best;if(al>=be)break}
+  return best;
+}
+function aiMove(s,lvIn,T){
+  HT0=Date.now();
+  var ms=gen(s),lv=lvIn||+$("level").value,P=s.turn,i,d,v,al,pick=null,dmax,lim;
+  if(!ms.length)return null;
+  for(i=0;i<ms.length;i++){ms[i].ns=act(s,ms[i],true);if(ms[i].ns.w===P)return ms[i]}   // a move that wins right now
+  for(i=0;i<ms.length;i++)ms[i].v=-ev(ms[i].ns,1-P)+Math.random()*NOISE[lv];
+  ms.sort(function(a,b){return b.v-a.v});pick=ms[0];
+  if(lv===1)return pick;
+  // iterative deepening: Medium up to 1.5 s and 6 plies, Hard up to the "Hard time (s)" box
+  lim=lv===3?(T||hardMs()):Math.min(T||1500,1500);dmax=lv===3?14:6;HDL=HT0+lim;
+  try{for(d=2;d<=dmax;d++){
+      if(d>2&&Date.now()-HT0>lim/4)break;   // the next depth would not finish in time
+      al=-1e9;var bp=null;
+      for(i=0;i<ms.length;i++){
+        v=ms[i].ns.w>=0?WIN:-nega(ms[i].ns,d-1,-1e9,-al+1e-6);
+        v+=Math.random()*NOISE[lv];ms[i].sv=v;
+        if(v>al){al=v;bp=ms[i]}}
+      pick=bp;ms.sort(function(a,b){return b.sv-a.sv});
+      if(al>WIN/2||al<-WIN/2)break;   // a forced win or loss is found
+    }}
+  catch(e){if(e!==HTO)throw e}
+  HDL=0;return pick;
+}
+var sim=null,LOCK=["mode","side","level","hardT","new","undo","redo","rot","simN","simR","nFirst","nPrev","nNext","nLast"],SIMT=700;
+function runSim(){   // computer vs computer, to look for first/second-player advantage
+  if(sim){sim.stop=true;return}
+  var CAP=300,me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
+      done=0,w=[0,0,0],un=0,g=newState(),seen={},plies=0,lv=+$("level").value,lvName=$("level").options[$("level").selectedIndex].text,nmz=GAME.sides.map(function(x){return x.name}),len=0;
+  LOCK.forEach(function(i){$(i).disabled=true});
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function fin(stopped){
+    sim=null;$("sim").textContent="Simulation";
+    ["mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";
+    var mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
+    var fn=w[0]+w[1];
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games at "+lvName+" level (computer vs computer"+(lv===3?", Hard thinking "+SIMT/1000+" s per move":"")+"), first "+RND+" moves random.\n"+
+      "First player ("+nmz[0]+") won "+pc(w[0])+" ("+w[0]+" games, margin ±"+mg+" points at 95% confidence). Second player ("+nmz[1]+") won "+pc(w[1])+" ("+w[1]+" games)."+(w[2]?" Draws by repetition: "+w[2]+".":"")+(un?" Unfinished after "+CAP+" moves: "+un+".":"")+
+      (fn?"\nAverage length of a won game: "+(len/fn).toFixed(1)+" moves.":"");
+    render();
+  }
+  function stepSim(){
+    if(me.stop){fin(true);return}
+    var t0=Date.now(),m,ms,k;
+    while(Date.now()-t0<40){
+      if(g.w>=0||plies>=CAP){
+        if(g.w>=0){w[g.w]++;if(g.w<2)len+=plies}else un++;
+        done++;g=newState();seen={};plies=0;
+        if(done>=TOTALG){fin(false);return}
+        continue;
+      }
+      if(plies<RND){ms=gen(g);m=ms[Math.floor(Math.random()*ms.length)]}
+      else m=aiMove(g,lv,SIMT);
+      g=act(g,m,true);plies++;
+      if(g.w<0&&!dropPhase(g)){k=key(g);seen[k]=(seen[k]||0)+1;if(seen[k]>=3)g.w=2}
+    }
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG;
+    setTimeout(stepSim,0);
+  }
+  stepSim();
+}
+
+/* =============================== 3. INTERFACE =============================== */
+var hist,redo=[],view=null,over,busy,note="",sel=-1,rot=0;   // view: null = live position, otherwise the index being reviewed
+var GREEN="#2e9e4f",GOLD="#e0a800";
+var WOOD={flat:"#dcab7c",rim:"#d3a073",edgeLo:"#b37c4f",groove:"#9c6a42",grooveHi:"#f2cfa6",ink:"#6e4523"};
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}   // every position, including those that can still be redone
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function clr(){sel=-1;note=""}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;clr();render();
+}
+// Undo/Redo while reviewing: leave review and play on from the reviewed position (in computer mode, from the nearest position where it is the human's turn)
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if($("mode").value==="ai"){
+    j=k;while(j>=0&&j<Ln.length&&Ln[j].w<0&&Ln[j].turn!==+$("side").value)j+=dir;
+    if(j>=0&&j<Ln.length)k=j;
+  }
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;clr();over=false;render();maybeAI();
+}
+function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").value}
+function start(){
+  $("gsub").textContent=GAME.subtitle();
+  hist=[newState()];redo=[];view=null;clr();$("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI();
+}
+// third occurrence of a position (move phase, same player to move) is a draw
+function repCheck(ns){
+  if(ns.w>=0||dropPhase(ns))return ns;
+  var k=key(ns),n=1,i;
+  for(i=0;i<hist.length;i++)if(!dropPhase(hist[i])&&key(hist[i])===k)n++;
+  if(n>=3){ns.w=2;ns.ev+=" The same position has occurred three times: the game is a draw."}
+  return ns;
+}
+function cx(c){return c%W+.5}
+function cy(c){return (c-c%W)/W+.5}
+function sq(c,ins,attrs){var x=c%W,y=(c-x)/W;return'<rect x="'+(x+ins)+'" y="'+(y+ins)+'" width="'+(1-2*ins)+'" height="'+(1-2*ins)+'" rx=".04" '+attrs+'/>'}
+/* ---- wooden buildings in a cabinet view: fronts face south, depth recedes to the upper right, verticals stay vertical ---- */
+var DX=-.48,DY=.4,HZ=.8,VW=[-DX,1,DY/HZ],LT=(function(){var l=[-.5,.2,.85],n=Math.hypot(l[0],l[1],l[2]);return[l[0]/n,l[1]/n,l[2]/n]})();
+var PS=.9,DIM=[{L:.68,A:.54,hw:.24,hr:.32},{L:.48,A:.44,hw:.82,hr:.32},{L:.76,A:.58,hw:.44,hr:.38}];   // house, tower, nave: ridge length, width, wall and roof height
+function hex2(v){v=Math.max(0,Math.min(255,Math.round(v)));return(v<16?"0":"")+v.toString(16)}
+function tone(col,f){var r=parseInt(col.substr(1,2),16),g=parseInt(col.substr(3,2),16),b=parseInt(col.substr(5,2),16);return"#"+hex2(r*f)+hex2(g*f)+hex2(b*f)}
+function building(c,t,r,col,lineCol,op){
+  var D=DIM[t],h=PS*D.L/2,a=PS*D.A/2,hw=PS*D.hw,hr=PS*D.hr,X=cx(c)-.05,Y=cy(c)+.19,out=[];
+  function P(u,v,z){var x=r?v:u,y=r?u:v;return(X+x+DX*y).toFixed(3)+","+(Y+DY*y-HZ*z).toFixed(3)}
+  function face(pts,nu,nv,nz){
+    var nx=r?nv:nu,ny=r?nu:nv,nl=Math.hypot(nx,ny,nz);nx/=nl;ny/=nl;nz/=nl;
+    if(nx*VW[0]+ny*VW[1]+nz*VW[2]<=0)return;
+    var f=.7+.42*Math.max(0,nx*LT[0]+ny*LT[1]+nz*LT[2]);
+    out.push('<polygon points="'+pts.map(function(p){return P(p[0],p[1],p[2])}).join(" ")+'" fill="'+tone(col,f)+'" stroke="'+lineCol+'" stroke-width=".016" stroke-linejoin="round"/>');
+  }
+  // contact shadow
+  out.push('<polygon points="'+[[-h-.03,-a-.03],[h+.03,-a-.03],[h+.03,a+.03],[-h-.03,a+.03]].map(function(p){return P(p[0]+.03,p[1]+.02,0)}).join(" ")+'" fill="#3a1e08" fill-opacity=".3"/>');
+  face([[-h,a,0],[h,a,0],[h,a,hw],[-h,a,hw]],0,1,0);
+  face([[-h,-a,0],[h,-a,0],[h,-a,hw],[-h,-a,hw]],0,-1,0);
+  face([[h,-a,0],[h,a,0],[h,a,hw],[h,0,hw+hr],[h,-a,hw]],1,0,0);
+  face([[-h,-a,0],[-h,a,0],[-h,a,hw],[-h,0,hw+hr],[-h,-a,hw]],-1,0,0);
+  face([[-h,-a,hw],[h,-a,hw],[h,0,hw+hr],[-h,0,hw+hr]],0,-hr,a);
+  face([[-h,a,hw],[h,a,hw],[h,0,hw+hr],[-h,0,hw+hr]],0,hr,a);
+  // wood grain hint on the visible faces
+  out.push('<line x1="'+P(-h,0,hw+hr).split(",")[0]+'" y1="'+P(-h,0,hw+hr).split(",")[1]+'" x2="'+P(h,0,hw+hr).split(",")[0]+'" y2="'+P(h,0,hw+hr).split(",")[1]+'" stroke="'+tone(col,1.12)+'" stroke-width=".015" stroke-linecap="round"/>');
+  return'<g'+(op?' opacity="'+op+'"':'')+' pointer-events="none">'+out.join("")+'</g>';
+}
+function priest(c){   // the black wooden priest pawn
+  var x=cx(c),y=cy(c)+.2,g="url(#prg)",L="#000";
+  return'<g transform="translate('+x+' '+y+') scale(.945)" pointer-events="none">'+
+    '<ellipse cx=".05" cy=".02" rx=".24" ry=".08" fill="#3a1e08" fill-opacity=".3"/>'+
+    '<path d="M-.19 0C-.2 -.12 -.13 -.22 -.09 -.34C-.07 -.4 -.07 -.44 -.07 -.47H.07C.07 -.44 .07 -.4 .09 -.34C.13 -.22 .2 -.12 .19 0A.19 .06 0 0 1 -.19 0Z" fill="'+g+'" stroke="'+L+'" stroke-width=".012"/>'+
+    '<ellipse cx="0" cy="-.48" rx=".17" ry=".05" fill="'+g+'" stroke="'+L+'" stroke-width=".012"/>'+
+    '<path d="M-.1 -.5C-.1 -.58 -.05 -.63 0 -.65C.05 -.63 .1 -.58 .1 -.5A.1 .03 0 0 1 -.1 -.5Z" fill="'+g+'" stroke="'+L+'" stroke-width=".012"/>'+
+    '<circle cx="0" cy="-.67" r=".03" fill="#2a2a2c" stroke="'+L+'" stroke-width=".01"/>'+
+    '<path d="M-.12 -.08C-.12 -.18 -.09 -.27 -.06 -.37" stroke="#fff" stroke-opacity=".35" stroke-width=".025" fill="none" stroke-linecap="round"/></g>';
+}
+function piece(s,c,op){var v=s.b[c];if(v===PRIEST)return priest(c);var q=own(v),sd=GAME.sides[q];return building(c,typ(v),s.o[c],sd.wood,sd.line,op)}
+function boardSvg(){
+  var h=[],k,i,g=.08,M=.62;
+  h.push('<defs><filter id="grain" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".3 9" numOctaves="2" seed="11"/>'+
+    '<feColorMatrix values="0 0 0 0 .5  0 0 0 0 .3  0 0 0 0 .14  0 0 0 -1.7 1.05"/></filter>'+
+    '<linearGradient id="prg" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="#050505"/><stop offset=".3" stop-color="#4a4a4e"/><stop offset=".55" stop-color="#1c1c1e"/><stop offset="1" stop-color="#000"/></linearGradient></defs>');
+  // one plank of beech with a slightly darker bevelled rim
+  h.push('<rect x="'+(-M-.04)+'" y="'+(-M-.04)+'" width="'+(W+2*M+.08)+'" height="'+(W+2*M+.08)+'" rx=".1" fill="'+WOOD.edgeLo+'"/>');
+  h.push('<rect x="'+(-M)+'" y="'+(-M)+'" width="'+(W+2*M)+'" height="'+(W+2*M)+'" rx=".08" fill="'+WOOD.flat+'"/>');
+  // grooves: a frame around the grid and a short groove along every side of every square (broken at the crossings, as on the wooden board)
+  function groove(x1,y1,x2,y2){
+    h.push('<line x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'" stroke="'+WOOD.groove+'" stroke-width=".06" stroke-linecap="round"/>');
+    h.push('<line x1="'+(x1+.018)+'" y1="'+(y1+.022)+'" x2="'+(x2+.018)+'" y2="'+(y2+.022)+'" stroke="'+WOOD.grooveHi+'" stroke-width=".018" stroke-linecap="round" stroke-opacity=".8"/>');
+  }
+  for(k=0;k<=W;k++)for(i=0;i<W;i++){groove(i+g,k,i+1-g,k);groove(k,i+g,k,i+1-g)}
+  h.push('<rect x="'+(-M)+'" y="'+(-M)+'" width="'+(W+2*M)+'" height="'+(W+2*M)+'" rx=".08" filter="url(#grain)" opacity=".55" pointer-events="none"/>');
+  (function(){   // coordinates: letters = columns (top and bottom), numbers = rows (left and right), row 1 at the bottom
+    function lab(x,y,t){h.push('<text x="'+x+'" y="'+y+'" font-size=".28" font-weight="600" text-anchor="middle" dominant-baseline="central" fill="'+WOOD.ink+'" fill-opacity=".75" pointer-events="none">'+t+'</text>')}
+    for(var k=0;k<W;k++){var Lt=String.fromCharCode(97+k);lab(k+.5,-.33,Lt);lab(k+.5,W+.33,Lt);lab(-.33,k+.5,W-k);lab(W+.33,k+.5,W-k)}
+  })();
+  return h.join("");
+}
+var BOARD=null;
+function ring(c,r,w,dash,col){return'<circle cx="'+cx(c)+'" cy="'+(cy(c)+.06)+'" r="'+r+'" fill="none" stroke="'+(col||GREEN)+'" stroke-width="'+w+'"'+(dash?' stroke-dasharray=".12 .09"':'')+' pointer-events="none"/>'}
+function render(){
+  var br=browsing(),s=shown(),sd=GAME.sides,h=[],P=s.turn,i,c,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,M=.75,HL=$("showHL").checked,dp=dropPhase(s);
+  over=s.w>=0;
+  var canAct=!br&&!over&&humanTurn()&&!busy;
+  if(!canAct)sel=-1;
+  if(!BOARD)BOARD=boardSvg();
+  h.push('<svg viewBox="'+(-M)+' '+(-M-.3)+' '+(W+2*M)+' '+(W+2*M+.3)+'" role="img" aria-label="Church in Town board">');
+  h.push(BOARD);
+  var lm=s.lm;
+  if(HL&&lm){
+    if(lm.k!==0)h.push(sq(lm.f,.08,'fill="none" stroke="'+GOLD+'" stroke-width=".06" stroke-dasharray=".13 .09"'));
+    h.push(sq(lm.t,.05,'fill="none" stroke="'+GOLD+'" stroke-width=".09"'));
+  }
+  // markers on the ground, under the pieces
+  var DC=[],ST=[],swap=false;
+  if(canAct&&dp)DC=dropCells(s,P);
+  if(canAct&&!dp&&sel>=0){ST=slides(s,sel,[]);swap=!ST.length}
+  if(HL&&canAct){
+    DC.forEach(function(t){h.push('<circle cx="'+cx(t)+'" cy="'+(cy(t)+.06)+'" r=".12" fill="'+GREEN+'" fill-opacity=".85" pointer-events="none"/>')});
+    if(sel>=0)h.push(ring(sel,.44,.07));
+    if(swap)h.push(ring(s.pr,.42,.07,true));
+    if(!dp&&sel<0){var lo=1+P*3;for(c=0;c<NC;c++)if(s.b[c]>=lo&&s.b[c]<=lo+2)h.push('<circle cx="'+cx(c)+'" cy="'+(cy(c)+.4)+'" r=".05" fill="'+GREEN+'" fill-opacity=".75" pointer-events="none"/>')}
+  }
+  // pieces, back to front
+  var ord=[];for(c=0;c<NC;c++)if(s.b[c])ord.push(c);
+  ord.sort(function(a,b){var ya=(a-a%W)/W,yb=(b-b%W)/W;return ya-yb||a%W-b%W});
+  ord.forEach(function(c){h.push(piece(s,c))});
+  if(HL&&canAct&&sel>=0)ST.forEach(function(t){h.push('<circle cx="'+cx(t)+'" cy="'+(cy(t)+.06)+'" r=".12" fill="'+GREEN+'" fill-opacity=".85" pointer-events="none"/>')});
+  // click layer; empty drop squares carry a preview of the house with the chosen ridge
+  for(c=0;c<NC;c++){
+    var pv=canAct&&dp&&DC.indexOf(c)>=0?'<g class="pv">'+building(c,0,rot,sd[P].wood,sd[P].line)+'</g>':'';
+    h.push('<g class="sl" data-i="'+c+'">'+pv+sq(c,0,'fill="#000" fill-opacity="0"')+'</g>');
+  }
+  h.push('</svg>');
+  $("board").innerHTML=h.join("");
+  var names=sd.map(function(x){return x.name}),st;
+  for(i=0;i<2;i++){var tt=GAME.stats(s,i);$("s"+i).textContent=tt.big;$("d"+i).textContent=tt.text;
+    $("p"+i).className="pl"+(!over&&s.turn===i?" on":"")}
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)st="Game over: "+(s.w===2?"draw by repetition.":names[s.w]+" has built the village and wins.");
+  else if(!humanTurn())st=names[P]+" to move (computer thinking…)";
+  else if(dp)st=names[P]+" to move: drop a house (ridge "+RD(rot)+").";
+  else if(sel>=0)st=swap?names[P]+": the "+TYPES[typ(s.b[sel])]+" on "+cn(sel)+" cannot slide, so click the priest to swap with it.":names[P]+": slide the "+TYPES[typ(s.b[sel])]+" on "+cn(sel)+" along its ridge.";
+  else st=names[P]+" to move: select one of your pieces.";
+  $("status").textContent=st;
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("rot").disabled=lock||!dp||br||over;
+  $("rotlab").textContent=dp?"Next house: ridge "+RD(rot):"";
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT;
+}
+function play(m){var s=cur();hist.push(repCheck(act(s,m)));redo=[];clr();render();maybeAI()}
+function click(i){
+  if(over||busy||browsing()||!humanTurn())return;
+  var s=cur(),P=s.turn,b=s.b,lo=1+P*3;note="";
+  if(dropPhase(s)){
+    if(dropCells(s,P).indexOf(i)>=0){play({k:0,t:i,r:rot});return}
+    note=b[i]?"That square is taken.":"A house may not be dropped next to one of your own pieces.";
+    render();return;
+  }
+  if(sel>=0){
+    var T=slides(s,sel,[]);
+    if(T.indexOf(i)>=0){play({k:1,f:sel,t:i});return}
+    if(!T.length&&i===s.pr){play({k:2,f:sel});return}
+    if(i===sel){sel=-1;render();return}
+  }
+  if(b[i]>=lo&&b[i]<=lo+2){sel=i;render();return}
+  if(sel>=0&&!b[i])note="The "+TYPES[typ(b[sel])]+" on "+cn(sel)+" can only slide along its ridge ("+RD(s.o[sel])+") over empty squares.";
+  else if(b[i]===PRIEST)note="Only a piece that cannot slide may swap with the priest.";
+  else if(b[i])note="That is a "+GAME.sides[1-P].name+" piece.";
+  sel=-1;render();
+}
+function maybeAI(){
+  if(over||$("mode").value!=="ai"||cur().turn===+$("side").value)return;
+  busy=true;render();
+  setTimeout(function(){
+    var c=cur(),m=aiMove(c);busy=false;
+    if(m){hist.push(repCheck(act(c,m)));redo=[]}
+    render();maybeAI();
+  },60);
+}
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+function li(x){return"<li>"+(typeof x==="string"?x:x.t+"<ul>"+x.sub.map(li).join("")+"</ul>")+"</li>"}
+$("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+$("side").innerHTML=GAME.sides.map(function(x,i){return'<option value="'+i+'">You are '+x.name+(i?"":" (first)")+'</option>'}).join("");
+for(var i=0;i<2;i++)$("n"+i).textContent=GAME.sides[i].name;
+$("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
+$("new").onclick=start;$("sim").onclick=runSim;$("showHL").onchange=render;
+$("rot").onclick=function(){rot=1-rot;render()};
+document.addEventListener("keydown",function(e){if((e.key==="r"||e.key==="R")&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)&&!$("rot").disabled){rot=1-rot;render()}});
+$("mode").onchange=$("side").onchange=start;
+function aiSide(){return $("mode").value==="ai"&&cur().turn!==+$("side").value}
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  hist.push(redo.pop());
+  while(redo.length&&aiSide())hist.push(redo.pop());
+  clr();render();
+};
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;clr();render();maybeAI();
+};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+start();
+})();
+
+document.getElementById("hardT").onchange=function(){this.value=hardSecs()};
+</script>
+</body>
+</html>

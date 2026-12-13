@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Cubeo</title>
+<meta name="claude:search" content="Cubeo is a two-player abstract strategy dice game played in the browser against another person or the computer at Easy, Medium or Hard level. Red and black dice lie on a wooden table with no board; players add, slide and merge dice, aiming to merge two dice past six or to leave the opponent without a move. The page shows the rules, table coordinates, move history with undo and redo, and a computer-vs-computer simulation tool.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--cell:#dfe3cf;--edge:#b9bfa3;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1080px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:860px){.layout{grid-template-columns:minmax(0,600px) minmax(300px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:100%;max-width:600px;margin:0 auto;touch-action:manipulation}
+#board .sl{cursor:pointer}
+#board .sl .pv{opacity:0;transition:opacity .08s}
+#board .sl:hover .pv{opacity:.55}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+</style>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend">There is no board: the dice lie on the table and the view follows the formation. To add a die from your pool, click an empty spot marked with a small dot (it enters as a 1). To move or merge, click one of your dice first: dots mark where it can travel, and dashed frames with a sum mark your neighbouring dice it can merge into (the picked die goes back to your pool and the other die takes the total). Click the picked die again to drop it. Gold marks the last move: a solid frame on the die that was added, moved or merged, and a thin square where a die left the formation.</p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <label class="f" title="Maximum thinking time per move for the Hard level, 1 to 60 seconds">Hard time (s) <input id="hardT" type="number" min="1" max="60" step="1" value="5"></label>
+  <select id="side" aria-label="Your side"></select>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+  <label class="f"><input type="checkbox" id="showHL" checked> Show highlights</label>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="status" aria-live="polite"></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening moves <input id="simR" type="number" min="0" max="20" value="4"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+// the Hard level's thinking time comes from the "Hard time (s)" box: 1 to 60 seconds (an empty or invalid box means 5)
+function hardSecs(){var e=document.getElementById("hardT"),v=e?parseFloat(e.value):5;if(!isFinite(v))v=5;return Math.max(1,Math.min(60,v))}
+function hardMs(){return hardSecs()*1000-300}   // 0.3 s kept back for drawing the move
+
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - Cubeo rules: single formation, pinning, sliding; add / move / merge; win by merging
+                         past six or by leaving the opponent without a move; draw on threefold repetition
+   2. ENGINE           - alpha-beta negamax with iterative deepening and beams; static estimate = merge potential,
+                         pips on the table, mobility and open merge threats; simulations
+   3. INTERFACE        - SVG table that follows the formation, click handling (add / pick a die, then a spot or a die)
+   The table is an unbounded square grid. A die is 4 numbers in the flat array d: x, y (y grows downwards),
+   owner (0 Red, 1 Black), value 1-6. The starting dice are Red (0,0) and Black (1,0). Player 0 = Red (moves first).
+   A move is {t:"a", x,y} (add), {t:"m", i, x,y} (move die i) or {t:"g", i, j} (merge: die j leaves, die i gets the sum).
+   A state is {d, turn, n: moves made, w: winner (-1 none, 0 Red, 1 Black, 2 draw), why, mv, key}.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var DICE=6;
+var GAME={
+  title:"Cubeo",
+  subtitle:function(){return "Marek Kolcun (2016). Two sets of six dice, no board and no luck: you never roll the dice. Merge two of your dice past six, or leave your opponent without a move."},
+  sides:[{name:"Red",body:["#e0434a","#b81d26","#7d0f16"],pip:"#fff6f2"},{name:"Black",body:["#4a4a50","#1d1d21","#08080a"],pip:"#f4f4f4"}],
+  rules:[
+  {h:"Setting up",items:[
+    "Each player has six dice of their colour. Play takes place on any flat surface (here a wooden table that scrolls with the formation).",
+    "To begin, each player places one die showing 1 in the centre, the two dice touching. The other five dice form each player’s pool.",
+    "Red moves first, then turns alternate. (The rules say to choose a starting player; use the side selector to play second.)"]},
+  {h:"The three ubiquitous rules",items:[
+    "Single formation rule: all dice on the table must form a single group, each die touching another on at least one full side. Touching only at the corners does not join dice.",
+    "Pinning rule: imagine removing a die; if the rest would no longer form a single group, that die is pinned and cannot move (nor be the die removed in a merge).",
+    "Slide rule: a die can only be added to (or removed from) the formation if it could slide in (or out) along the table from outside, without lifting it or moving other dice. A spot enclosed by dice cannot be reached."]},
+  {h:"Your turn: do exactly one of these",items:[
+    "Add a die from your pool to the formation, always showing 1. It must touch at least one of your own dice along a side, and must not touch any of your opponent’s dice along a side (touching at a corner is allowed).",
+    "Move a die along the formation, one space per pip: a 3 travels exactly three spaces. It may change direction while moving but may not pass the same spot twice, and it must keep sliding along the other dice (at every moment it touches some die, a corner contact counts while going round a corner). It must end touching the formation along a side, and the move must change the formation, so the die cannot finish where it began.",
+    "Merge two dice, if you have at least three dice in the formation: choose two of your dice that touch along a side, where one of them can be removed from the formation (not pinned, and able to slide out). That die returns to your pool and the other die’s value becomes the sum of both."]},
+  {h:"End of the game",items:[
+    "You win at once by merging two dice to a total greater than six.",
+    "You also win if your opponent cannot make any legal move on their turn.",
+    "The written rules do not cover endless play; here, if the same formation (anywhere on the table) arises for the third time with the same player to move, the game is a draw."]}],
+  stats:function(s,i){var c=0,mx=0,k;for(k=0;k<s.d.length;k+=4)if(s.d[k+2]===i){c++;if(s.d[k+3]>mx)mx=s.d[k+3]}
+    return{big:DICE-c,text:"in pool · "+c+" on table · highest "+mx}},
+  describe:function(s){return evText(s)}
+};
+function nm(P){return GAME.sides[P].name}
+function cn(x,y){return "("+x+","+(-y)+")"}   // table coordinates: x to the right, y upwards, the first Red die at (0,0)
+function keyOf(d,turn){
+  var n=d.length/4,mx=1e9,my=1e9,i,a=[];
+  for(i=0;i<n;i++){if(d[i*4]<mx)mx=d[i*4];if(d[i*4+1]<my)my=d[i*4+1]}
+  for(i=0;i<n;i++)a.push(((d[i*4+1]-my)*64+(d[i*4]-mx))*100+d[i*4+2]*10+d[i*4+3]);
+  a.sort(function(u,v){return u-v});
+  return turn+":"+a.join(",");
+}
+function newState(){var d=[0,0,0,1,1,0,1,1];return{d:d,turn:0,n:0,w:-1,why:"",mv:null,key:keyOf(d,0)}}
+function onTable(d,P){var c=0;for(var k=2;k<d.length;k+=4)if(d[k]===P)c++;return c}
+// local grid around the formation: occupancy (die index + 1), spots reachable from outside, pinned dice
+function analyze(d){
+  var n=d.length/4,mnx=1e9,mny=1e9,mxx=-1e9,mxy=-1e9,i,c;
+  for(i=0;i<n;i++){var x=d[i*4],y=d[i*4+1];if(x<mnx)mnx=x;if(x>mxx)mxx=x;if(y<mny)mny=y;if(y>mxy)mxy=y}
+  var ox=mnx-3,oy=mny-3,W=mxx-mnx+7,H=mxy-mny+7,occ=new Int8Array(W*H),out=new Uint8Array(W*H),q=[],h,x2,y2;
+  for(i=0;i<n;i++)occ[(d[i*4+1]-oy)*W+d[i*4]-ox]=i+1;
+  for(x2=0;x2<W;x2++){q.push(x2,(H-1)*W+x2)}for(y2=1;y2<H-1;y2++){q.push(y2*W,y2*W+W-1)}
+  for(i=0;i<q.length;i++)out[q[i]]=1;
+  for(h=0;h<q.length;h++){c=q[h];var cx=c%W;
+    if(cx>0&&!out[c-1]&&!occ[c-1]){out[c-1]=1;q.push(c-1)}
+    if(cx<W-1&&!out[c+1]&&!occ[c+1]){out[c+1]=1;q.push(c+1)}
+    if(c>=W&&!out[c-W]&&!occ[c-W]){out[c-W]=1;q.push(c-W)}
+    if(c+W<W*H&&!out[c+W]&&!occ[c+W]){out[c+W]=1;q.push(c+W)}}
+  var cell=[],pin=new Uint8Array(n);
+  for(i=0;i<n;i++)cell.push((d[i*4+1]-oy)*W+d[i*4]-ox);
+  if(n>2)for(i=0;i<n;i++){   // is the formation still one group without die i?
+    var seen=new Uint8Array(n),st=[i===0?1:0],cnt=1,u,k,nb;seen[st[0]]=1;seen[i]=1;
+    while(st.length){u=cell[st.pop()];
+      for(k=0;k<4;k++){nb=u+[1,-1,W,-W][k];var o=occ[nb]-1;if(o>=0&&!seen[o]){seen[o]=1;cnt++;st.push(o)}}}
+    if(cnt<n-1)pin[i]=1}
+  return{d:d,n:n,ox:ox,oy:oy,W:W,H:H,occ:occ,out:out,pin:pin,cell:cell};
+}
+function cx(A,c){return c%A.W+A.ox}function cy(A,c){return ((c/A.W)|0)+A.oy}
+function owner(A,c){return A.d[(A.occ[c]-1)*4+2]}
+// all legal moves of player P in the analysed formation
+function genFor(A,P){
+  var d=A.d,occ=A.occ,out=A.out,W=A.W,res=[],c,k,i,j,own=0,D4=[1,-1,W,-W];
+  for(i=0;i<A.n;i++)if(d[i*4+2]===P)own++;
+  if(own<DICE)for(c=W;c<occ.length-W;c++){if(occ[c]||!out[c])continue;
+    var mine=0,opp=0;for(k=0;k<4;k++){var o=occ[c+D4[k]];if(o){if(d[(o-1)*4+2]===P)mine++;else opp++}}
+    if(mine&&!opp)res.push({t:"a",x:cx(A,c),y:cy(A,c)})}
+  var vis=new Uint8Array(occ.length),ends;
+  function walk(u,left,st){
+    if(!left){if(u!==st&&!ends[u]&&(occ[u+1]||occ[u-1]||occ[u+W]||occ[u-W]))ends[u]=1;return}
+    for(var k=0;k<4;k++){var dl=D4[k],v=u+dl,pd=k<2?W:1;
+      if(occ[v]||vis[v])continue;
+      if(!(occ[u+pd]||occ[u-pd]||occ[v+pd]||occ[v-pd]))continue;   // must keep sliding along the formation
+      vis[v]=1;walk(v,left-1,st);vis[v]=0}
+  }
+  for(i=0;i<A.n;i++){if(d[i*4+2]!==P||A.pin[i])continue;
+    var s0=A.cell[i];ends={};occ[s0]=0;vis[s0]=1;walk(s0,d[i*4+3],s0);vis[s0]=0;occ[s0]=i+1;
+    for(var e in ends)res.push({t:"m",i:i,x:cx(A,+e),y:cy(A,+e)})}
+  if(own>=3)for(j=0;j<A.n;j++){if(d[j*4+2]!==P||A.pin[j])continue;
+    var cj=A.cell[j];if(!(out[cj+1]||out[cj-1]||out[cj+W]||out[cj-W]))continue;   // must be able to slide out
+    for(k=0;k<4;k++){var o2=occ[cj+D4[k]]-1;if(o2>=0&&d[o2*4+2]===P)res.push({t:"g",i:o2,j:j,sum:d[o2*4+3]+d[j*4+3]})}}
+  return res;
+}
+function legal(s){return s.w>=0?[]:genFor(analyze(s.d),s.turn)}
+function doMove(s,m){
+  var d=s.d.slice(),P=s.turn,mv={t:m.t,by:P},w=-1,why="";
+  if(m.t==="a"){d.push(m.x,m.y,P,1);mv.x=m.x;mv.y=m.y;mv.v=1}
+  else if(m.t==="m"){mv.fx=d[m.i*4];mv.fy=d[m.i*4+1];mv.v=d[m.i*4+3];d[m.i*4]=m.x;d[m.i*4+1]=m.y;mv.x=m.x;mv.y=m.y}
+  else{var a=d[m.i*4+3],b=d[m.j*4+3];mv.x=d[m.i*4];mv.y=d[m.i*4+1];mv.fx=d[m.j*4];mv.fy=d[m.j*4+1];mv.a=a;mv.b=b;mv.v=a+b;
+    d[m.i*4+3]=a+b;d.splice(m.j*4,4);if(a+b>6){w=P;why="merge"}}
+  return{d:d,turn:1-P,n:s.n+1,w:w,why:why,mv:mv,key:keyOf(d,1-P)};
+}
+// the player to move loses if they have no legal move
+function fin(ns){if(ns.w<0&&!legal(ns).length){ns.w=1-ns.turn;ns.why="block"}return ns}
+// draw when the same formation arises a third time with the same player to move (H = earlier states)
+function repCheck(ns,H){if(ns.w>=0)return ns;var c=0;for(var i=H.length-1;i>=0;i--)if(H[i].key===ns.key&&++c>=2){ns.w=2;ns.why="rep";break}return ns}
+function evText(s){
+  if(!s.mv)return"";
+  var m=s.mv,t=nm(m.by)+(m.t==="a"?" added a die at "+cn(m.x,m.y)+".":m.t==="m"?" moved the "+m.v+" from "+cn(m.fx,m.fy)+" to "+cn(m.x,m.y)+".":
+    " merged the "+m.b+" at "+cn(m.fx,m.fy)+" into the "+m.a+" at "+cn(m.x,m.y)+": it becomes "+m.v+(m.v>6?"":" and the "+m.b+" returns to the pool")+".");
+  if(s.w===2)t+=" This formation has now arisen three times with the same player to move: draw.";
+  else if(s.why==="merge")t+=" A total greater than six: "+nm(s.w)+" wins!";
+  else if(s.why==="block")t+=" "+nm(1-s.w)+" has no legal move, so "+nm(s.w)+" wins.";
+  return t;
+}
+
+/* ================================ 2. ENGINE ================================ */
+var DEAD=0,nodes=0,TOK={},WIN=10000;
+function TO(){if(DEAD&&(++nodes&15)===0&&Date.now()>DEAD)throw TOK}
+var EV={pair:1.6,top:.6,pips:.35,mob:.22,few:10,thr:60};
+// one side's prospects: best total of two touching dice, highest die, pips on the table, mobility, open winning merges
+function side(A,P,ms){
+  var d=A.d,i,k,pair=0,top=0,pips=0,thr=0,W=A.W;
+  for(i=0;i<A.n;i++){if(d[i*4+2]!==P)continue;var v=d[i*4+3];pips+=v;if(v>top)top=v;
+    var c=A.cell[i];for(k=0;k<4;k++){var o=A.occ[c+[1,-1,W,-W][k]]-1;if(o>i&&d[o*4+2]===P&&v+d[o*4+3]>pair)pair=v+d[o*4+3]}}
+  for(i=0;i<ms.length;i++)if(ms[i].t==="g"&&ms[i].sum>6)thr++;
+  var mob=ms.length;
+  return{s:EV.pair*Math.min(pair,7)+EV.top*top+EV.pips*pips+EV.mob*Math.min(mob,40)-EV.few/(mob+1),thr:thr,mob:mob};
+}
+// value from the view of the player to move in s
+function val(s){
+  if(s.w>=0)return s.w===2?0:s.w===s.turn?WIN:-WIN;
+  TO();
+  var A=analyze(s.d),P=s.turn,mP=genFor(A,P);
+  if(!mP.length)return -WIN+1;
+  var me=side(A,P,mP);if(me.thr)return WIN-1;
+  var op=side(A,1-P,genFor(A,1-P));
+  return me.s-op.s-EV.thr*Math.min(op.thr,2)+.5;
+}
+function gen(s){
+  var ms=legal(s),out=[],i;
+  for(i=0;i<ms.length;i++){var ns=doMove(s,ms[i]);out.push({m:ms[i],ns:ns,v:-val(ns)})}
+  return out;
+}
+function nega(s,d,al,be,K){
+  if(s.w>=0||d<=0)return val(s);
+  var ms=gen(s),i,v,best=-1e9;
+  if(!ms.length)return -WIN;
+  ms.sort(function(x,y){return y.v-x.v});
+  if(d===1||ms[0].v>=WIN-50)return ms[0].v;
+  if(ms.length>K)ms.length=K;
+  for(i=0;i<ms.length;i++){
+    var c=ms[i].ns;
+    v=c.w>=0?(c.w===2?0:c.w===s.turn?WIN-1:-WIN+1):-nega(c,d-1,-be,-al,K);
+    if(v>best)best=v;if(best>al)al=best;if(al>=be)break}
+  return best;
+}
+var NOISE=[0,3,.3,.05];
+function thinkMs(lv,simm){return simm?[0,0,150,300][lv]:lv===3?hardMs():[0,0,2700,0][lv]}
+function aiMove(s,simm){
+  var lv=+$("level").value,ms,pick=null,i,v,best;
+  nodes=0;DEAD=0;
+  ms=gen(s);
+  if(!ms.length)return null;
+  for(i=0;i<ms.length;i++)if(ms[i].ns.w===s.turn)return ms[i];   // a merge that wins now
+  ms.forEach(function(m){m.r=m.v+Math.random()*NOISE[lv]});
+  ms.sort(function(x,y){return y.r-x.r});
+  pick=ms[0];
+  if(lv===1)return pick;
+  DEAD=Date.now()+thinkMs(lv,simm);
+  var plan=lv===2?[[2,40,14],[3,24,10],[4,14,8],[5,10,6],[6,8,5]]:[[2,60,16],[3,40,12],[4,24,10],[5,16,8],[6,12,7],[7,10,6],[8,8,5],[9,8,5],[10,6,4],[11,6,4],[12,5,4]];   // [depth, root beam, inner beam]
+  for(var k=0;k<plan.length;k++){
+    var d=plan[k][0],R=ms.slice(0,plan[k][1]),bp=null;best=-1e9;
+    try{
+      for(i=0;i<R.length;i++){
+        var c=R[i].ns;
+        v=c.w>=0?R[i].v:-nega(c,d-1,-1e9,-best+1e-9,plan[k][2]);
+        R[i].r=v+Math.random()*NOISE[lv];
+        if(R[i].r>best){best=R[i].r;bp=R[i]}
+      }
+      pick=bp;
+      ms=R.slice().sort(function(x,y){return y.r-x.r}).concat(ms.slice(plan[k][1]));
+      if(best>=WIN-50||best<=-WIN+50)break;
+    }catch(e){if(e!==TOK)throw e;if(k===0&&bp)pick=bp;break}
+  }
+  DEAD=0;return pick;
+}
+var sim=null,LOCK=["mode","side","level","hardT","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast"];
+function runSim(){   // computer vs computer, to look for first/second-player advantage
+  if(sim){sim.stop=true;return}
+  var CAP=300,me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
+      done=0,w=[0,0,0],un=0,len=0,why={merge:0,block:0},g=newState(),H=[g],plies=0,lvName=$("level").options[$("level").selectedIndex].text,names=GAME.sides.map(function(x){return x.name});
+  sel=-1;LOCK.forEach(function(i){$(i).disabled=true});
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function finish(stopped){
+    sim=null;$("sim").textContent="Simulation";
+    ["mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";
+    var dec=w[0]+w[1],mg=dec?(196*Math.sqrt((w[0]/dec)*(1-w[0]/dec)/dec)).toFixed(1):"0";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games at "+lvName+" level (computer vs computer, shortened thinking time), first "+RND+" moves random.\n"+
+      "First player ("+names[0]+") won "+pc(w[0])+" ("+w[0]+" games, margin ±"+mg+" points at 95% confidence). Second player ("+names[1]+") won "+pc(w[1])+" ("+w[1]+" games)."+
+      (w[2]?" Draws by repetition: "+w[2]+".":"")+" Wins by merging past six: "+why.merge+", by blocking: "+why.block+"."+(done?" Average length: "+(len/done).toFixed(0)+" moves.":"")+(un?" Unfinished (over "+CAP+" moves): "+un+".":"");
+    render();
+  }
+  function stepSim(){
+    if(me.stop){finish(true);return}
+    var t0=Date.now(),m;
+    while(Date.now()-t0<40){
+      if(g.w>=0||plies>=CAP){
+        if(g.w>=0){w[g.w]++;len+=plies;if(why[g.why]!==undefined)why[g.why]++}else un++;
+        done++;g=newState();H=[g];plies=0;
+        if(done>=TOTALG){finish(false);return}
+        continue;
+      }
+      if(plies<RND){var L=legal(g);var r=L[Math.floor(Math.random()*L.length)];g=repCheck(fin(doMove(g,r)),H);H.push(g);plies++;continue}
+      m=aiMove(g,true);if(!m){g.w=1-g.turn;g.why="block";continue}
+      g=repCheck(fin(m.ns),H);H.push(g);plies++;
+    }
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG+" (game "+(done+1)+", move "+plies+")";
+    setTimeout(stepSim,0);
+  }
+  stepSim();
+}
+
+/* =============================== 3. INTERFACE =============================== */
+var hist,redo=[],view=null,over,busy,note="",sel=-1;   // sel: index of the picked-up die
+var GOLD="#f2c230",HI="#ffd27a";
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  sel=-1;view=k===hist.length-1?null:k;note="";render();
+}
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if($("mode").value==="ai"){
+    j=k;while(j>=0&&j<Ln.length&&Ln[j].w<0&&Ln[j].turn!==+$("side").value)j+=dir;
+    if(j>=0&&j<Ln.length)k=j;
+  }
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";over=false;sel=-1;render();maybeAI();
+}
+function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").value}
+function start(){
+  $("gsub").textContent=GAME.subtitle();
+  hist=[newState()];redo=[];view=null;note="";sel=-1;$("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI();
+}
+var PIPS={1:[[.5,.5]],2:[[.27,.27],[.73,.73]],3:[[.27,.27],[.5,.5],[.73,.73]],4:[[.27,.27],[.73,.27],[.27,.73],[.73,.73]],
+  5:[[.27,.27],[.73,.27],[.5,.5],[.27,.73],[.73,.73]],6:[[.27,.25],[.27,.5],[.27,.75],[.73,.25],[.73,.5],[.73,.75]]};
+function die(x,y,P,v,op){   // a rounded die with white pips, cell (x,y) spans x..x+1
+  var g=GAME.sides[P],h='<g pointer-events="none"'+(op?' opacity="'+op+'"':'')+'>',m=.05,sz=.9,i,pp=PIPS[v]||[];
+  if(!op)h+='<rect x="'+(x+m+.07)+'" y="'+(y+m+.1)+'" width="'+sz+'" height="'+sz+'" rx=".2" fill="#2a1406" fill-opacity=".45" filter="url(#fBlur)"/>';
+  h+='<rect x="'+(x+m)+'" y="'+(y+m)+'" width="'+sz+'" height="'+sz+'" rx=".2" fill="url(#gD'+P+')" stroke="'+g.body[2]+'" stroke-width=".02"/>';
+  h+='<rect x="'+(x+m+.06)+'" y="'+(y+m+.05)+'" width="'+(sz-.12)+'" height="'+(sz-.14)+'" rx=".16" fill="url(#gS'+P+')"/>';
+  if(v>6)h+='<text x="'+(x+.5)+'" y="'+(y+.52)+'" font-size=".5" font-weight="800" text-anchor="middle" dominant-baseline="central" fill="'+g.pip+'">'+v+'</text>';
+  else for(i=0;i<pp.length;i++){var px=x+m+pp[i][0]*sz,py=y+m+pp[i][1]*sz;
+    h+='<circle cx="'+px+'" cy="'+(py+.012)+'" r=".078" fill="#000" fill-opacity=".35"/><circle cx="'+px+'" cy="'+py+'" r=".072" fill="'+g.pip+'"/>'}
+  return h+'</g>';
+}
+function frame(x,y,col,w,dash){return'<rect x="'+(x+.02)+'" y="'+(y+.02)+'" width=".96" height=".96" rx=".24" fill="none" stroke="'+col+'" stroke-width="'+w+'"'+(dash?' stroke-dasharray="'+dash+'"':'')+' pointer-events="none"/>'}
+var curMoves=null,curKey="";
+function movesNow(s){var k=s.key+"#"+s.n;if(curKey!==k){curKey=k;curMoves=legal(s)}return curMoves}
+var VIEW=null;   // the visible window: kept steady and only widened while the formation stays inside it
+function fitView(s){
+  var d=s.d,i,mnx=1e9,mny=1e9,mxx=-1e9,mxy=-1e9,M=2;
+  for(i=0;i<d.length;i+=4){if(d[i]<mnx)mnx=d[i];if(d[i]>mxx)mxx=d[i];if(d[i+1]<mny)mny=d[i+1];if(d[i+1]>mxy)mxy=d[i+1]}
+  var w=mxx-mnx+1+2*M,h=mxy-mny+1+2*M,S=Math.max(9,w,h);
+  if(VIEW&&mnx-M>=VIEW.x&&mxx+M+1<=VIEW.x+VIEW.S&&mny-M>=VIEW.y&&mxy+M+1<=VIEW.y+VIEW.S&&VIEW.S<=S+2)return VIEW;
+  return VIEW={x:Math.floor((mnx+mxx+1)/2-S/2),y:Math.floor((mny+mxy+1)/2-S/2),S:S};
+}
+function render(){
+  var br=browsing(),s=shown(),sd=GAME.sides,h=[],P=s.turn,i,x,y,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,HL=$("showHL").checked,
+      V=fitView(s),B=.7,X0=V.x-B,Y0=V.y-B,WW=V.S+2*B;
+  over=s.w>=0;
+  h.push('<svg viewBox="'+X0+' '+Y0+' '+WW+' '+WW+'" role="img" aria-label="Cubeo table">');
+  h.push('<defs>'+sd.map(function(g,q){return'<linearGradient id="gD'+q+'" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="'+g.body[0]+'"/><stop offset=".55" stop-color="'+g.body[1]+'"/><stop offset="1" stop-color="'+g.body[2]+'"/></linearGradient>'+
+      '<radialGradient id="gS'+q+'" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#fff" stop-opacity="'+(q?.16:.22)+'"/><stop offset=".6" stop-color="#fff" stop-opacity="0"/></radialGradient>'}).join("")+
+    '<linearGradient id="gWood" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#a8642a"/><stop offset=".45" stop-color="#bd7b3a"/><stop offset="1" stop-color="#9a5a24"/></linearGradient>'+
+    '<radialGradient id="gVig" cx=".5" cy=".45" r=".75"><stop offset=".55" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#1a0a02" stop-opacity=".45"/></radialGradient>'+
+    '<filter id="fGrain" x="0" y="0" width="1" height="1"><feTurbulence type="fractalNoise" baseFrequency=".008 .32" numOctaves="4" seed="11"/><feColorMatrix values="0 0 0 0 .3  0 0 0 0 .14  0 0 0 0 .04  0 0 0 1.5 -.62"/><feComposite in2="SourceGraphic" operator="in"/></filter><filter id="fGrain2" x="0" y="0" width="1" height="1"><feTurbulence type="fractalNoise" baseFrequency=".03 3.2" numOctaves="2" seed="3"/><feColorMatrix values="0 0 0 0 .22  0 0 0 0 .1  0 0 0 0 .02  0 0 0 2.6 -1.45"/><feComposite in2="SourceGraphic" operator="in"/></filter>'+
+    '<filter id="fBlur" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation=".05"/></filter></defs>');
+  h.push('<rect x="'+X0+'" y="'+Y0+'" width="'+WW+'" height="'+WW+'" rx=".25" fill="url(#gWood)" pointer-events="none"/>');
+  h.push('<rect x="'+X0+'" y="'+Y0+'" width="'+WW+'" height="'+WW+'" rx=".25" fill="#fff" filter="url(#fGrain)" pointer-events="none"/>');
+  h.push('<rect x="'+X0+'" y="'+Y0+'" width="'+WW+'" height="'+WW+'" rx=".25" fill="#fff" filter="url(#fGrain2)" pointer-events="none"/>');
+  h.push('<rect x="'+X0+'" y="'+Y0+'" width="'+WW+'" height="'+WW+'" rx=".25" fill="url(#gVig)" pointer-events="none"/>');
+  (function(){   // coordinates: x to the right and y upwards, the first Red die at (0,0)
+    var fs=.3;
+    function lab(px,py,t){h.push('<text x="'+px+'" y="'+py+'" font-size="'+fs+'" text-anchor="middle" dominant-baseline="central" fill="#f6dcb4" fill-opacity=".75" pointer-events="none">'+t+'</text>')}
+    for(var q=0;q<V.S;q++){lab(V.x+q+.5,Y0+B/2,V.x+q);lab(V.x+q+.5,Y0+WW-B/2,V.x+q);lab(X0+B/2,V.y+q+.5,-(V.y+q));lab(X0+WW-B/2,V.y+q+.5,-(V.y+q))}
+  })();
+  var mv=s.mv;
+  if(HL&&mv&&mv.fx!==undefined)h.push('<rect x="'+(mv.fx+.08)+'" y="'+(mv.fy+.08)+'" width=".84" height=".84" rx=".2" fill="none" stroke="'+GOLD+'" stroke-width=".04" stroke-dasharray=".1 .07" pointer-events="none"/>');
+  for(i=0;i<s.d.length;i+=4)h.push(die(s.d[i],s.d[i+1],s.d[i+2],s.d[i+3]));
+  if(HL&&mv)h.push(frame(mv.x,mv.y,GOLD,.07));
+  var canAct=!br&&!over&&humanTurn()&&!busy&&!sim,L=canAct?movesNow(s):[],tg={},mg={},ad={},sx=0,sy=0;
+  if(canAct&&sel>=0){sx=s.d[sel*4];sy=s.d[sel*4+1];
+    L.forEach(function(m){if(m.t==="m"&&m.i===sel)tg[m.x+","+m.y]=1;if(m.t==="g"&&m.j===sel)mg[m.i]=m.sum})}
+  if(canAct&&sel<0)L.forEach(function(m){if(m.t==="a")ad[m.x+","+m.y]=1});
+  if(HL&&canAct){
+    if(sel>=0){h.push(frame(sx,sy,HI,.07,".14 .09"));
+      for(var t in tg){var a=t.split(",");h.push('<circle cx="'+(+a[0]+.5)+'" cy="'+(+a[1]+.5)+'" r=".13" fill="'+HI+'" fill-opacity=".9" stroke="#5a2e0c" stroke-width=".02" pointer-events="none"/>')}
+      for(var mi in mg){x=s.d[mi*4];y=s.d[mi*4+1];h.push(frame(x,y,HI,.06,".14 .09")+
+        '<circle cx="'+(x+.9)+'" cy="'+(y+.1)+'" r=".17" fill="'+HI+'" stroke="#5a2e0c" stroke-width=".02" pointer-events="none"/><text x="'+(x+.9)+'" y="'+(y+.105)+'" font-size=".22" font-weight="700" text-anchor="middle" dominant-baseline="central" fill="#3a1d06" pointer-events="none">'+mg[mi]+'</text>')}
+    }else for(var t2 in ad){var b2=t2.split(",");h.push('<circle cx="'+(+b2[0]+.5)+'" cy="'+(+b2[1]+.5)+'" r=".1" fill="'+sd[P].body[1]+'" stroke="#fff3df" stroke-width=".03" pointer-events="none"/>')}
+  }
+  for(y=V.y;y<V.y+V.S;y++)for(x=V.x;x<V.x+V.S;x++){var k2=x+","+y,pv=HL&&(tg[k2]?die(x,y,P,s.d[sel*4+3],.6):ad[k2]?die(x,y,P,1,.6):"");
+    h.push('<g class="sl" data-i="'+k2+'">'+(pv?'<g class="pv">'+pv+'</g>':'')+'<rect x="'+x+'" y="'+y+'" width="1" height="1" fill="#000" fill-opacity="0"/></g>')}
+  h.push('</svg>');
+  $("board").innerHTML=h.join("");
+  var names=sd.map(function(x){return x.name}),st;
+  for(i=0;i<2;i++){var tt=GAME.stats(s,i);$("s"+i).textContent=tt.big;$("d"+i).textContent=tt.text;
+    $("p"+i).className="pl"+(!over&&s.turn===i?" on":"")}
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the table is locked. Press Undo or Redo to play on from here.";
+  else if(over)st=s.w===2?"Game over: draw by repetition.":"Game over: "+names[s.w]+(s.why==="merge"?" merged past six and wins.":" wins: "+names[1-s.w]+" cannot move.");
+  else if(!humanTurn())st=names[P]+" to move (computer thinking…)";
+  else if(sel>=0)st=names[P]+": move the "+s.d[sel*4+3]+" on "+cn(sel>=0?s.d[sel*4]:0,s.d[sel*4+1])+" to a marked spot, merge it into a framed die, or pick another die.";
+  else st=names[P]+" to move: add a die on a marked spot, or click one of your dice to move or merge it.";
+  $("status").textContent=st;
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT;
+}
+function play(ns){sel=-1;hist.push(repCheck(fin(ns),hist));redo=[];note="";render();maybeAI()}
+function dieAt(s,x,y){for(var i=0;i<s.d.length;i+=4)if(s.d[i]===x&&s.d[i+1]===y)return i/4;return -1}
+function click(key){
+  if(over||busy||browsing()||!humanTurn()||sim)return;
+  var s=cur(),P=s.turn,L=movesNow(s),a=key.split(","),x=+a[0],y=+a[1],k=dieAt(s,x,y),i;note="";
+  if(k>=0&&s.d[k*4+2]===P){
+    if(sel===k){sel=-1;render();return}
+    if(sel>=0){for(i=0;i<L.length;i++)if(L[i].t==="g"&&L[i].j===sel&&L[i].i===k){play(doMove(s,L[i]));return}}
+    if(!L.some(function(m){return m.t==="m"&&m.i===k||m.t==="g"&&m.j===k})){sel=-1;
+      var A=analyze(s.d);note="The "+s.d[k*4+3]+" on "+cn(x,y)+" cannot move or merge"+(A.pin[k]?": it is pinned (removing it would split the formation).":": it has no path of exactly "+s.d[k*4+3]+" space"+(s.d[k*4+3]>1?"s":"")+" along the formation, and it cannot leave the formation to merge.");render();return}
+    sel=k;render();return;
+  }
+  if(k>=0){note="That die belongs to "+nm(s.d[k*4+2])+".";render();return}
+  if(sel>=0){
+    for(i=0;i<L.length;i++)if(L[i].t==="m"&&L[i].i===sel&&L[i].x===x&&L[i].y===y){play(doMove(s,L[i]));return}
+    note="The "+s.d[sel*4+3]+" cannot reach "+cn(x,y)+": it must slide exactly "+s.d[sel*4+3]+" space"+(s.d[sel*4+3]>1?"s":"")+" along the formation and end touching it.";sel=-1;render();return;
+  }
+  for(i=0;i<L.length;i++)if(L[i].t==="a"&&L[i].x===x&&L[i].y===y){play(doMove(s,L[i]));return}
+  note=onTable(s.d,P)>=DICE?"Your pool is empty: move or merge a die instead.":"A new die must touch one of your dice along a side, must not touch any "+nm(1-P)+" die along a side, and must be able to slide in from outside.";
+  render();
+}
+function maybeAI(){
+  if(over||$("mode").value!=="ai"||cur().turn===+$("side").value)return;
+  busy=true;render();
+  setTimeout(function(){
+    var m=aiMove(cur(),false);busy=false;
+    if(m){hist.push(repCheck(fin(m.ns),hist));redo=[]}
+    render();maybeAI();
+  },60);
+}
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+function li(x){return"<li>"+(typeof x==="string"?x:"<b>"+x.t+"</b><ul>"+x.sub.map(li).join("")+"</ul>")+"</li>"}
+$("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+$("side").innerHTML=GAME.sides.map(function(x,i){return'<option value="'+i+'">You are '+x.name+(i?"":" (first)")+'</option>'}).join("");
+for(var i=0;i<2;i++)$("n"+i).textContent=GAME.sides[i].name;
+$("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(t.getAttribute("data-i"))};
+$("showHL").onchange=function(){render()};
+$("new").onclick=function(){VIEW=null;start()};$("sim").onclick=runSim;
+$("mode").onchange=$("side").onchange=function(){VIEW=null;start()};
+function aiSide(){return $("mode").value==="ai"&&cur().turn!==+$("side").value}
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  sel=-1;hist.push(redo.pop());
+  while(redo.length&&aiSide())hist.push(redo.pop());
+  note="";render();
+};
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  sel=-1;redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;note="";render();maybeAI();
+};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+start();
+})();
+
+document.getElementById("hardT").onchange=function(){this.value=hardSecs()};
+</script>
+</body>
+</html>
