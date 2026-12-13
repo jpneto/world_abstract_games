@@ -25,6 +25,10 @@
   button:hover { background:#eef2f7; }
   button.on { background:var(--accent); border-color:var(--accent); color:#fff; }
   .row.nav { gap:4px; flex-wrap:nowrap; }
+  #tree { overflow:auto; max-height:120px; border:1px solid var(--line); border-radius:5px; background:#fcfcfc; margin:6px 0; }
+  #tree svg { display:block; }
+  #tree .tn { cursor:pointer; }
+  #comment { width:100%; box-sizing:border-box; font:inherit; font-size:13px; resize:vertical; }
   .row.nav button { padding:4px 0; flex:1 1 0; min-width:0; white-space:nowrap; }
   .tools button { min-width:36px; font-family:"DejaVu Sans","Segoe UI Symbol","Noto Sans Symbols 2","Apple Symbols",sans-serif; }
   .swatches { display:flex; gap:6px; flex-wrap:wrap; }
@@ -32,9 +36,14 @@
   .sw i { width:14px; height:14px; border-radius:50%; border:1px solid #888; display:inline-block; }
   .hint { color:var(--muted); font-size:12px; margin:4px 0 0; }
   #status { min-height:1.4em; color:#a33; font-size:12px; }
-  #boardWrap { flex:1 1 500px; min-width:300px; background:#fff; border:1px solid var(--line); border-radius:8px; padding:8px; display:flex; justify-content:center; }
+  #rightCol { flex:1 1 500px; min-width:300px; display:flex; flex-direction:column; gap:12px; }
+  #historyBox .row.nav { max-width:820px; flex-wrap:wrap; }
+  #historyBox .row.nav button { min-width:44px; }
+  #historyBox .row.nav button.wide { flex-grow:1.8; min-width:96px; }
+  #historyBox #comment { max-width:700px; }
+  #boardWrap { min-width:0; background:#fff; border:1px solid var(--line); border-radius:8px; padding:8px; display:flex; justify-content:center; }
   #board { width:100%; }
-  #board svg { display:block; margin:0 auto; width:100%; max-width:min(900px, calc(100vw - 360px)); max-height:85vh; height:auto; user-select:none; }
+  #board svg { display:block; margin:0 auto; width:100%; max-width:min(900px, calc(100vw - 360px)); max-height:75vh; height:auto; user-select:none; }
   @media (max-width: 720px) { #board svg { max-width:calc(100vw - 50px); } }
   #board .hit { cursor:pointer; }
   #board .hit:hover { fill-opacity:.08; }
@@ -51,6 +60,7 @@
       <div class="row"><label class="lbl" for="p2" id="p2Label">Param 2</label><input id="p2" type="number" min="1" max="60"></div>
       <div class="row"><label class="lbl" for="rotation">Rotation</label><input id="rotation" type="number" min="-180" max="180" step="1" value="0"> °</div>
       <div class="row" id="checkRow"><label><input type="checkbox" id="checkered"> Checkered</label></div>
+      <div class="row"><label title="Column letters and row numbers, as in the ASCII and SGF files (HexGui style on hex boards)"><input type="checkbox" id="coords"> Show coordinates</label></div>
       <div class="row" id="dualRow"><label title="Triangle grid joining the hex centres; pieces sit on the intersections"><input type="checkbox" id="dual"> Dual board (triangles)</label></div>
       <div class="row"><label class="lbl" for="bgFile">Background</label><input id="bgFile" type="file" accept="image/*" style="width:170px"></div>
       <p class="hint">Uses <code>background.png</code> next to this page if it exists, otherwise white. You can also pick an image here.</p>
@@ -70,6 +80,7 @@
       <div class="swatches" id="swatches" title="Click a colour to add it to the cycle"></div>
       <div class="row"><label title="Each stone placed on an empty cell takes the colour after the previous move's colour"><input type="checkbox" id="autoCycle"> Automatic cycle</label>
         <span id="nextColor" class="hint"></span></div>
+      <div class="row"><label title="A small dot on the stone placed by the move on screen"><input type="checkbox" id="lastMove"> Show last placed piece</label></div>
     </fieldset>
 
     <fieldset>
@@ -90,19 +101,6 @@
       <p class="hint">Right-click or Shift+click places the selected mark in either mode. Clicking a mark again with the same tool removes it.</p>
     </fieldset>
 
-    <fieldset>
-      <legend>History</legend>
-      <div class="row nav">
-        <button id="histStart" title="Start (Home)">|◀</button>
-        <button id="histBack10" title="Back 10 moves (Page Down)">−10</button>
-        <button id="histBack" title="Back one move (←)">◀</button>
-        <button id="histFwd" title="Forward one move (→)">▶</button>
-        <button id="histFwd10" title="Forward 10 moves (Page Up)">+10</button>
-        <button id="histEnd" title="End (End)">▶|</button>
-      </div>
-      <div class="row"><span id="moveInfo">Move 0 / 0</span></div>
-      <p class="hint">Keys: ← → one move, Page Down / Page Up ten moves, Home / End start and end. Placing a stone while back in the history replaces the moves after it.</p>
-    </fieldset>
 
     <fieldset>
       <legend>Export / Import</legend>
@@ -115,8 +113,12 @@
         <button data-export="ps">PS</button>
         <button data-export="pdf">PDF</button>
         <button data-export="sgf">SGF</button>
+        <button data-export="gif" title="Animation of the moves on screen, from the start">GIF</button>
         <button data-export="txt">ASCII</button>
       </div>
+      <div class="row"><label class="lbl" for="gifDelay">GIF frame</label><input id="gifDelay" type="number" min="10" step="100" value="700" style="width:70px"> ms</div>
+      <div class="row"><button id="linkBtn" title="A link that opens this board, its moves, variations and comments">Copy shareable link</button></div>
+      <input id="shareLink" type="text" readonly hidden style="width:100%;box-sizing:border-box">
       <div class="row">
         <button id="importBtn">Import ASCII / SGF…</button>
         <input type="file" id="importFile" accept=".txt,.sgf,text/plain,application/x-go-sgf" hidden>
@@ -125,7 +127,27 @@
     </fieldset>
   </div>
 
-  <div id="boardWrap"><div id="board"></div></div>
+  <div id="rightCol">
+    <div id="boardWrap"><div id="board"></div></div>
+      <fieldset id="historyBox">
+        <legend>History</legend>
+        <div class="row nav">
+          <button id="histStart" title="Start (Home)">|◀</button>
+          <button id="histBack10" title="Back 10 moves (Page Down)">−10</button>
+          <button id="histBack" title="Back one move (←)">◀</button>
+          <button id="histFwd" title="Forward one move (→)">▶</button>
+          <button id="histFwd10" title="Forward 10 moves (Page Up)">+10</button>
+          <button id="histEnd" title="End (End)">▶|</button>
+          <button id="varUp" title="Previous variation (↑)">▲ Var</button>
+          <button id="varDown" title="Next variation (↓)">▼ Var</button>
+          <button id="histDelete" class="wide" title="Delete this move and everything after it">Delete move</button>
+        </div>
+        <textarea id="comment" rows="3" placeholder="Comment on this position"></textarea>
+        <div class="row"><span id="moveInfo">Move 0 / 0</span></div>
+        <div id="tree" title="Move tree: click a move to go there"></div>
+        <p class="hint">Keys: ← → one move, Page Down / Page Up ten moves, Home / End start and end, ↑ ↓ switch variation, Ctrl+Z / Ctrl+Y undo and redo. Placing a different stone while back in the history starts a new variation.</p>
+      </fieldset>
+  </div>
 </main>
 
 <script>
@@ -137,6 +159,8 @@ const SQRT3 = Math.sqrt(3);
 const PIECE_R = 0.47;          // piece radius; neighbouring cells/points are 1 unit apart
 const GRID = "#6b4a22";        // grid line colour
 const GRID_W = 0.035;
+const COORD_FS = 0.3, COORD_COLOR = "#4a3824";   // coordinate labels
+const LAST_R = 0.12, LAST_COLORS = ["#ff8c00", "#356a9a"];   // last-move dot: orange or blue
 const EXPORT_PX_PER_UNIT = 72; // raster export resolution
 
 const COLORS = {
@@ -337,6 +361,28 @@ function readRotation() {
 
 // Rotate all board geometry (degrees, clockwise on screen). Marks and the
 // stones' light stay upright because only positions are rotated.
+// Coordinate labels: a letter at the head of every column and a number at the start of every row.
+// Square boards and hex-square use (column, row); the other hex-cell boards use the leaning columns
+// of HexGui and SGF (a1 = top left), so the labels match those files. Computed before rotation.
+function boardCoords(b) {
+  const axial = !!BOARD_TYPES[b.type].dual && b.type !== "hexsquare";
+  const colOf = c => axial ? (c.ax - c.ay) / 2 : c.col;
+  const [dx, dy] = axial ? [.5, SQRT3 / 2] : [0, 1];   // direction down a column
+  const D = .85, minCol = Math.min(...b.cells.map(colOf)), heads = new Map(), starts = new Map(), ends = new Map(), out = [];
+  for (const c of b.cells) {
+    const k = colOf(c);
+    if (!heads.has(k) || c.row < heads.get(k).row) heads.set(k, c);
+    if (!starts.has(c.row) || c.x < starts.get(c.row).x) starts.set(c.row, c);
+    if (!ends.has(c.row) || c.x > ends.get(c.row).x) ends.set(c.row, c);
+  }
+  for (const [k, c] of heads) out.push({ x: c.x - D * dx, y: c.y - D * dy, text: colName(k - minCol) });
+  // Row numbers go on the left, unless column letters already sit there (hexhex, triangle): then on the right
+  const topRow = Math.min(...b.cells.map(c => c.row));
+  const leftTaken = [...heads.values()].some(c => c.row > topRow && starts.get(c.row) === c);
+  for (const [r, c] of leftTaken ? ends : starts) out.push({ x: c.x + (leftTaken ? D : -D), y: c.y, text: String(r + 1) });
+  return out;
+}
+
 function rotateBoard(b, deg) {
   const t = deg * Math.PI / 180, cs = Math.cos(t), sn = Math.sin(t);
   const R = ([x, y]) => [x * cs - y * sn, x * sn + y * cs];
@@ -347,6 +393,7 @@ function rotateBoard(b, deg) {
   b.lines = (b.lines || []).map(([x1, y1, x2, y2]) => [...R([x1, y1]), ...R([x2, y2])]);
   b.stars = (b.stars || []).map(R);
   if (b.checks) b.checks = b.checks.map(poly => poly.map(R));
+  if (b.coords) b.coords = b.coords.map(c => { const [x, y] = R([c.x, c.y]); return { ...c, x, y }; });
 }
 
 // keepPosition: redraw a new geometry but keep stones and marks (cells keep their order)
@@ -363,6 +410,7 @@ function rebuild(keepPosition) {
   $("checkRow").hidden = !b.checks;
   $("dualRow").hidden = !type.dual;
   b.dual = !!type.dual && $("dual").checked;
+  b.coords = $("coords").checked ? boardCoords(b) : [];
   if (b.dual) makeDual(b);
   b.rot = readRotation();
   if (b.rot) rotateBoard(b, b.rot);
@@ -374,6 +422,7 @@ function rebuild(keepPosition) {
     const pts = c.poly || [[c.x - .5, c.y - .5], [c.x + .5, c.y + .5]];
     for (const [x, y] of pts) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
   }
+  for (const { x, y } of b.coords) { x0 = Math.min(x0, x - .3); y0 = Math.min(y0, y - .25); x1 = Math.max(x1, x + .3); y1 = Math.max(y1, y + .25); }
   const M = 0.45;
   b.vb = { x: x0 - M, y: y0 - M, w: x1 - x0 + 2 * M, h: y1 - y0 + 2 * M };
   board = b;
@@ -421,6 +470,22 @@ function markShape(type, x, y) {
   }
   return null;
 }
+// Last placed piece: the cell where the move on screen put a stone (null when the option is off)
+let lastNodeOverride = null;   // set while drawing GIF frames
+function lastPlaced() {
+  if (!$("lastMove").checked) return null;
+  const placed = (lastNodeOverride || hist.node).changes.filter(ch => ch.color);
+  const i = placed.length ? placed[placed.length - 1].i : null;
+  return i !== null && pos.get(i) && pos.get(i).color ? { i, color: lastColor(pos.get(i).color) } : null;
+}
+// whichever of orange and blue stands out more against the stone (WCAG contrast ratio)
+function lastColor(code) {
+  const lum = h => { const [r, g, b] = rgb(h).map(v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * g + .0722 * b; };
+  const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + .05) / (y + .05); };
+  const stone = COLORS[code].hex;
+  return ratio(LAST_COLORS[0], stone) >= ratio(LAST_COLORS[1], stone) ? LAST_COLORS[0] : LAST_COLORS[1];
+}
+
 function markColor(code) { return code ? (isLight(COLORS[code].hex) ? "#111111" : "#ffffff") : "#111111"; }
 function textSize(txt) { return txt.length <= 1 ? .5 : txt.length === 2 ? .42 : .32; }
 
@@ -521,12 +586,15 @@ function renderSVG(opts) {
   for (const [a, b, c, d] of lines) s += `<line x1="${f(a)}" y1="${f(b)}" x2="${f(c)}" y2="${f(d)}" stroke-linecap="square"/>`;
   s += `</g>`;
   for (const [x, y] of stars) s += `<circle cx="${f(x)}" cy="${f(y)}" r=".08" fill="${GRID}"/>`;
+  for (const c of board.coords) s += `<text x="${f(c.x)}" y="${f(c.y + COORD_FS * .36)}" font-size="${COORD_FS}" font-family="Helvetica, Arial, sans-serif" font-weight="600" text-anchor="middle" fill="${COORD_COLOR}">${c.text}</text>`;
 
   // pieces and marks
   cells.forEach((c, i) => {
     const st = pos.get(i);
     if (st && st.color) s += pieceSVG(c, st.color, style);
   });
+  const last = lastPlaced();
+  if (last) s += `<circle cx="${f(cells[last.i].x)}" cy="${f(cells[last.i].y)}" r="${LAST_R}" fill="${last.color}"/>`;
   cells.forEach((c, i) => {
     const st = pos.get(i);
     if (st && st.mark) s += markSVG(c, st.mark, st.color);
@@ -554,18 +622,23 @@ function cellState(i) { if (!pos.has(i)) pos.set(i, { color: null, mark: null })
 function tidy(i) { const st = pos.get(i); if (st && !st.color && !st.mark) pos.delete(i); }
 
 /* ============================================================
-   Move history
+   Move history (a tree of variations)
    ------------------------------------------------------------
-   hist.base  : start position, Map cellIndex -> { color, mark }
-   hist.steps : [{ changes: [{ i, color?, mark? }], stone }] where each change
-                gives the new colour and/or mark of one cell (null = none)
-   hist.cur   : number of steps applied to reach the position on screen
-   `pos` is always the base with the first `cur` steps applied. A stone click
-   adds a step (dropping any steps after the current one); clicking the same
-   cell again straight away changes that step instead of adding another.
-   A mark placed by hand belongs to the position where it was placed.
+   Each node holds the changes leading to it from its parent
+   ([{ i, color?, mark? }], null = none), a comment, and its children
+   (variations; children[0] is the main line). The root holds the start
+   position as changes from an empty board. hist.node is the position on
+   screen, and `pos` is always the root's changes plus those of every node
+   down to hist.node. Each node remembers the child last visited (sel), so
+   "forward" follows the line you were on.
+   A stone click adds a move after the current one: if that exact move is
+   already there it's followed, otherwise it becomes a new variation.
+   Clicking the same cell again straight away changes that move instead of
+   adding another. A mark placed by hand belongs to the position where it
+   was placed.
    ============================================================ */
-let hist = { base: new Map(), steps: [], cur: 0 };
+function newNode(parent, changes = [], stone = false) { return { parent, changes, stone, comment: "", children: [], sel: 0 }; }
+let hist = (() => { const root = newNode(null); return { root, node: root }; })();
 
 function clonePos(p) { return new Map([...p].map(([i, st]) => [i, { color: st.color, mark: st.mark }])); }
 function applyChanges(p, changes) {
@@ -575,11 +648,6 @@ function applyChanges(p, changes) {
     if ("mark" in ch) st.mark = ch.mark;
     if (st.color || st.mark) p.set(ch.i, st); else p.delete(ch.i);
   }
-}
-function positionAt(k) {
-  const p = clonePos(hist.base);
-  for (let s = 0; s < k; s++) applyChanges(p, hist.steps[s].changes);
-  return p;
 }
 // Changes that turn position a into position b
 function diffPositions(a, b) {
@@ -592,45 +660,210 @@ function diffPositions(a, b) {
   }
   return out.sort((x, y) => x.i - y.i);
 }
-// Start a fresh history whose start position is the current position
-function resetHistory() { hist = { base: clonePos(pos), steps: [], cur: 0 }; }
-function goToMove(k) {
-  hist.cur = Math.max(0, Math.min(hist.steps.length, k));
-  pos = positionAt(hist.cur);
+function nodePath(n) { const p = []; for (; n.parent; n = n.parent) p.unshift(n); return p; }   // root excluded
+function nodeDepth(n) { let d = 0; for (; n.parent; n = n.parent) d++; return d; }
+function positionOf(n) {
+  const p = new Map();
+  applyChanges(p, hist.root.changes);
+  for (const x of nodePath(n)) applyChanges(p, x.changes);
+  return p;
+}
+function lineEnd(n) { while (n.children.length) n = n.children[Math.min(n.sel, n.children.length - 1)]; return n; }
+// The line on screen: the path to the current node, then on along the remembered children
+function histLine() { return nodePath(lineEnd(hist.node)); }
+// Every node, depth first, main line before variations (iterative: games can be long)
+function allNodes() {
+  const out = [], stack = [hist.root];
+  while (stack.length) { const n = stack.pop(); out.push(n); for (let k = n.children.length - 1; k >= 0; k--) stack.push(n.children[k]); }
+  return out;
+}
+// Tree layout: depth = column, variation = row. A variation gets the first row below everything
+// already placed, so branches never overlap. Labels: "12" on the main line, "12b", "12c"... elsewhere.
+function treeLayout() {
+  const at = new Map();
+  let rows = 0;
+  for (const n of allNodes()) {
+    if (!n.parent) { at.set(n, { d: 0, row: 0 }); continue; }
+    const p = at.get(n.parent), k = n.parent.children.indexOf(n);
+    at.set(n, { d: p.d + 1, row: k === 0 ? p.row : ++rows });
+  }
+  return { at, rows: rows + 1 };
+}
+function nodeLabel(n, lay) { const { d, row } = lay.at.get(n); return d + (row ? colName(row) : ""); }
+function nodeByLabel(label) {
+  const lay = treeLayout();
+  for (const n of lay.at.keys()) if (nodeLabel(n, lay) === String(label).toLowerCase()) return n;
+  return null;
+}
+function goToNode(n) {
+  hist.node = n;
+  for (let c = n; c.parent; c = c.parent) c.parent.sel = c.parent.children.indexOf(c);
+  pos = positionOf(n);
   draw();
 }
+function goToMove(k) {
+  const line = histLine();
+  k = Math.max(0, Math.min(line.length, k));
+  goToNode(k ? line[k - 1] : hist.root);
+}
+// Up / Down: the neighbouring variation at the nearest branch point, at the same move number if it goes that far
+function switchVariation(dir) {
+  const depth = nodeDepth(hist.node);
+  for (let n = hist.node; n.parent; n = n.parent) {
+    const sib = n.parent.children, k = sib.indexOf(n) + dir;
+    if (sib.length < 2 || k < 0 || k >= sib.length) continue;
+    let t = sib[k];
+    while (nodeDepth(t) < depth && t.children.length) t = t.children[Math.min(t.sel, t.children.length - 1)];
+    goToNode(t);
+    return;
+  }
+}
+function deleteBranch() {
+  const n = hist.node, p = n.parent;
+  if (!p) return;
+  pushUndo("delete");
+  p.children.splice(p.children.indexOf(n), 1);
+  p.sel = 0;
+  goToNode(p);
+}
+// Start a fresh history whose start position is the current position
+function resetHistory() { const root = newNode(null, diffPositions(new Map(), pos)); hist = { root, node: root }; }
+
 function updateHistoryUI() {
   const el = $("moveInfo");
   if (!el) return;
-  el.textContent = `Move ${hist.cur} / ${hist.steps.length}`;
-  $("histBack").disabled = $("histBack10").disabled = $("histStart").disabled = hist.cur === 0;
-  $("histFwd").disabled = $("histFwd10").disabled = $("histEnd").disabled = hist.cur === hist.steps.length;
+  const line = histLine(), cur = nodeDepth(hist.node), lay = treeLayout();
+  const label = nodeLabel(hist.node, lay), vars = lay.rows - 1;
+  el.textContent = `Move ${cur} / ${line.length}` + (/[a-z]/.test(label) ? ` (variation ${label.replace(/^\d+/, "")})` : "") +
+    (vars ? ` · ${vars} variation${vars > 1 ? "s" : ""}` : "");
+  $("histBack").disabled = $("histBack10").disabled = $("histStart").disabled = cur === 0;
+  $("histFwd").disabled = $("histFwd10").disabled = $("histEnd").disabled = cur === line.length;
+  $("histDelete").disabled = !hist.node.parent;
+  $("varUp").disabled = $("varDown").disabled = !vars;
+  const cm = $("comment");
+  if (document.activeElement !== cm) cm.value = hist.node.comment;
+  renderTree(lay);
 }
+
+// The move tree: one dot per move, coloured like the stone it placed
+function renderTree(lay) {
+  const box = $("tree"), S = 16, R = 5;
+  const nodes = [...lay.at.keys()];
+  let maxD = 0;
+  for (const { d } of lay.at.values()) maxD = Math.max(maxD, d);
+  const onLine = new Set([hist.root, ...histLine()]);
+  const X = d => S / 2 + d * S, Y = r => S / 2 + r * S;
+  let lines = "", dots = "";
+  nodes.forEach((n, idx) => {
+    const { d, row } = lay.at.get(n);
+    if (n.parent) {
+      const p = lay.at.get(n.parent);
+      const col = onLine.has(n) ? "#888" : "#ccc";
+      lines += row === p.row ? `<path d="M${X(p.d)} ${Y(p.row)}H${X(d)}" stroke="${col}"/>`
+        : `<path d="M${X(p.d)} ${Y(p.row)}V${Y(row)}H${X(d)}" stroke="${col}" fill="none"/>`;
+    }
+    const placed = n.changes.filter(ch => ch.color).map(ch => ch.color);
+    const code = n.parent && placed.length ? placed[placed.length - 1] : null;
+    const fill = code ? COLORS[code].hex : "#fff", stroke = code ? mix(COLORS[code].hex, "#000000", .4) : "#999";
+    const shape = n.parent ? `<circle cx="${X(d)}" cy="${Y(row)}" r="${R}"` : `<rect x="${X(d) - R}" y="${Y(row) - R}" width="${2 * R}" height="${2 * R}"`;
+    dots += `<g class="tn" data-n="${idx}"><title>${escapeXml((n.parent ? "Move " + nodeLabel(n, lay) : "Start") + (n.comment ? ": " + n.comment.slice(0, 80) : ""))}</title>` +
+      (n === hist.node ? `<circle cx="${X(d)}" cy="${Y(row)}" r="${R + 3}" fill="none" stroke="#1f6feb" stroke-width="2"/>` : "") +
+      `${shape} fill="${fill}" stroke="${stroke}" opacity="${onLine.has(n) ? 1 : .55}"/>` +
+      (n.comment ? `<circle cx="${X(d) + R}" cy="${Y(row) - R}" r="2.2" fill="#e07b00"/>` : "") + `</g>`;
+  });
+  box.innerHTML = `<svg width="${X(maxD) + S / 2}" height="${Y(lay.rows - 1) + S / 2}">${lines}${dots}</svg>`;
+  box._nodes = nodes;
+  const { d, row } = lay.at.get(hist.node), x = X(d), y = Y(row);
+  if (x < box.scrollLeft + S || x > box.scrollLeft + box.clientWidth - S) box.scrollLeft = x - box.clientWidth / 2;
+  if (y < box.scrollTop + S || y > box.scrollTop + box.clientHeight - S) box.scrollTop = y - box.clientHeight / 2;
+}
+
 // Record what a click did to cell i (before = its state before the click)
 function recordClick(i, before, isStone) {
   const after = pos.get(i) || { color: null, mark: null }, ch = { i };
   if ((before.color || null) !== (after.color || null)) ch.color = after.color || null;
   if (JSON.stringify(before.mark || null) !== JSON.stringify(after.mark || null)) ch.mark = after.mark || null;
   if (!("color" in ch) && !("mark" in ch)) return;
+  const n = hist.node;
   if (!isStone) {
-    // hand-placed mark: part of the start position, or of the step that led here
-    if (hist.cur === 0) { hist.base = clonePos(pos); return; }
-    const step = hist.steps[hist.cur - 1], old = step.changes.find(c => c.i === i);
-    if (old) old.mark = ch.mark; else step.changes.push({ i, mark: ch.mark });
-    step.stone = false;
+    // hand-placed mark: part of the start position, or of the move that led here
+    if (!n.parent) { n.changes = diffPositions(new Map(), pos); return; }
+    const old = n.changes.find(c => c.i === i);
+    if (old) old.mark = ch.mark; else n.changes.push({ i, mark: ch.mark });
+    n.stone = false;
     return;
   }
-  hist.steps.length = hist.cur;                 // a new move drops the moves after this one
-  const last = hist.steps[hist.cur - 1];
-  if (last && last.stone && last.changes.length === 1 && last.changes[0].i === i) {
+  if (n.parent && n.stone && !n.children.length && n.changes.length === 1 && n.changes[0].i === i) {
     // same cell clicked again: fold into the last move, and drop it if nothing is left
-    const merged = diffPositions(positionAt(hist.cur - 1), pos);
-    if (merged.length) last.changes = merged;
-    else { hist.steps.pop(); hist.cur--; }
+    const merged = diffPositions(positionOf(n.parent), pos);
+    if (merged.length) { n.changes = merged; return; }
+    const p = n.parent;
+    p.children.splice(p.children.indexOf(n), 1);
+    p.sel = 0;
+    hist.node = p;
     return;
   }
-  hist.steps.push({ changes: [ch], stone: true });
-  hist.cur++;
+  // the same move already played from here: follow it; otherwise start a new variation
+  const same = n.children.find(c => !diffPositions(positionOf(c), pos).length);
+  if (same) hist.node = same;
+  else { const c = newNode(n, [ch], true); n.children.push(c); hist.node = c; }
+  n.sel = n.children.indexOf(hist.node);
+}
+
+/* ---------- Undo / redo for edits (Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z) ----------
+   A snapshot of the board settings and the whole move tree is taken before
+   every edit. Moving through the history is not an edit. */
+const undoStack = [], redoStack = [];
+let lastUndo = { kind: null, t: 0 };
+function serializeHist() {
+  const ser = n => ({ c: n.changes, s: n.stone, m: n.comment, l: n.sel, k: n.children.map(ser) });
+  const path = nodePath(hist.node).map(n => n.parent.children.indexOf(n));
+  return JSON.stringify({ root: ser(hist.root), path });
+}
+function deserializeHist(json) {
+  const { root, path } = JSON.parse(json);
+  const de = (o, parent) => { const n = newNode(parent, o.c, o.s); n.comment = o.m; n.sel = o.l; n.children = o.k.map(k => de(k, n)); return n; };
+  const r = de(root, null);
+  let node = r;
+  for (const k of path) node = node.children[k];
+  return { root: r, node };
+}
+function snapshot() {
+  return { type: $("boardType").value, p1: $("p1").value, p2: $("p2").value, checkered: $("checkered").checked,
+    dual: $("dual").checked, rot: $("rotation").value, style: $("pieceStyle").value,
+    numNext: $("numNext").value, letNext: $("letNext").value, hist: serializeHist() };
+}
+// kind: edits of the same kind within a second (typing a size, dragging a rotation) share one undo step
+function pushUndo(kind) {
+  const now = Date.now();
+  if (!(kind && kind === lastUndo.kind && now - lastUndo.t < 1000)) {
+    undoStack.push(snapshot());
+    if (undoStack.length > 200) undoStack.shift();
+  }
+  lastUndo = { kind, t: now };
+  redoStack.length = 0;
+}
+function restoreSnapshot(s) {
+  $("boardType").value = s.type; $("p1").value = s.p1; $("p2").value = s.p2; $("checkered").checked = s.checkered;
+  $("dual").checked = s.dual; $("rotation").value = s.rot; $("pieceStyle").value = s.style;
+  $("numNext").value = s.numNext; $("letNext").value = s.letNext;
+  rebuild(true);
+  hist = deserializeHist(s.hist);
+  goToNode(hist.node);
+}
+function undo() {
+  if (!undoStack.length) { setStatus("Nothing to undo."); return; }
+  redoStack.push(snapshot());
+  restoreSnapshot(undoStack.pop());
+  lastUndo = { kind: null, t: 0 };
+  setStatus("");
+}
+function redo() {
+  if (!redoStack.length) { setStatus("Nothing to redo."); return; }
+  undoStack.push(snapshot());
+  restoreSnapshot(redoStack.pop());
+  lastUndo = { kind: null, t: 0 };
+  setStatus("");
 }
 
 function clickStone(i) {
@@ -662,8 +895,8 @@ function clickStone(i) {
 // so stepping back in the history steps the cycle back too
 function nextAutoColor() {
   const cyc = cycleCodes();
-  for (let k = hist.cur - 1; k >= 0; k--) {
-    const placed = hist.steps[k].changes.filter(ch => ch.color).map(ch => ch.color);
+  for (const n of nodePath(hist.node).reverse()) {
+    const placed = n.changes.filter(ch => ch.color).map(ch => ch.color);
     if (placed.length) {
       const j = cyc.indexOf(placed[placed.length - 1]);
       return cyc[j < 0 ? 0 : (j + 1) % cyc.length];
@@ -714,6 +947,7 @@ function onBoardClick(e, forceMark) {
   setStatus("");
   const mode = document.querySelector("input[name=mode]:checked").value;
   const isMark = forceMark || e.shiftKey || mode === "marks";
+  pushUndo();
   const st = pos.get(i), before = { color: st ? st.color : null, mark: st ? st.mark : null };
   if (isMark) clickMark(i); else clickStone(i);
   recordClick(i, before, !isMark);
@@ -736,12 +970,12 @@ function loadBackground(src, fromUser) {
         bg.embed = c.toDataURL("image/png");
       } catch (err) { bg.embed = null; } // canvas tainted (e.g. page opened via file://)
     }
-    rebuild();
+    rebuild(true);   // keep the pieces and moves
   };
   img.onerror = () => {
     if (fromUser) setStatus("Could not read that image.");
     bg.display = bg.embed = null;
-    rebuild();
+    rebuild(true);   // keep the pieces and moves
   };
   img.src = src;
 }
@@ -769,7 +1003,7 @@ async function download(blob, name) {
 
 // File name from the box, without folders, characters files can't hold, or an extension
 function baseName() {
-  const n = $("fileName").value.trim().replace(/[\\/:*?"<>|\x00-\x1f]/g, "").replace(/\.(png|webp|svg|ps|pdf|sgf|txt)$/i, "");
+  const n = $("fileName").value.trim().replace(/[\\/:*?"<>|\x00-\x1f]/g, "").replace(/\.(png|webp|svg|ps|pdf|sgf|gif|txt)$/i, "");
   return n || "board";
 }
 
@@ -933,7 +1167,11 @@ async function toPostScript() {
     ps += `0 setlinecap\n`;
   }
   for (const [x, y] of stars) ps += `${psCircle(x, y, .08)} fill\n`;
+  for (const c of board.coords)
+    ps += `gsave ${psRGB(COORD_COLOR)} setrgbcolor /Helvetica-Bold findfont ${COORD_FS} scalefont setfont ${f(c.x)} ${f(c.y + COORD_FS * .36)} translate 1 -1 scale ${psString(c.text)} dup stringwidth pop -2 div 0 moveto show grestore\n`;
   cells.forEach((c, i) => { const st = pos.get(i); if (st && st.color) ps += psPiece(c, st.color, style); });
+  const last = lastPlaced();
+  if (last) ps += `${psCircle(cells[last.i].x, cells[last.i].y, LAST_R)} ${psRGB(last.color)} setrgbcolor fill\n`;
   cells.forEach((c, i) => { const st = pos.get(i); if (st && st.mark) ps += psMark(c, st.mark, st.color); });
   return ps + "grestore\nshowpage\n%%EOF\n";
 }
@@ -1068,7 +1306,11 @@ async function toPDF() {
     cs += `0 J\n`;
   }
   if (stars.length) cs += `${pdfRGB(GRID)} rg\n` + stars.map(([x, y]) => `${pdfCircle(x, y, .08)} f\n`).join("");
+  for (const c of board.coords)
+    cs += `${pdfRGB(COORD_COLOR)} rg BT /F1 ${COORD_FS} Tf 1 0 0 -1 ${f(c.x - pdfTextWidth(c.text) * COORD_FS / 2)} ${f(c.y + COORD_FS * .36)} Tm ${pdfString(c.text)} Tj ET\n`;
   cells.forEach((c, i) => { const st = pos.get(i); if (st && st.color) cs += piece(c, st.color); });
+  const last = lastPlaced();
+  if (last) cs += `${pdfCircle(cells[last.i].x, cells[last.i].y, LAST_R)} ${pdfRGB(last.color)} rg f\n`;
   cells.forEach((c, i) => { const st = pos.get(i); if (st && st.mark) cs += mark(c, st.mark, st.color); });
 
   const font = addObj("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>");
@@ -1100,6 +1342,156 @@ async function toPDF() {
   xref += `trailer\n<< /Size ${objs.length + 1} /Root ${catalog} 0 R /Info ${info} 0 R >>\nstartxref\n${offset}\n%%EOF\n`;
   parts.push(enc.encode(xref));
   return new Blob(parts, { type: "application/pdf" });
+}
+
+/* ---------- Animated GIF export (self-contained encoder) ----------
+   One frame per position of the line on screen, from the start to its last move. */
+function gifLZW(px, minCode) {
+  const clear = 1 << minCode, eoi = clear + 1, out = [];
+  let size = minCode + 1, next = eoi + 1, cur = 0, bits = 0, dict = new Map();
+  const emit = code => { cur |= code << bits; bits += size; while (bits >= 8) { out.push(cur & 255); cur >>>= 8; bits -= 8; } };
+  emit(clear);
+  let prefix = px[0];
+  for (let k = 1; k < px.length; k++) {
+    const c = px[k], key = (prefix << 8) | c, hit = dict.get(key);
+    if (hit !== undefined) { prefix = hit; continue; }
+    emit(prefix);
+    if (next === 4096) { emit(clear); dict = new Map(); size = minCode + 1; next = eoi + 1; }
+    else { if (next >= (1 << size)) size++; dict.set(key, next++); }
+    prefix = c;
+  }
+  emit(prefix); emit(eoi);
+  if (bits > 0) out.push(cur & 255);
+  return out;
+}
+// Palette by median cut over a 5-bit-per-channel histogram of a few frames
+function gifPalette(samples) {
+  const count = new Map();
+  for (const data of samples) for (let i = 0; i < data.length; i += 4) {
+    const k = (data[i] >> 3) << 10 | (data[i + 1] >> 3) << 5 | (data[i + 2] >> 3);
+    count.set(k, (count.get(k) || 0) + 1);
+  }
+  const entries = [...count].map(([k, n]) => [k >> 10 & 31, k >> 5 & 31, k & 31, n]);
+  const range = box => { let best = -1, ch = 0; for (let c = 0; c < 3; c++) { const v = box.map(e => e[c]), r = Math.max(...v) - Math.min(...v); if (r > best) { best = r; ch = c; } } return [best, ch]; };
+  let boxes = [entries];
+  while (boxes.length < 256) {
+    // split the box with the most pixels that can still be split
+    let pick = -1, most = 0;
+    boxes.forEach((box, j) => { if (box.length > 1) { const n = box.reduce((t, e) => t + e[3], 0); if (n > most) { most = n; pick = j; } } });
+    if (pick < 0) break;
+    const box = boxes[pick], [, ch] = range(box);
+    box.sort((p, q) => p[ch] - q[ch]);
+    let half = most / 2, cut = 1;
+    for (let k = 0, run = 0; k < box.length - 1; k++) { run += box[k][3]; if (run >= half) { cut = k + 1; break; } }
+    boxes.splice(pick, 1, box.slice(0, cut), box.slice(cut));
+  }
+  const colors = boxes.map(box => {
+    const n = box.reduce((t, e) => t + e[3], 0);
+    return [0, 1, 2].map(c => Math.round(box.reduce((t, e) => t + (e[c] * 8 + 4) * e[3], 0) / n));
+  });
+  while (colors.length < 256) colors.push([0, 0, 0]);
+  const lookup = new Int16Array(32768).fill(-1);
+  const index = (r, g, b) => {
+    const k = (r >> 3) << 10 | (g >> 3) << 5 | (b >> 3);
+    if (lookup[k] < 0) {
+      const rr = (r >> 3) * 8 + 4, gg = (g >> 3) * 8 + 4, bb = (b >> 3) * 8 + 4;
+      let best = 0, bd = Infinity;
+      colors.forEach(([pr, pg, pb], j) => { const d = (pr - rr) ** 2 + (pg - gg) ** 2 + (pb - bb) ** 2; if (d < bd) { bd = d; best = j; } });
+      lookup[k] = best;
+    }
+    return lookup[k];
+  };
+  return { colors, index };
+}
+// 4×4 ordered dither, a few levels either way, so gradients don't band
+const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map(v => (v / 16 - .47) * 10);
+async function exportGIF() {
+  const line = histLine();
+  if (!line.length) { setStatus("There are no moves to animate yet."); return; }
+  const delay = Math.max(10, parseInt($("gifDelay").value, 10) || 700);
+  const { w, h } = board.vb, scale = Math.min(48, 640 / Math.max(w, h));
+  const W = Math.round(w * scale), H = Math.round(h * scale);
+  const mode = exportBgMode() === "none" ? "embed" : exportBgMode();   // GIF frames always get a background
+  const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+  const g = cv.getContext("2d", { willReadFrequently: true });
+  const saved = pos, frames = [];
+  setStatus(`Drawing ${line.length + 1} frames…`);
+  try {
+    for (const n of [hist.root, ...line]) {
+      pos = positionOf(n); lastNodeOverride = n;
+      const url = URL.createObjectURL(new Blob([renderSVG({ bg: mode, scale })], { type: "image/svg+xml" }));
+      try {
+        const img = new Image(); img.src = url; await img.decode();
+        g.fillStyle = "#fff"; g.fillRect(0, 0, W, H); g.drawImage(img, 0, 0, W, H);
+        frames.push(g.getImageData(0, 0, W, H).data);
+      } finally { URL.revokeObjectURL(url); }
+    }
+  } finally { pos = saved; lastNodeOverride = null; }
+  const pal = gifPalette([frames[0], frames[frames.length >> 1], frames[frames.length - 1]]);
+  const bytes = [];
+  const u16 = v => bytes.push(v & 255, v >> 8 & 255);
+  const str = t => { for (const ch of t) bytes.push(ch.charCodeAt(0)); };
+  str("GIF89a"); u16(W); u16(H); bytes.push(0xF7, 0, 0);
+  for (const [r, gg, b] of pal.colors) bytes.push(r, gg, b);
+  bytes.push(0x21, 0xFF, 0x0B); str("NETSCAPE2.0"); bytes.push(3, 1, 0, 0, 0);   // loop forever
+  frames.forEach((data, k) => {
+    const px = new Uint8Array(W * H);
+    const cl = v => v < 0 ? 0 : v > 255 ? 255 : v;
+    for (let i = 0, j = 0; j < px.length; i += 4, j++) {
+      const t = BAYER[(j % W & 3) + ((j / W | 0) & 3) * 4];
+      px[j] = pal.index(cl(data[i] + t), cl(data[i + 1] + t), cl(data[i + 2] + t));
+    }
+    const cs = Math.round(delay / 10) * (k === frames.length - 1 ? 3 : 1);   // hold the last frame longer
+    bytes.push(0x21, 0xF9, 4, 0x04); u16(cs); bytes.push(0, 0);
+    bytes.push(0x2C); u16(0); u16(0); u16(W); u16(H); bytes.push(0, 8);
+    const lzw = gifLZW(px, 8);
+    for (let i = 0; i < lzw.length; i += 255) { const part = lzw.slice(i, i + 255); bytes.push(part.length, ...part); }
+    bytes.push(0);
+  });
+  bytes.push(0x3B);
+  setStatus("");
+  download(new Blob([new Uint8Array(bytes)], { type: "image/gif" }), baseName() + ".gif");
+}
+
+/* ---------- Shareable link ----------
+   The board, pieces, marks, comments and every variation go into the address after "#sgf=",
+   as the page's own SGF, compressed when the browser can. The background image isn't included. */
+function b64url(bytes) {
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 8192) bin += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+function unb64url(s) {
+  const bin = atob(s.replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from(bin, ch => ch.charCodeAt(0));
+}
+async function packText(t) {
+  const bytes = new TextEncoder().encode(t);
+  if (!window.CompressionStream) return "u" + b64url(bytes);
+  const z = new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer());
+  return "z" + b64url(z);
+}
+async function unpackText(s) {
+  const bytes = unb64url(s.slice(1));
+  if (s[0] === "u") return new TextDecoder().decode(bytes);
+  if (!window.DecompressionStream) throw new Error("This browser can't open compressed links.");
+  return await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).text();
+}
+async function makeLink() {
+  const url = location.href.split("#")[0] + "#sgf=" + await packText(toSGF());
+  const box = $("shareLink");
+  box.hidden = false; box.value = url; box.select();
+  let copied = false;
+  try { await navigator.clipboard.writeText(url); copied = true; } catch (e) { /* clipboard not allowed here */ }
+  const local = !/^https?:$/.test(location.protocol);
+  setStatus((copied ? "Link copied" : "Link ready below: copy it") + ` (${url.length} characters).` +
+    (local ? " The page is opened from a local file, so the link only works on this computer; put the page online to share it." : ""));
+}
+async function loadFromHash() {
+  const m = location.hash.match(/^#sgf=([uz][A-Za-z0-9_-]+)$/);
+  if (!m) return;
+  try { importSGF(await unpackText(m[1])); setStatus(""); }
+  catch (e) { setStatus("Couldn't open the board in the link: " + e.message); }
 }
 
 async function exportPDF() {
@@ -1143,7 +1535,8 @@ function toSGF() {
   let s = `(;FF[4]CA[UTF-8]AP[Board Canvas:1]GM[${hexCells ? 11 : 1}]SZ[${cols === rows ? cols : cols + ":" + rows}]\n`;
   s += `GN[${sgfText(baseName())}]BCB[${sgfText(header)}]BCS[${$("pieceStyle").value}]\n`;
 
-  if (hist.steps.length) s += `BCN[${hist.cur}]\n`;   // the move on screen when saved
+  const lay = treeLayout();
+  if (hist.root.children.length) s += `BCN[${nodeLabel(hist.node, lay)}]\n`;   // the move on screen when saved
   const list = (id, vals) => vals.length ? id + vals.map(v => `[${v}]`).join("") + "\n" : "";
   const markProp = { triangle: "TR", square: "SQ", circle: "CR", cross: "MA" };
   // SGF marks belong to one node, so every node lists all marks of its position
@@ -1164,20 +1557,26 @@ function toSGF() {
     return list("AB", by.x || []) + list("AW", by.o || []) + list("AE", by["."] || []) +
       list("BCC", Object.keys(by).filter(k => !".xo".includes(k)).flatMap(k => by[k].map(q => k + ":" + q)));
   };
+  const comment = n => n.comment ? `C[${sgfText(n.comment)}]\n` : "";
   // Root: the start position
-  let prev = positionAt(0);
-  s += setup([...prev].filter(([, st]) => st.color).map(([i, st]) => [i, st.color])) + marksOf(prev);
-  // One node per move: a plain B/W move when a black or white stone goes on an empty point, setup otherwise
-  for (let k = 1; k <= hist.steps.length; k++) {
-    const next = positionAt(k);
+  const rootPos = positionOf(hist.root);
+  s += setup([...rootPos].filter(([, st]) => st.color).map(([i, st]) => [i, st.color])) + marksOf(rootPos) + comment(hist.root);
+  // One node per move: a plain B/W move when a black or white stone goes on an empty point, setup otherwise.
+  // A node with several children starts one bracketed variation per child (main line first).
+  const nodeText = (n, prev, next) => {
     const stones = diffPositions(prev, next).filter(ch => "color" in ch).map(ch => [ch.i, ch.color]);
-    let node = ";";
+    let t = ";";
     if (stones.length === 1 && (stones[0][1] === "x" || stones[0][1] === "o") && !(prev.get(stones[0][0]) || {}).color)
-      node += `${stones[0][1] === "x" ? "B" : "W"}[${pt(stones[0][0])}]\n`;
-    else node += setup(stones);
-    s += node + marksOf(next);
-    prev = next;
-  }
+      t += `${stones[0][1] === "x" ? "B" : "W"}[${pt(stones[0][0])}]\n`;
+    else t += setup(stones);
+    return t + marksOf(next) + comment(n);
+  };
+  const seq = (n, p) => {
+    const one = c => { const q = clonePos(p); applyChanges(q, c.changes); return nodeText(c, p, q) + seq(c, q); };
+    if (n.children.length <= 1) return n.children.map(one).join("");
+    return n.children.map(c => "(" + one(c) + ")\n").join("");
+  };
+  s += seq(hist.root, rootPos);
   return s + ")\n";
 }
 
@@ -1188,8 +1587,8 @@ function exportSGF() {
 /* ---------- SGF import ----------
    Board Canvas SGF files come back exactly (BCB / BCS / BCC properties).
    Other SGF files: GM[1] (Go, or no GM) opens on a square intersection board and
-   GM[11] (Hex) on a Hex rhombus. The main line is played through (Go captures
-   included) and the marks of its last position are shown.
+   GM[11] (Hex) on a Hex rhombus. All variations become the move tree (Go captures
+   included), comments C[] included, and the page opens at the end of the main line.
    Hex files from HexGui and similar programs: points may be written "a1", "k11",
    "aa12" (column letters, row number from 1) as well as Go-style "aa"; the moves
    swap-sides / swap / pass / resign / forfeit leave the stones as they are, and
@@ -1233,17 +1632,26 @@ function parseSGF(text) {
     i++;
     return { nodes, children };
   }
-  const t = tree();
-  const line = [];                              // main line: first variation all the way down
-  for (let n = t; n; n = n.children[0]) line.push(...n.nodes);
-  if (!line.length) throw new Error("The SGF game has no nodes.");
-  return line;
+  // as a tree of nodes: { props, kids } (kids[0] = main line)
+  const toNodes = t => {
+    const kids = t.children.map(toNodes).filter(Boolean);
+    if (!t.nodes.length) return kids[0] || null;
+    const ns = t.nodes.map(props => ({ props, kids: [] }));
+    for (let k = 0; k < ns.length - 1; k++) ns[k].kids = [ns[k + 1]];
+    ns[ns.length - 1].kids = kids;
+    return ns[0];
+  };
+  const root = toNodes(tree());
+  if (!root) throw new Error("The SGF game has no nodes.");
+  return root;
 }
 
 const CHESS_BY_GLYPH = Object.fromEntries(Object.entries(CHESS).map(([k, g]) => [g, k]));
 
 function importSGF(text) {
-  const line = parseSGF(text), root = line[0];
+  const sroot = parseSGF(text), root = sroot.props;
+  const sgfNodes = [], todo = [sroot];
+  while (todo.length) { const n = todo.pop(); sgfNodes.push(n.props); todo.push(...n.kids); }
   const one = id => (root[id] || [])[0];
   let key, p1, p2, header = null, hexFile = false;
   const bcb = one("BCB");
@@ -1253,7 +1661,7 @@ function importSGF(text) {
     header = h; key = h.type; p1 = h.p1; p2 = BOARD_TYPES[h.type].params[1] ? h.p2 : null;
   } else {
     // No GM: Little Golem's Hex files leave it out, but name the event "hex..." or have swap moves
-    const hexHints = /^hex/i.test(one("EV") || "") || line.some(n => [...(n.B || []), ...(n.W || [])].some(v => /^(swap(-sides|-pieces)?|resign|forfeit)$/i.test(v.trim())));
+    const hexHints = /^hex/i.test(one("EV") || "") || sgfNodes.some(n => [...(n.B || []), ...(n.W || [])].some(v => /^(swap(-sides|-pieces)?|resign|forfeit)$/i.test(v.trim())));
     const gm = parseInt(one("GM") || (hexHints ? "11" : "1"), 10);
     if (gm !== 1 && gm !== 11) throw new Error(`SGF game type GM[${gm}] isn't supported (only Go, GM[1], and Hex, GM[11]).`);
     const sz = (one("SZ") || (gm === 1 ? "19" : "11")).split(":").map(v => parseInt(v, 10));
@@ -1299,7 +1707,7 @@ function importSGF(text) {
         for (let y = Math.min(y0, y1); y <= Math.max(y0, y1); y++) out.push(cellAtXY([x, y], v));
       return out;
     });
-    const colors = new Map();                   // cell index -> colour code
+    let colors = new Map();                     // cell index -> colour code, for the node being read
     const goRules = !bcb && key === "intersections";
     const nb = idx => [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dy]) => at.get((pts[idx][0] + dx) + "," + (pts[idx][1] + dy))).filter(n => n !== undefined);
     const captureIfDead = start => {
@@ -1335,7 +1743,6 @@ function importSGF(text) {
       }
       return marks;
     };
-    const positions = [];                       // the position after each node of the main line
     // What a swap did is read from the colours of the moves: if the next move has the same colour
     // as the swap, the players swapped sides and the stones stay (swap-sides); if the colours keep
     // alternating, the stone was mirrored and changed colour (swap-pieces). Only without a next
@@ -1347,14 +1754,19 @@ function importSGF(text) {
       }
       return null;
     };
-    const swapMirrors = (k, swapColor, v) => {
-      for (let j = k + 1; j < line.length; j++) {
-        const m = moveOf(line[j]);
+    const swapMirrors = (sn, swapColor, v) => {
+      for (let j = sn.kids[0]; j; j = j.kids[0]) {
+        const m = moveOf(j.props);
         if (m && !["resign", "forfeit"].includes(m.v)) return m.color !== swapColor;
       }
       return v === "swap-pieces" && !oldHexGui;
     };
-    for (const [k, node] of line.entries()) {
+    // Walk the game tree; each SGF node that changes something becomes a node of the move tree
+    let treeRoot = null;
+    const stack = [{ sn: sroot, colors: new Map(), parent: null, ppos: null }];
+    while (stack.length) {
+      const item = stack.pop(), sn = item.sn, node = sn.props;
+      colors = item.colors;
       for (const idx of points(node.AE || [])) colors.delete(idx);
       for (const idx of points(node.AB || [])) colors.set(idx, "x");
       for (const idx of points(node.AW || [])) colors.set(idx, "o");
@@ -1367,7 +1779,7 @@ function importSGF(text) {
         const v = hexFile ? raw.trim().toLowerCase() : raw;
         if (isPass(v)) continue;
         if (hexFile && ["pass", "resign", "forfeit"].includes(v)) continue;
-        if (hexFile && ["swap", "swap-sides", "swap-pieces"].includes(v)) { if (swapMirrors(k, prop, v)) swapPieces(); continue; }
+        if (hexFile && ["swap", "swap-sides", "swap-pieces"].includes(v)) { if (swapMirrors(sn, prop, v)) swapPieces(); continue; }
         const idx = cellAt(v);
         colors.set(idx, code);
         if (goRules) {
@@ -1378,19 +1790,22 @@ function importSGF(text) {
       const p = new Map();
       for (const [idx, code] of colors) p.set(idx, { color: code, mark: null });
       for (const [idx, m] of nodeMarks(node)) { const st = p.get(idx) || { color: null, mark: null }; st.mark = m; p.set(idx, st); }
-      positions.push(p);
+      const text = (node.C || [])[0] || "";
+      let tn;
+      if (!item.parent) { tn = treeRoot = newNode(null, diffPositions(new Map(), p)); tn.comment = text; }
+      else {
+        const changes = diffPositions(item.ppos, p);
+        // a node that changes nothing (a pass, a resign...) is skipped, unless it has a comment
+        // (Board Canvas files keep every node, so the saved current move BCN stays in step)
+        if (!changes.length && !text && !bcb) tn = item.parent;
+        else { tn = newNode(item.parent, changes); tn.comment = text; item.parent.children.push(tn); }
+      }
+      for (let k = sn.kids.length - 1; k >= 0; k--) stack.push({ sn: sn.kids[k], colors: new Map(colors), parent: tn, ppos: p });
     }
-    // History: the root is the start position, each later node that changes something is a move.
-    // (Board Canvas files keep every node, so the saved current move BCN stays in step.)
-    const steps = [];
-    for (let k = 1; k < positions.length; k++) {
-      const changes = diffPositions(positions[k - 1], positions[k]);
-      if (changes.length || bcb) steps.push({ changes, stone: false });
-    }
-    hist = { base: positions[0], steps, cur: steps.length };
-    const bcn = parseInt(one("BCN"), 10);
-    if (bcb && Number.isFinite(bcn)) hist.cur = Math.max(0, Math.min(steps.length, bcn));
-    pos = positionAt(hist.cur);
+    hist = { root: treeRoot, node: treeRoot };
+    hist.node = (bcb && one("BCN") && nodeByLabel(one("BCN"))) || lineEnd(treeRoot);
+    for (let c = hist.node; c.parent; c = c.parent) c.parent.sel = c.parent.children.indexOf(c);
+    pos = positionOf(hist.node);
     let maxNum = 0;
     for (const st of pos.values()) if (st.mark && st.mark.type === "number") maxNum = Math.max(maxNum, st.mark.value);
     if (maxNum) $("numNext").value = maxNum + 1;
@@ -1427,14 +1842,26 @@ function toAscii() {
     out += "\nMarks (column letter + row number; row 1 is the top row, columns counted from the left of each row):\n";
     for (const { c, m } of marks) out += `${colName(c.col)}${c.row + 1} ${markText(m)}\n`;
   }
-  // Optional move history: move 0 is the start position, then one line per move
-  if (hist.steps.length) {
+  // Optional move history: move 0 is the start position, then one line per move. Main-line moves are
+  // numbered 1, 2, 3...; a variation's moves get a letter (5b, 6b...) and its first move says where it
+  // branches off: "5b. (from 4) ...".
+  const lay = treeLayout(), nodes = allNodes();
+  if (nodes.length > 1) {
     const cellName = i => colName(cells[i].col) + (cells[i].row + 1);
     const token = ch => cellName(ch.i) + ("color" in ch ? "=" + (ch.color || ".") : "") + ("mark" in ch ? "#" + (ch.mark ? markText(ch.mark) : ".") : "");
-    out += `\nHistory (the board above shows move ${hist.cur} of ${hist.steps.length}; each move lists what it changed: cell=colour, "=." takes the stone away, #mark sets a mark, "#." clears it; move 0 is the start position):\n`;
-    const start = diffPositions(new Map(), hist.base);
-    if (start.length) out += "0. " + start.map(token).join(" ") + "\n";
-    hist.steps.forEach((step, k) => { out += `${k + 1}. ${step.changes.map(token).join(" ")}`.trimEnd() + "\n"; });
+    out += `\nHistory (the board above shows move ${nodeLabel(hist.node, lay)}; each move lists what it changed: cell=colour, "=." takes the stone away, #mark sets a mark, "#." clears it; move 0 is the start position; 5b, 6b... are variations):\n`;
+    if (hist.root.changes.length) out += "0. " + hist.root.changes.map(token).join(" ") + "\n";
+    for (const n of nodes) {
+      if (!n.parent) continue;
+      const from = lay.at.get(n).row !== lay.at.get(n.parent).row ? ` (from ${nodeLabel(n.parent, lay)})` : "";
+      out += `${nodeLabel(n, lay)}.${from} ${n.changes.map(token).join(" ")}`.trimEnd() + "\n";
+    }
+  }
+  // Optional comments, one line each ("\n" inside a comment starts a new line)
+  const commented = nodes.filter(n => n.comment);
+  if (commented.length) {
+    out += `\nComments (move: text; \\n starts a new line):\n`;
+    for (const n of commented) out += `${nodeLabel(n, lay)}: ${n.comment.replace(/\\/g, "\\\\").replace(/\r?\n/g, "\\n")}\n`;
   }
   return out;
 }
@@ -1445,29 +1872,39 @@ function toAscii() {
 function colIndex(letters) { let n = 0; for (const ch of letters.toLowerCase()) n = n * 26 + (ch.charCodeAt(0) - 96); return n - 1; }
 
 function parseAscii(text) {
-  let header = null, inMarks = false, gridDone = false, history = null;
+  let header = null, inMarks = false, gridDone = false, history = null, comments = null, section = null;
   const grid = [], marks = [];
   for (const raw of text.replace(/\r/g, "").split("\n")) {
     const t = raw.trim();
     if (/^history\b/i.test(t)) {
-      const m = t.match(/shows move (\d+)/i);
-      history = { cur: m ? +m[1] : null, lines: [] };
-      inMarks = false;
+      const m = t.match(/shows move (\d+[a-z]*)/i);
+      history = { cur: m ? m[1].toLowerCase() : null, lines: [] };
+      inMarks = false; section = "history";
       continue;
     }
-    if (history) {
+    if (/^comments\b/i.test(t)) { comments = []; inMarks = false; section = "comments"; continue; }
+    if (section === "comments") {
       if (!t) continue;
-      const m = t.match(/^(\d+)\.?(?:\s+(.*))?$/);
+      const m = raw.match(/^\s*(\d+[a-z]*)\s*:\s?(.*)$/i);
+      if (!m) throw new Error(`Can't read the comment line "${t}".`);
+      comments.push({ label: m[1].toLowerCase(), text: m[2].replace(/\\(.)/g, (_, c) => c === "n" ? "\n" : c) });
+      continue;
+    }
+    if (section === "history") {
+      if (!t) continue;
+      // "12." or "12b. (from 11) changes..."
+      const m = t.match(/^(\d+)([a-z]*)\.?(?:\s+\(from\s+(\d+[a-z]*)\))?(?:\s+(.*))?$/i);
       if (!m) throw new Error(`Can't read the history line "${t}".`);
-      const changes = (m[2] || "").split(/\s+/).filter(Boolean).map(tok => {
+      const label = m[1] + m[2].toLowerCase();
+      const changes = (m[4] || "").split(/\s+/).filter(Boolean).map(tok => {
         const c = tok.match(/^([a-z]+)(\d+)(?:=([a-z.]))?(?:#(\S+))?$/i);
-        if (!c || (c[3] === undefined && c[4] === undefined)) throw new Error(`Can't read "${tok}" in history move ${m[1]}.`);
+        if (!c || (c[3] === undefined && c[4] === undefined)) throw new Error(`Can't read "${tok}" in history move ${label}.`);
         const ch = { col: colIndex(c[1]), row: +c[2] - 1 };
         if (c[3] !== undefined) ch.color = c[3] === "." ? null : c[3].toLowerCase();
         if (c[4] !== undefined) ch.mark = c[4] === "." ? null : c[4];
         return ch;
       });
-      history.lines.push({ n: +m[1], changes });
+      history.lines.push({ label, depth: +m[1], tag: m[2].toLowerCase(), from: m[3] ? m[3].toLowerCase() : null, changes });
       continue;
     }
     if (inMarks) {
@@ -1493,7 +1930,7 @@ function parseAscii(text) {
   }
   if (!grid.length) throw new Error("No board found in the file.");
   const indent = Math.min(...grid.map(l => l.match(/^ */)[0].length));
-  return { header, grid: grid.map(l => l.slice(indent)), marks, history };
+  return { header, grid: grid.map(l => l.slice(indent)), marks, history, comments };
 }
 
 function findBoard(parsed) {
@@ -1558,27 +1995,42 @@ function importAscii(text) {
   if (maxNum) $("numNext").value = maxNum + 1;
   resetHistory();
   if (parsed.history && parsed.history.lines.length) {
-    const h = parsed.history, steps = [];
-    let base = new Map();
+    const h = parsed.history, root = newNode(null), byLabel = new Map([["0", root]]);
     for (const line of h.lines) {
       const changes = line.changes.map(ch => {
         const i = board.cells.findIndex(c => c.row === ch.row && c.col === ch.col);
-        if (i < 0) throw new Error(`History move ${line.n}: ${colName(ch.col)}${ch.row + 1} is outside the board.`);
-        if (ch.color && !COLORS[ch.color]) throw new Error(`History move ${line.n}: unknown colour code "${ch.color}".`);
+        if (i < 0) throw new Error(`History move ${line.label}: ${colName(ch.col)}${ch.row + 1} is outside the board.`);
+        if (ch.color && !COLORS[ch.color]) throw new Error(`History move ${line.label}: unknown colour code "${ch.color}".`);
         const out = { i };
         if ("color" in ch) out.color = ch.color;
         if ("mark" in ch) out.mark = ch.mark === null ? null : parseMarkValue(ch.mark);
         return out;
       });
-      if (line.n === 0 && !steps.length) { applyChanges(base, changes); continue; }
-      if (line.n !== steps.length + 1) throw new Error(`History move ${line.n} is out of order (expected ${steps.length + 1}).`);
-      steps.push({ changes, stone: false });
+      if (line.label === "0") { root.changes = changes; continue; }
+      // the move before: as given by "(from ...)", else the previous move of the same line
+      const from = line.from || (line.depth === 1 ? "0" : (line.depth - 1) + line.tag);
+      const parent = byLabel.get(from);
+      if (!parent) throw new Error(`History move ${line.label} follows move ${from}, which isn't listed before it.`);
+      if (byLabel.has(line.label)) throw new Error(`History move ${line.label} is listed twice.`);
+      const n = newNode(parent, changes);
+      parent.children.push(n);
+      byLabel.set(line.label, n);
     }
+    hist = { root, node: (h.cur && byLabel.get(h.cur)) || lineEnd(root) };
+    for (let c = hist.node; c.parent; c = c.parent) c.parent.sel = c.parent.children.indexOf(c);
     // the history wins over the grid; say so if they disagree
-    hist = { base, steps, cur: Math.max(0, Math.min(steps.length, h.cur ?? steps.length)) };
     const shown = pos;
-    pos = positionAt(hist.cur);
-    if (diffPositions(shown, pos).length) setTimeout(() => setStatus(`The board grid doesn't match move ${hist.cur} of the history; showing the history's position.`));
+    pos = positionOf(hist.node);
+    if (diffPositions(shown, pos).length) setTimeout(() => setStatus(`The board grid doesn't match move ${h.cur} of the history; showing the history's position.`));
+  }
+  if (parsed.comments) {
+    const lay = treeLayout();
+    const byLabel = new Map([...lay.at.keys()].map(n => [nodeLabel(n, lay), n]));
+    for (const c of parsed.comments) {
+      const n = byLabel.get(c.label);
+      if (!n) throw new Error(`Comment for move ${c.label}, which isn't in the history.`);
+      n.comment = n.comment ? n.comment + "\n" + c.text : c.text;
+    }
   }
   draw();
 }
@@ -1596,27 +2048,32 @@ function initUI() {
     $("p1").value = d1.default;
     $("p2").value = d2 ? d2.default : "";
   };
-  sel.addEventListener("change", () => { setDefaults(); rebuild(); });
-  for (const id of ["p1", "p2"]) $(id).addEventListener("input", () => rebuild());
-  $("dual").addEventListener("change", () => rebuild(true));
-  $("rotation").addEventListener("input", () => rebuild(true));
-  $("checkered").addEventListener("change", draw);
+  sel.addEventListener("change", () => { pushUndo(); setDefaults(); rebuild(); });
+  for (const id of ["p1", "p2"]) $(id).addEventListener("input", () => { pushUndo("size"); rebuild(); });
+  $("dual").addEventListener("change", () => { pushUndo(); rebuild(true); });
+  $("coords").addEventListener("change", () => rebuild(true));
+  $("rotation").addEventListener("input", () => { pushUndo("rotation"); rebuild(true); });
+  $("checkered").addEventListener("change", () => { pushUndo(); draw(); });
   $("importBtn").addEventListener("click", () => $("importFile").click());
+  $("linkBtn").addEventListener("click", () => makeLink().catch(err => setStatus("Couldn't make the link: " + err.message)));
+  window.addEventListener("hashchange", loadFromHash);
   $("importFile").addEventListener("change", e => {
     const file = e.target.files[0];
     e.target.value = "";
     if (!file) return;
     file.text().then(text => {
       // SGF files start with "(;" (after optional whitespace); anything else is read as ASCII
-      try { (/^\s*\(\s*;/.test(text) ? importSGF : importAscii)(text); setStatus(""); }
+      const snap = snapshot();
+      try { (/^\s*\(\s*;/.test(text) ? importSGF : importAscii)(text); setStatus(""); undoStack.push(snap); redoStack.length = 0; }
       catch (err) { setStatus("Import failed: " + err.message); }
     });
   });
   setDefaults();
 
-  $("pieceStyle").addEventListener("change", draw);
+  $("pieceStyle").addEventListener("change", () => { pushUndo(); draw(); });
   $("cycle").addEventListener("input", () => { setStatus(""); updateNextColor(); });
   $("autoCycle").addEventListener("change", updateNextColor);
+  $("lastMove").addEventListener("change", draw);
 
   const sw = $("swatches");
   for (const [code, { name, hex }] of Object.entries(COLORS)) {
@@ -1640,33 +2097,51 @@ function initUI() {
     tools.appendChild(b);
   }
 
-  $("clearBtn").addEventListener("click", () => { pos = new Map(); resetHistory(); $("numNext").value = 1; $("letNext").value = "A"; draw(); });
+  $("clearBtn").addEventListener("click", () => { pushUndo(); pos = new Map(); resetHistory(); $("numNext").value = 1; $("letNext").value = "A"; draw(); });
   $("clearMarksBtn").addEventListener("click", () => {
-    // marks go from every move of the history; moves that only changed marks disappear
-    for (const st of hist.base.values()) st.mark = null;
-    hist.base = new Map([...hist.base].filter(([, st]) => st.color));
-    let cur = hist.cur;
-    hist.steps = hist.steps.filter((step, k) => {
-      step.changes = step.changes.filter(ch => { delete ch.mark; return "color" in ch; });
-      if (!step.changes.length && k < hist.cur) cur--;
-      return step.changes.length > 0;
-    });
+    pushUndo();
+    // marks go from every move of the history; moves left with nothing (and no comment) disappear
+    const nodes = allNodes();
+    for (const n of nodes) n.changes = n.changes.filter(ch => { delete ch.mark; return "color" in ch; });
+    let at = hist.node;
+    for (const n of nodes.reverse()) {
+      if (!n.parent || n.changes.length || n.comment) continue;
+      const sib = n.parent.children, k = sib.indexOf(n);
+      sib.splice(k, 1, ...n.children);
+      for (const c of n.children) c.parent = n.parent;
+      if (at === n) at = n.parent;
+    }
     $("numNext").value = 1; $("letNext").value = "A";
-    goToMove(cur);
+    goToNode(at);
   });
 
   // History navigation: buttons and keys
-  const nav = { histStart: () => 0, histBack10: () => hist.cur - 10, histBack: () => hist.cur - 1,
-                histFwd: () => hist.cur + 1, histFwd10: () => hist.cur + 10, histEnd: () => hist.steps.length };
-  for (const [id, to] of Object.entries(nav)) $(id).addEventListener("click", () => goToMove(to()));
-  const keys = { ArrowLeft: "histBack", ArrowRight: "histFwd", Home: "histStart", End: "histEnd", PageDown: "histBack10", PageUp: "histFwd10" };
+  const cur = () => nodeDepth(hist.node);
+  const nav = { histStart: () => goToMove(0), histBack10: () => goToMove(cur() - 10), histBack: () => goToMove(cur() - 1),
+                histFwd: () => goToMove(cur() + 1), histFwd10: () => goToMove(cur() + 10), histEnd: () => goToMove(histLine().length),
+                varUp: () => switchVariation(-1), varDown: () => switchVariation(1) };
+  for (const id of Object.keys(nav)) if ($(id)) $(id).addEventListener("click", nav[id]);
+  $("histDelete").addEventListener("click", deleteBranch);
+  $("tree").addEventListener("click", e => {
+    const g = e.target.closest(".tn");
+    if (g) goToNode($("tree")._nodes[+g.dataset.n]);
+  });
+  $("comment").addEventListener("input", e => { hist.node.comment = e.target.value; renderTree(treeLayout()); });
+  const keys = { ArrowLeft: "histBack", ArrowRight: "histFwd", Home: "histStart", End: "histEnd", PageDown: "histBack10", PageUp: "histFwd10",
+                 ArrowUp: "varUp", ArrowDown: "varDown" };
+  const typing = t => t && (t.isContentEditable || /^(TEXTAREA|SELECT)$/.test(t.tagName) || (t.tagName === "INPUT" && !/^(checkbox|radio|button|file)$/.test(t.type)));
   document.addEventListener("keydown", e => {
+    // leave the keys alone while typing in a field (fields have their own undo)
+    if (typing(e.target)) return;
+    const k = e.key.toLowerCase();
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && (k === "z" || k === "y")) {
+      e.preventDefault();
+      if (k === "y" || e.shiftKey) redo(); else undo();
+      return;
+    }
     if (!keys[e.key] || e.ctrlKey || e.altKey || e.metaKey) return;
-    const t = e.target;
-    // leave the keys alone while typing in a field
-    if (t && (t.isContentEditable || /^(TEXTAREA|SELECT)$/.test(t.tagName) || (t.tagName === "INPUT" && !/^(checkbox|radio|button|file)$/.test(t.type)))) return;
     e.preventDefault();
-    goToMove(nav[keys[e.key]]());
+    nav[keys[e.key]]();
   });
 
   const boardEl = $("board");
@@ -1689,6 +2164,7 @@ function initUI() {
     else if (kind === "svg") exportSVG();
     else if (kind === "ps") exportPS().catch(err => setStatus("PostScript export failed: " + err.message));
     else if (kind === "pdf") exportPDF().catch(err => setStatus("PDF export failed: " + err.message));
+    else if (kind === "gif") exportGIF().catch(err => setStatus("GIF export failed: " + err.message));
     else if (kind === "sgf") { try { exportSGF(); } catch (err) { setStatus("SGF export failed: " + err.message); } }
     else download(new Blob([toAscii()], { type: "text/plain" }), baseName() + ".txt");
   }));
@@ -1697,6 +2173,7 @@ function initUI() {
 initUI();
 rebuild();                       // draw immediately on white
 loadBackground("background.png"); // then swap in background.png if it exists
+loadFromHash();                   // a shared link opens its board
 </script>
 </body>
 </html>

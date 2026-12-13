@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Linage</title>
+<meta name="claude:search" content="Linage is an abstract territory board game played in the browser against other people or the computer at Easy, Medium or Hard level, with a Red Linage variant. Click points on the Go board to place stones; the page shows the rules, board coordinates, move history with undo and redo, and a computer-vs-computer simulation tool.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--panel:#1f271c;--line:#37422f}
+[hidden]{display:none!important}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1140px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:880px){.layout{grid-template-columns:minmax(0,720px) minmax(290px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:92%;max-width:660px;margin:0 auto;touch-action:manipulation}
+#board .sl{cursor:pointer}
+#board .sl .pv{opacity:0;transition:opacity .08s}
+#board .sl:hover .pv{opacity:.7}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+.ctl[aria-pressed="true"]{border-color:var(--hi);box-shadow:inset 0 0 0 1px var(--hi);font-weight:600}
+.dot{display:inline-block;width:.8em;height:.8em;border-radius:50%;vertical-align:-.05em;margin-right:4px}
+</style>
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend" id="legend"></p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="variant" aria-label="Variant"><option value="0" selected>Linage</option><option value="1">Red Linage</option></select>
+  <select id="size" aria-label="Board size"><option value="11" selected>11×11 · komi 4.5</option><option value="13">13×13 · komi 3.5</option><option value="15">15×15 · komi 3.5</option><option value="19">19×19 · komi 2.5</option></select>
+</div>
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <label class="f" title="Maximum thinking time per move for the Hard level, 1 to 60 seconds">Hard time (s) <input id="hardT" type="number" min="1" max="60" step="1" value="5"></label>
+  <select id="side" aria-label="Your side"></select>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar" id="colbar" role="group" aria-label="Stone colour">
+  <span class="f">Stone</span>
+  <button class="ctl" id="cB" aria-pressed="true"><span class="dot" style="background:radial-gradient(circle at 35% 30%,#6a6a6a,#0a0a0a)"></span>Black</button>
+  <button class="ctl" id="cR" aria-pressed="false"><span class="dot" style="background:radial-gradient(circle at 35% 30%,#ff9a8a,#c62828 50%,#6d0c0c)"></span>Red</button>
+</div>
+<div class="bar"><button class="ctl" id="pass">Pass</button>
+  <label class="f"><input type="checkbox" id="showT"> Show territory</label></div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+  <label class="f"><input type="checkbox" id="showHL" checked> Show highlights</label>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="status" aria-live="polite"></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening stones <input id="simR" type="number" min="0" max="20" value="2"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+// the Hard level's thinking time comes from the "Hard time (s)" box: 1 to 60 seconds (an empty or invalid box means 5)
+function hardSecs(){var e=typeof document!=="undefined"&&document.getElementById("hardT"),v=e?parseFloat(e.value):5;if(!isFinite(v))v=5;return Math.max(1,Math.min(60,v))}
+function hardMs(){return hardSecs()*1000-300}   // 0.3 s kept back for drawing the move
+var HDL=0,HT0=0,HTO={};   // deadline and start time of the extra, deeper search
+function deepen(L,f,d0,pick,dmax,T){   // after the normal search (depth d0), search one ply deeper at a time while time T (ms) allows
+  var d,i,v,b,bp;HDL=HT0+T;
+  try{for(d=d0+1;d<=dmax;d++){
+      if(Date.now()-HT0>T/3)break;   // the next depth would not finish in time
+      b=-1e9;bp=null;
+      for(i=0;i<L.length;i++){v=f(L[i],d);if(v>b){b=v;bp=L[i]}}
+      pick=bp}}
+  catch(e){if(e!==HTO)throw e}
+  HDL=0;return pick}
+
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - Linage rules, square grid, regions and lines, ownership, scores, moves (Linage and Red Linage)
+   2. ENGINE           - incremental region evaluation, beam negamax with passes, simulations
+   3. INTERFACE        - Go board (wood, glossy stones), stone colour choice, click handling, controls
+   Board: N x N points, p = y*N + x, y = 0 is the top row (row N on the labels). A point holds 0 when empty,
+   1 for a black stone, 2 for a red stone (Red Linage only). Stones are neutral: both players use them.
+   Player 0 is Vertical and moves first, player 1 is Horizontal and receives the komi.
+   A state is {b, an: region analysis, turn, passes: consecutive passes, vs/hs: points owned by Vertical/Horizontal
+   (region values in Red Linage), ev: Vertical's estimated lead (komi included), w: result (-1 none, 0/1 winner, 2 draw),
+   mv: {p, col} or {pass:true}, evt: text}.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var N=11,NN,NB,KOMI={11:4.5,13:3.5,15:3.5,19:2.5},K=4.5,RED=false,VIS,RS,STK,stamp=1;
+var GAME={
+  title:"Linage",
+  subtitle:function(){return "Luis Bolaños Mures (2016). "+(RED?"Red Linage variant, ":"")+N+"×"+N+" board, komi "+K+" for Horizontal. Own the regions that contain lines in your direction only."},
+  sides:[{name:"Vertical",col:"#1f5fa8"},{name:"Horizontal",col:"#2e7d32"}],
+  rules:[
+  {h:"Board and players",items:[
+    "Linage is a finite territory game for two players, <b>Vertical</b> and <b>Horizontal</b>, played on the intersections (points) of an initially empty square grid: 11×11 by default, or 13×13, 15×15 or 19×19.",
+    "Both players draw from a shared pool of identical stones: a stone belongs to nobody."]},
+  {h:"Definitions",items:[
+    "A <b>region</b> is a maximal set of orthogonally contiguous empty points.",
+    "A <b>line</b> is a set of three orthogonally contiguous empty points on the same row (a horizontal line) or the same column (a vertical line).",
+    "A region is <b>owned by Vertical</b> if it contains no horizontal lines, and <b>owned by Horizontal</b> if it contains no vertical lines. A region is <b>free</b> if it is owned by neither player."]},
+  {h:"Play",items:[
+    "Vertical plays first, then turns alternate. On your turn, pass or place a stone on an empty point of a free region.",
+    "At all times, every region must include at least one line: a stone that would leave a region (for example a single point or a pair) without a line may not be placed.",
+    "The game ends when both players pass in succession. (When no stone can be placed any more, this page ends the game at once, since both players could only pass.)"]},
+  {h:"Scoring",items:[
+    "Your score is the number of points in the regions that you own, plus komi in the case of Horizontal. Free regions count for nobody. The higher score wins.",
+    "Komi compensates Horizontal for moving second: 4.5 on 11×11, 3.5 on 13×13 and 15×15, and 2.5 on 19×19. (The published rules let the first player choose komi and the second player choose sides; here komi is fixed by board size.)"]},
+  {h:"Red Linage",items:[
+    "On your turn, you must either pass or place a <b>black or red</b> stone on an empty point which is part of a free region.",
+    "A region’s value is the number of points in it times the number of red stones orthogonally adjacent to it. Your score is the sum of the values of the regions that you own (plus komi for Horizontal). A region with no red stone next to it is worth nothing.",
+    "Otherwise, the rules are the same as for normal Linage."]},
+  {h:"Strategy hints",items:[
+    "Vertical wants regions that are at most two points wide across every row; Horizontal wants regions that are at most two points tall in every column. A stone cuts lines in both directions, so pick the cut that kills the opponent’s lines and keeps yours.",
+    "Owned regions are final: nobody can play in them again. Close off a region when it is yours, and keep the opponent’s nearly-finished regions free.",
+    "Sometimes the first stone played in a free region lets the opponent claim it. Leave such regions alone: passing is often the best move near the end.",
+    "In Red Linage, a red stone raises the value of every region it touches, so put red stones beside your own regions and black stones next to your opponent’s."]}],
+  stats:function(s,i){return i?{big:fmt(s.hs+K),text:"+ komi "+K}:{big:fmt(s.vs),text:RED?"values":"owned"}},
+  describe:function(s){return s.evt||""}
+};
+function fmt(x){return(Math.round(x*10)/10).toString()}
+function build(n,red){
+  var p,x,y,l;N=n;NN=n*n;RED=!!red;K=KOMI[n]||4.5;NB=[];
+  for(p=0;p<NN;p++){x=p%N;y=(p-x)/N;l=[];if(y>0)l.push(p-N);if(x>0)l.push(p-1);if(x<N-1)l.push(p+1);if(y<N-1)l.push(p+N);NB[p]=l}
+  VIS=new Int32Array(NN);RS=new Int32Array(NN);STK=new Int32Array(NN);stamp=1}
+function cn(p){var x=p%N;return String.fromCharCode(97+x)+(N-(p-x)/N)}
+// x starts a horizontal / vertical line (x itself is known to be empty)
+function hStart(b,x){return x%N<=N-3&&!b[x+1]&&!b[x+2]}
+function vStart(b,x){return x<NN-2*N&&!b[x+N]&&!b[x+2*N]}
+// all regions: lab[p] = region index (-1 on stones); each region {sz, h: horizontal lines, v: vertical lines, red: adjacent red stones, own: 0 V, 1 H, 2 free}
+function analyze(b){
+  var lab=new Int16Array(NN).fill(-1),regs=[],p,h,t,x,L,i,y,r,id,rs,nf=0;
+  for(p=0;p<NN;p++)if(!b[p]&&lab[p]<0){
+    id=regs.length;r={sz:0,h:0,v:0,red:0,own:2};lab[p]=id;STK[0]=p;t=1;
+    for(h=0;h<t;h++){x=STK[h];L=NB[x];for(i=0;i<L.length;i++){y=L[i];if(!b[y]&&lab[y]<0){lab[y]=id;STK[t++]=y}}}
+    r.sz=t;rs=++stamp;
+    for(h=0;h<t;h++){x=STK[h];if(hStart(b,x))r.h++;if(vStart(b,x))r.v++;
+      if(RED){L=NB[x];for(i=0;i<L.length;i++){y=L[i];if(b[y]===2&&RS[y]!==rs){RS[y]=rs;r.red++}}}}
+    r.own=r.h===0?0:r.v===0?1:2;if(r.own===2)nf++;
+    regs.push(r)}
+  return{lab:lab,regs:regs,nf:nf}}
+function worth(sz,red){return RED?sz*red:sz}
+// Vertical's estimated gain from one region; free regions lean to the side whose lines dominate
+var FK=.35;
+function regVal(sz,h,v,red){
+  if(h===0)return worth(sz,red);
+  if(v===0)return -worth(sz,red);
+  return FK*worth(sz,RED?Math.max(red,.5):red)*(v-h)/(v+h)}
+function mkState(b,turn,passes){
+  var an=analyze(b),vs=0,hs=0,e=0,i,r;
+  for(i=0;i<an.regs.length;i++){r=an.regs[i];
+    if(r.own===0)vs+=worth(r.sz,r.red);else if(r.own===1)hs+=worth(r.sz,r.red);else e+=regVal(r.sz,r.h,r.v,r.red)}
+  return{b:b,an:an,turn:turn,passes:passes,vs:vs,hs:hs,ev:vs-hs-K+e,w:-1,mv:null,evt:""}}
+function newState(){return mkState(new Uint8Array(NN),0,0)}
+function finalW(s){var d=s.vs-s.hs-K;return d>0?0:d<0?1:2}
+// placing colour col on empty point p of a free region: change of Vertical's estimate, or null if a region would be left without a line
+function trySplit(b,an,p,col){
+  var r0=an.regs[an.lab[p]],base=regVal(r0.sz,r0.h,r0.v,r0.red),sum=0,Lp=NB[p],i,q,t,h,x,L,j,y,vs,rs,hh,vv,rr;
+  b[p]=col;vs=++stamp;
+  for(i=0;i<Lp.length;i++){q=Lp[i];if(b[q]||VIS[q]===vs)continue;
+    VIS[q]=vs;STK[0]=q;t=1;
+    for(h=0;h<t;h++){x=STK[h];L=NB[x];for(j=0;j<L.length;j++){y=L[j];if(!b[y]&&VIS[y]!==vs){VIS[y]=vs;STK[t++]=y}}}
+    hh=0;vv=0;rr=0;rs=++stamp;
+    for(h=0;h<t;h++){x=STK[h];if(hStart(b,x))hh++;if(vStart(b,x))vv++;
+      if(RED){L=NB[x];for(j=0;j<L.length;j++){y=L[j];if(b[y]===2&&RS[y]!==rs){RS[y]=rs;rr++}}}}
+    if(!hh&&!vv){b[p]=0;return null}
+    sum+=regVal(t,hh,vv,rr)}
+  b[p]=0;return sum-base}
+// why point p cannot take a stone ("" if it can)
+function whyNot(s,p){
+  if(s.b[p])return"That point is occupied.";
+  var r=s.an.regs[s.an.lab[p]];
+  if(r.own!==2)return"That point is in a region owned by "+GAME.sides[r.own].name+": stones go only in free regions.";
+  if(trySplit(s.b,s.an,p,1)===null)return"A stone there would leave a region with no line of three empty points.";
+  return""}
+// every legal placement {p, col, d}; d = change of Vertical's estimate
+function moves(s){
+  var out=[],p,d,an=s.an,b=s.b;
+  for(p=0;p<NN;p++)if(!b[p]&&an.regs[an.lab[p]].own===2){
+    d=trySplit(b,an,p,1);if(d===null)continue;
+    out.push({p:p,col:1,d:d});
+    if(RED){d=trySplit(b,an,p,2);out.push({p:p,col:2,d:d})}}
+  return out}
+function hasLegal(s){var p,an=s.an;if(!an.nf)return false;
+  for(p=0;p<NN;p++)if(!s.b[p]&&an.regs[an.lab[p]].own===2&&trySplit(s.b,an,p,1)!==null)return true;return false}
+// raw transition (used by the search): m = {p, col} or {pass:true}
+function apply(s,m){
+  var ns;
+  if(m.pass){ns={b:s.b,an:s.an,turn:1-s.turn,passes:s.passes+1,vs:s.vs,hs:s.hs,ev:s.ev,w:-1,mv:m,evt:""};
+    if(ns.passes>=2)ns.w=finalW(ns);return ns}
+  var b=s.b.slice();b[m.p]=m.col;ns=mkState(b,1-s.turn,0);ns.mv=m;
+  if(!ns.an.nf)ns.w=finalW(ns);   // no free region: only passes remain
+  return ns}
+// a move in the real game: also ends the game when no stone can be placed, and writes the description
+function doMove(s,m){
+  var ns=apply(s,m),nm=GAME.sides[s.turn].name,sd=GAME.sides;
+  ns.evt=m.pass?nm+" passed.":nm+" placed a "+(m.col===2?"red":"black")+" stone on "+cn(m.p)+".";
+  if(ns.w<0&&!hasLegal(ns)){ns.w=finalW(ns);ns.evt+=" No stone can be placed any more."}
+  if(ns.w>=0)ns.evt+=(m.pass&&ns.passes>=2?" Both players passed.":"")+" Game over: "+sd[0].name+" "+fmt(ns.vs)+", "+sd[1].name+" "+fmt(ns.hs)+" + "+K+" = "+fmt(ns.hs+K)+". "+(ns.w===2?"Draw.":sd[ns.w].name+" wins.");
+  return ns}
+function randMove(s){
+  var L=moves(s);
+  return doMove(s,L.length?L[Math.floor(Math.random()*L.length)]:{pass:true})}
+
+/* ================================ 2. ENGINE ================================ */
+/* The estimate counts owned regions exactly and gives each free region a share (FK) of its value to the side whose
+   lines dominate in it. Each placement is scored incrementally: only the region it splits is re-flooded. Moves are
+   pre-sorted by that static value and searched with a beam negamax; a pass is always among the candidates, and a
+   second pass ends the game with free regions counting for nobody, so the search sees when it is better not to play. */
+function termVal(s,P){var d=s.vs-s.hs-K;if(P)d=-d;return(d>0?1e4:d<0?-1e4:0)+d}
+function sv(s,P){return s.w>=0?termVal(s,P):P?-s.ev:s.ev}
+function cands(s,k,nz){
+  var P=s.turn,L=moves(s),i,out=[],sg=P?-1:1,pv;
+  for(i=0;i<L.length;i++)out.push({m:L[i],v:sg*(s.ev+L[i].d)+(nz?Math.random()*nz:0)});
+  pv=s.passes>=1?termVal(s,P):sv(s,P)-.01;
+  out.sort(function(a,b){return b.v-a.v});
+  if(out.length<=14)k=Math.max(k,out.length);
+  out=out.slice(0,k);
+  out.push({m:{pass:true},v:pv});   // passing is always considered
+  out.sort(function(a,b){return b.v-a.v});
+  return out}
+var BEAM=[0,8,8,9,9,10,10,12],NOISE=[0,4,.4,.05];
+function rel(ns,d,al,be,P){
+  if(ns.w>=0)return termVal(ns,P)+(termVal(ns,P)>0?d:-d);
+  return -nega(ns,d,-be,-al)}
+function nega(s,d,al,be){
+  if(HDL&&Date.now()>HDL)throw HTO;
+  if(d===0)return sv(s,s.turn);
+  var ms=cands(s,BEAM[Math.min(d,BEAM.length-1)],0),best=-1e9,P=s.turn,i,v;
+  if(d===1)return ms[0].v;
+  for(i=0;i<ms.length;i++){v=rel(apply(s,ms[i].m),d-1,al,be,P);if(v>best)best=v;if(best>al)al=best;if(al>=be)break}
+  return best}
+// returns the move {p,col} or {pass:true} chosen by the computer
+function aiMove(s,lv){
+  HT0=Date.now();
+  var P=s.turn,ms,i,v,best=-1e9,pick=null,nz=NOISE[lv];
+  ms=cands(s,lv===1?6:lv===2?14:20,nz);
+  ms.forEach(function(c){c.ns=apply(s,c.m)});
+  if(ms.length===1||lv===1)return ms[0].m;
+  for(i=0;i<ms.length;i++){v=rel(ms[i].ns,1,-1e9,1e9,P)+Math.random()*nz;if(v>best){best=v;pick=ms[i]}}
+  pick=deepen(ms,function(c,d){return rel(c.ns,d,-1e9,1e9,P)+Math.random()*nz},1,pick,lv===2?6:20,lv===2?2700:hardMs());
+  return pick.m}
+var sim=null,LOCK=["variant","size","mode","side","level","hardT","new","undo","redo","pass","simN","simR","nFirst","nPrev","nNext","nLast","cB","cR"];
+function runSim(){   // computer vs computer, to look for first/second-player advantage
+  if(sim){sim.stop=true;return}
+  var me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?2:+$("simR").value)),
+      lv=+$("level").value,done=0,w=[0,0,0],sc=[0,0],g=newState(),plies=0,lvName=$("level").options[$("level").selectedIndex].text,nm=GAME.sides.map(function(x){return x.name});
+  LOCK.forEach(function(i){$(i).disabled=true});
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function finish(stopped){
+    sim=null;$("sim").textContent="Simulation";
+    LOCK.forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";
+    var dec=w[0]+w[1],mg=dec?(196*Math.sqrt((w[0]/dec)*(1-w[0]/dec)/dec)).toFixed(1):"0";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"},av=function(x){return done?(x/done).toFixed(1):"n/a"};
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games of "+(RED?"Red Linage":"Linage")+" on "+N+"×"+N+" (komi "+K+") at "+lvName+" level (computer vs computer), first "+RND+" stones random.\n"+
+      "First player ("+nm[0]+") won "+pc(w[0])+" ("+w[0]+" games). Second player ("+nm[1]+") won "+pc(w[1])+" ("+w[1]+" games). Draws: "+w[2]+". First player’s share of decided games ±"+mg+" points at 95% confidence.\n"+
+      "Average score: "+nm[0]+" "+av(sc[0])+", "+nm[1]+" "+av(sc[1])+" (komi included).";
+    render()}
+  function stepSim(){
+    if(me.stop){finish(true);return}
+    var t0=Date.now();
+    while(Date.now()-t0<40){
+      if(g.w>=0){
+        w[g.w]++;sc[0]+=g.vs;sc[1]+=g.hs+K;
+        done++;g=newState();plies=0;
+        if(done>=TOTALG){finish(false);return}
+        continue}
+      g=plies<RND?randMove(g):doMove(g,aiMove(g,lv));plies++}
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG;
+    setTimeout(stepSim,0)}
+  stepSim()}
+if(typeof document==="undefined"){globalThis.LIN={build:build,newState:newState,doMove:doMove,apply:apply,aiMove:aiMove,moves:moves,randMove:randMove,
+  analyze:analyze,hasLegal:hasLegal,whyNot:whyNot,setFK:function(v){FK=v},cn:cn};return}
+
+/* =============================== 3. INTERFACE =============================== */
+var hist,redo=[],view=null,over,busy,note="",PC=1;   // view: null = live position, otherwise the index being reviewed; PC: stone colour chosen (1 black, 2 red)
+var GOLD="#e0a800",SR=.47;
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";render()}
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if($("mode").value==="ai"){
+    j=k;while(j>=0&&j<Ln.length&&Ln[j].w<0&&Ln[j].turn!==+$("side").value)j+=dir;
+    if(j>=0&&j<Ln.length)k=j}
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";over=false;render();maybeAI()}
+function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").value}
+function start(){
+  build(+$("size").value,$("variant").value==="1");
+  $("gsub").textContent=GAME.subtitle();
+  $("colbar").hidden=!RED;PC=1;
+  $("legend").textContent="Click an empty point of a free region to place a stone"+(RED?" (choose Black or Red with the buttons, or the B and R keys; Shift-click places the other colour)":"")+
+    ", or press Pass. Hovering shows the stone on points where it may go. Letters name the columns, numbers the rows. A gold dot marks the latest stone. “Show territory” marks owned regions with short blue vertical dashes (Vertical) or green horizontal dashes (Horizontal); they also appear when the game ends. Untick “Show highlights” to show only the board and stones.";
+  hist=[newState()];redo=[];view=null;note="";$("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI()}
+var DEFS='<defs><radialGradient id="gB" cx=".35" cy=".3" r=".75"><stop offset="0" stop-color="#6a6a6a"/><stop offset=".35" stop-color="#2a2a2a"/><stop offset="1" stop-color="#0a0a0a"/></radialGradient>'+
+  '<radialGradient id="gR" cx=".35" cy=".3" r=".75"><stop offset="0" stop-color="#ff9a8a"/><stop offset=".4" stop-color="#d32f2f"/><stop offset="1" stop-color="#6d0c0c"/></radialGradient>'+
+  '<linearGradient id="gWood" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#EDBE78"/><stop offset=".5" stop-color="#E6B26A"/><stop offset="1" stop-color="#DDA65C"/></linearGradient>'+
+  '<filter id="fGrain" x="0" y="0" width="1" height="1"><feTurbulence type="fractalNoise" baseFrequency=".9 .035" numOctaves="2" seed="7"/><feColorMatrix values="0 0 0 0 .45  0 0 0 0 .28  0 0 0 0 .1  0 0 0 .55 -.18"/><feComposite in2="SourceGraphic" operator="in"/></filter>'+
+  '<filter id="fSh" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx=".05" dy=".07" stdDeviation=".05" flood-color="#000" flood-opacity=".4"/></filter></defs>';
+function XX(p){return p%N}
+function YY(p){return(p-p%N)/N}
+function stone(x,y,col,r,extra){return'<circle cx="'+x+'" cy="'+y+'" r="'+(r||SR)+'" fill="url(#'+(col===2?"gR":"gB")+')" stroke="'+(col===2?"#4a0606":"#000")+'" stroke-width=".02" filter="url(#fSh)" pointer-events="none"'+(extra||"")+'/>'}
+function render(){
+  var br=browsing(),s=shown(),sd=GAME.sides,h=[],P=s.turn,p,i,x,y,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,HL=$("showHL").checked,
+      M=1.25,W=N-1+2*M,canAct,ok={},st,col=PC,an=s.an,r;
+  over=s.w>=0;
+  canAct=!br&&!over&&humanTurn()&&!lock;
+  h.push('<svg viewBox="'+(-M)+' '+(-M)+' '+W+' '+W+'" role="img" aria-label="Linage board" font-family="system-ui,sans-serif">'+DEFS);
+  h.push('<rect x="'+(-M)+'" y="'+(-M)+'" width="'+W+'" height="'+W+'" rx=".2" fill="url(#gWood)" pointer-events="none"/>');
+  h.push('<rect x="'+(-M)+'" y="'+(-M)+'" width="'+W+'" height="'+W+'" rx=".2" fill="#fff" filter="url(#fGrain)" pointer-events="none"/>');
+  for(i=0;i<N;i++){h.push('<line x1="0" y1="'+i+'" x2="'+(N-1)+'" y2="'+i+'" stroke="#6b4a22" stroke-width=".035" pointer-events="none"/>');
+    h.push('<line x1="'+i+'" y1="0" x2="'+i+'" y2="'+(N-1)+'" stroke="#6b4a22" stroke-width=".035" pointer-events="none"/>')}
+  (function(){var o=N<13?2:3,c=(N-1)/2,a=[o,N-1-o],pts=[[c,c]],j,k;
+    for(j=0;j<2;j++)for(k=0;k<2;k++)pts.push([a[j],a[k]]);
+    if(N>=19)pts.push([c,o],[c,N-1-o],[o,c],[N-1-o,c]);
+    pts.forEach(function(q){h.push('<circle cx="'+q[0]+'" cy="'+q[1]+'" r=".08" fill="#6b4a22" pointer-events="none"/>')})})();
+  (function(){function lab(x,y,t){h.push('<text x="'+x+'" y="'+y+'" font-size=".34" text-anchor="middle" dominant-baseline="central" fill="#6b4a22" pointer-events="none">'+t+'</text>')}
+    for(var q=0;q<N;q++){lab(q,N-1+.9,String.fromCharCode(97+q));lab(-.9,q,N-q)}})();
+  // territory: short dashes on the empty points of owned regions
+  if(HL&&($("showT").checked||over))for(p=0;p<NN;p++)if(!s.b[p]){r=an.regs[an.lab[p]];x=XX(p);y=YY(p);
+    if(r.own===0)h.push('<line x1="'+x+'" y1="'+(y-.2)+'" x2="'+x+'" y2="'+(y+.2)+'" stroke="'+sd[0].col+'" stroke-width=".11" stroke-linecap="round" pointer-events="none"/>');
+    else if(r.own===1)h.push('<line x1="'+(x-.2)+'" y1="'+y+'" x2="'+(x+.2)+'" y2="'+y+'" stroke="'+sd[1].col+'" stroke-width=".11" stroke-linecap="round" pointer-events="none"/>')}
+  for(p=0;p<NN;p++)if(s.b[p])h.push(stone(XX(p),YY(p),s.b[p]));
+  if(HL&&s.mv&&!s.mv.pass)h.push('<circle cx="'+XX(s.mv.p)+'" cy="'+YY(s.mv.p)+'" r=".12" fill="'+GOLD+'" stroke="#5a4500" stroke-width=".02" pointer-events="none"/>');
+  if(canAct)moves(s).forEach(function(m){ok[m.p]=1});
+  for(p=0;p<NN;p++){if(s.b[p])continue;x=XX(p);y=YY(p);
+    h.push('<g class="sl" data-i="'+p+'">'+(HL&&ok[p]?'<g class="pv">'+stone(x,y,col,.44,' fill-opacity=".7"')+'</g>':'')+'<rect x="'+(x-.5)+'" y="'+(y-.5)+'" width="1" height="1" fill="#000" fill-opacity="0"/></g>')}
+  h.push('</svg>');
+  $("board").innerHTML=h.join("");
+  var names=sd.map(function(x){return x.name});
+  for(i=0;i<2;i++){var t=GAME.stats(s,i);$("s"+i).textContent=t.big;$("d"+i).textContent=t.text;
+    $("p"+i).className="pl"+(!over&&s.turn===i?" on":"");$("p"+i).style.borderLeft="8px solid "+sd[i].col;
+    $("n"+i).textContent=names[i]}
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)st="Game over: "+(s.w===2?"a draw.":names[s.w]+" wins "+fmt(s.w?s.hs+K:s.vs)+" to "+fmt(s.w?s.vs:s.hs+K)+".");
+  else if(!humanTurn())st=names[P]+" to move (computer thinking…)";
+  else st=names[P]+" to move: place a "+(RED?(col===2?"red":"black"):"")+(RED?" ":"")+"stone in a free region, or pass"+(s.passes?" ("+names[1-P]+" passed: a pass now ends the game)":"")+".";
+  $("status").textContent=st;
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("pass").disabled=!canAct;
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT;
+  $("cB").setAttribute("aria-pressed",col===1);$("cR").setAttribute("aria-pressed",col===2);
+}
+function play(ns){hist.push(ns);redo=[];note="";render();maybeAI()}
+function canHuman(){return!(over||busy||sim||browsing()||!humanTurn())}
+function click(p,alt){
+  if(!canHuman())return;
+  var s=cur(),col=RED&&alt?3-PC:PC,why=whyNot(s,p);
+  if(why){note=why;render();return}
+  play(doMove(s,{p:p,col:col}))}
+function maybeAI(){
+  if(over||sim||$("mode").value!=="ai"||cur().turn===+$("side").value)return;
+  busy=true;render();
+  setTimeout(function(){
+    var c=cur(),m=aiMove(c,+$("level").value);busy=false;
+    hist.push(doMove(c,m));redo=[];
+    render();maybeAI()},60)}
+function setPC(v){if(sim||!RED)return;PC=v;render()}
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+function li(x){return"<li>"+x+"</li>"}
+$("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+$("side").innerHTML=GAME.sides.map(function(x,i){return'<option value="'+i+'">You are '+x.name+(i?"":" (first)")+'</option>'}).join("");
+$("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"),e.shiftKey)};
+$("cB").onclick=function(){setPC(1)};$("cR").onclick=function(){setPC(2)};
+$("pass").onclick=function(){if(canHuman())play(doMove(cur(),{pass:true}))};
+document.addEventListener("keydown",function(e){
+  if(e.ctrlKey||e.metaKey||e.altKey||/^(INPUT|SELECT|TEXTAREA)$/.test((e.target||{}).tagName||""))return;
+  var k=(e.key||"").toLowerCase();if(k==="b")setPC(1);else if(k==="r")setPC(2)});
+$("new").onclick=start;$("sim").onclick=runSim;$("showHL").onchange=$("showT").onchange=render;
+$("mode").onchange=$("side").onchange=$("size").onchange=$("variant").onchange=start;
+function aiSide(){return $("mode").value==="ai"&&cur().turn!==+$("side").value}
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  hist.push(redo.pop());
+  while(redo.length&&aiSide())hist.push(redo.pop());
+  note="";render()};
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;note="";render();maybeAI()};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+start();
+})();
+
+if(typeof document!=="undefined")document.getElementById("hardT").onchange=function(){this.value=hardSecs()};
+</script>
+</body>
+</html>
