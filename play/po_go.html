@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Po-Go</title>
+<meta name="claude:search" content="Po-Go is an abstract strategy board game played in the browser against other people or the computer at Easy, Medium or Hard level. Click pieces or cells on the board to move; the page shows the rules, board coordinates, move history with undo and redo, and a computer-vs-computer simulation tool.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--panel:#1f271c;--line:#37422f}
+[hidden]{display:none!important}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1140px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:880px){.layout{grid-template-columns:minmax(0,720px) minmax(290px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:90%;max-width:648px;margin:0 auto;touch-action:manipulation}
+#board .sl{cursor:pointer}
+#board .sl .pv{opacity:0;transition:opacity .08s}
+#board .sl:hover .pv{opacity:.6}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+.ctl[aria-pressed="true"]{border-color:var(--hi);box-shadow:inset 0 0 0 1px var(--hi);font-weight:600}
+.dot{display:inline-block;width:.8em;height:.8em;border-radius:50%;vertical-align:-.05em;margin-right:4px}
+</style>
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend">Choose the polarity with the Ring and No ring buttons (or the R and N keys; Shift-click places the other polarity), then click an empty cell; hovering shows the disc that would go there. A disc with a grey ring is positive, a bare disc is negative. Letters name the slanting columns (along the bottom edges), numbers the horizontal rows (left edges). Gold hexagons mark the discs of the latest turn and small gold dots the discs whose polarity that turn changed; when the game ends, dots mark each player’s largest group (gold for the winner). Untick “Show highlights” to show only the board and discs.</p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="size" aria-label="Board size"><option value="4">Hexhex 4 · 37 cells</option><option value="5" selected>Hexhex 5 · 61 cells</option><option value="6">Hexhex 6 · 91 cells</option></select>
+</div>
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <label class="f" title="Maximum thinking time per disc for the Hard level, 1 to 60 seconds">Hard time (s) <input id="hardT" type="number" min="1" max="60" step="1" value="5"></label>
+  <select id="side" aria-label="Your side"></select>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar" role="group" aria-label="Disc polarity">
+  <span class="f">Polarity</span>
+  <button class="ctl" id="cP" aria-pressed="true"><span class="dot" style="background:#fff;box-shadow:0 0 0 3px #8e9196"></span>&nbsp;Ring (+)</button>
+  <button class="ctl" id="cN" aria-pressed="false"><span class="dot" style="background:#fff;border:1px solid #999"></span>No ring (−)</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+  <label class="f"><input type="checkbox" id="showHL" checked> Show highlights</label>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="status" aria-live="polite"></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening discs <input id="simR" type="number" min="0" max="20" value="2"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+// the Hard level's thinking time comes from the "Hard time (s)" box: 1 to 60 seconds (an empty or invalid box means 5)
+function hardSecs(){var e=typeof document!=="undefined"&&document.getElementById("hardT"),v=e?parseFloat(e.value):5;if(!isFinite(v))v=5;return Math.max(1,Math.min(60,v))}
+function hardMs(){return hardSecs()*1000-300}   // 0.3 s kept back for drawing the move
+var HDL=0,HT0=0,HTO={};   // deadline and start time of the extra, deeper search
+function deepen(L,f,d0,pick,dmax,T){   // after the normal search (depth d0), search one ply deeper at a time while time T (ms) allows
+  var d,i,v,b,bp;HDL=HT0+T;
+  try{for(d=d0+1;d<=dmax;d++){
+      if(Date.now()-HT0>T/3)break;   // the next depth would not finish in time
+      b=-1e9;bp=null;
+      for(i=0;i<L.length;i++){v=f(L[i],d);if(v>b){b=v;bp=L[i]}}
+      pick=bp}}
+  catch(e){if(e!==HTO)throw e}
+  HDL=0;return pick}
+
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - Po-Go rules, hexhex geometry, polarity flips, groups and the result, moves
+   2. ENGINE           - group evaluation, beam negamax over single discs, simulations
+   3. INTERFACE        - SVG board in the colours of the published set, polarity choice, click handling, controls
+   Board: hexhex of side N (4 to 6) in axial coordinates (q,r), s=-q-r, |q|,|r|,|s| <= N-1; cell c indexes Q[c],R[c].
+   A cell holds 0 when empty, otherwise 1 + 2*colour + polarity: colour 0 White, 1 Black; polarity 0 negative (no ring),
+   1 positive (ring). Player 0 (White) moves first. A state is {b, turn: player to place, left: discs still to place this
+   turn, n: discs on the board, fp: polarity the next disc must have (-1 free), w: result (-1 none, 0/1 winner, 2 draw),
+   mv: {to: cells placed this turn, v: their values, fl: cells whose polarity changed, by}, ev}. Every disc is one history step.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var N=5,M=4,NN,Q,R,NBL,IDX,GID,STK,DQ=[1,0,-1,-1,0,1],DR=[0,1,1,0,-1,-1];
+var GAME={
+  title:"Po-Go",
+  subtitle:function(){return "Rey Alicea’s Polarity-Go (2014). Hexhex-"+N+" board, "+NN+" cells. Build the largest group of discs of one polarity."},
+  sides:[{name:"White",fill:"#f6f5f1",edge:"#b9b7b0",shine:"#ffffff"},{name:"Black",fill:"#1d1d1f",edge:"#000000",shine:"#4a4a4e"}],
+  rules:[
+  {h:"Board and pieces",items:[
+    "A hexagonal board of hexagonal cells, 5 cells per side (61 cells). Boards with 4 or 6 cells per side (37 or 91 cells) are offered as options. The board starts empty.",
+    "One player has the white discs and moves first; the other has the black discs. Both players share the grey rings.",
+    "A disc with a ring over it is <b>positive</b>; a disc without a ring is <b>negative</b>. (The physical set has 40 rings; here rings are unlimited.)"]},
+  {h:"Play",items:[
+    "White starts by placing one white disc, with or without a ring, on any empty cell.",
+    "Black then places two black discs, each with or without a ring, on any two empty cells.",
+    "From then on, players alternate turns placing two discs of their own colour: one positive and one negative, in either order.",
+    "When a disc is placed, every disc on the surrounding cells (of either colour) takes the polarity of the played disc: rings are added or removed accordingly. The two discs of a turn are placed one after the other, so the second may change the first.",
+    "Discs never move and are never removed. The game ends when the board is full (every board fills exactly at the end of a turn)."]},
+  {h:"Winning",items:[
+    "A group is a set of connected adjacent discs of one colour and the same polarity.",
+    "The player with the largest group, of either polarity, wins. Ties are broken by the next largest group, and so on. If both players’ group sizes are identical all the way down, the game is a draw."]},
+  {h:"Strategy hints",items:[
+    "A disc changes all its neighbours, so one disc dropped next to several of your discs can turn them all to its polarity and fuse them into one group. A connected mass of your colour is a big group waiting to happen.",
+    "Your opponent can do the same to you: a disc of the opposite polarity next to your big group flips the discs it touches and can split the group. Groups with thick, compact shapes survive these cuts better than long chains.",
+    "Each turn you must place one positive and one negative disc; choose the order so that the second disc repairs, rather than spoils, the work of the first."]}],
+  stats:function(s,i){var g=groupSizes(s.b,i);return{big:g[0]||0,text:g.length>1?"· then "+g.slice(1,4).join(", ")+(g.length>4?"…":""):""}},
+  describe:function(s){return s.ev||""}
+};
+function build(n){
+  N=n;M=n-1;Q=[];R=[];IDX={};var q,r,c,i,l,x;
+  for(r=-M;r<=M;r++)for(q=Math.max(-M,-M-r);q<=Math.min(M,M-r);q++){IDX[q+","+r]=Q.length;Q.push(q);R.push(r)}
+  NN=Q.length;NBL=[];
+  for(c=0;c<NN;c++){l=[];for(i=0;i<6;i++){x=id(Q[c]+DQ[i],R[c]+DR[i]);if(x>=0)l.push(x)}NBL[c]=l}
+  GID=new Int32Array(NN);STK=new Int32Array(NN)}
+function id(q,r){var v=IDX[q+","+r];return v===undefined?-1:v}
+function cn(c){return String.fromCharCode(97+Q[c]+M)+(M-R[c]+1)}
+function colOf(v){return(v-1)>>1}
+function polOf(v){return(v-1)&1}
+var PNAME=["negative","positive"];
+// sizes of all the groups of player p (both polarities), largest first
+function groupSizes(b,p){
+  var out=[],c,h,t,x,L,i,y,v;GID.fill(-1);
+  for(c=0;c<NN;c++){v=b[c];if(v&&colOf(v)===p&&GID[c]<0){STK[0]=c;GID[c]=c;t=1;
+    for(h=0;h<t;h++){x=STK[h];L=NBL[x];for(i=0;i<L.length;i++){y=L[i];if(b[y]===v&&GID[y]<0){GID[y]=c;STK[t++]=y}}}
+    out.push(t)}}
+  return out.sort(function(a,b){return b-a})}
+// >0 when list a beats list b (largest first, ties broken by the next group, and so on)
+function cmpLists(a,b){var i,n=Math.max(a.length,b.length),x,y;for(i=0;i<n;i++){x=a[i]||0;y=b[i]||0;if(x!==y)return x-y}return 0}
+function result(b){return cmpLists(groupSizes(b,0),groupSizes(b,1))}
+// cells of the largest group of player p
+function largestCells(b,p){
+  var best=[],c,h,x,L,i,y,v,seen=new Uint8Array(NN),q;
+  for(c=0;c<NN;c++){v=b[c];if(v&&colOf(v)===p&&!seen[c]){q=[c];seen[c]=1;
+    for(h=0;h<q.length;h++){x=q[h];L=NBL[x];for(i=0;i<L.length;i++){y=L[i];if(b[y]===v&&!seen[y]){seen[y]=1;q.push(y)}}}
+    if(q.length>best.length)best=q}}
+  return best}
+function newState(){return{b:new Uint8Array(NN),turn:0,left:1,n:0,fp:-1,w:-1,mv:null,ev:""}}
+function legal(s,pol){return s.fp<0||s.fp===pol}
+function place(s,c,pol){
+  var P=s.turn,b=s.b.slice(),v=1+2*P+pol,first=s.left===(s.n===0?1:2),L=NBL[c],i,y,fl=[],mv,ns,nm=GAME.sides[P].name,cmp;
+  b[c]=v;
+  for(i=0;i<L.length;i++){y=L[i];if(b[y]&&polOf(b[y])!==pol){b[y]=((b[y]-1)^1)+1;fl.push(y)}}   // 1<->2, 3<->4
+  mv=first?{to:[c],v:[v],fl:fl,by:P}:{to:s.mv.to.concat(c),v:s.mv.v.concat(v),fl:s.mv.fl.concat(fl),by:P};
+  ns={b:b,turn:P,left:s.left-1,n:s.n+1,fp:-1,w:-1,mv:mv,ev:""};
+  if(ns.left===0){ns.turn=1-P;ns.left=2}
+  else if(ns.n>=3)ns.fp=1-pol;   // a regular turn: one disc of each polarity
+  ns.ev=nm+" placed "+mv.to.map(function(x,i){return"a "+PNAME[polOf(mv.v[i])]+" disc on "+cn(x)}).join(" and ")+
+    (mv.fl.length?" ("+mv.fl.length+" disc"+(mv.fl.length>1?"s":"")+" changed polarity)":"")+(ns.left===2||ns.n===NN?".":", one more disc to place.");
+  if(ns.n===NN){cmp=result(b);ns.w=cmp>0?0:cmp<0?1:2;
+    var a=groupSizes(b,0),z=groupSizes(b,1);
+    ns.ev+=" The board is full: White’s largest group "+(a[0]||0)+", Black’s "+(z[0]||0)+". "+(ns.w===2?"Draw.":GAME.sides[ns.w].name+" wins"+(a[0]===z[0]?" on the tie-break.":"."))}
+  return ns}
+function randMove(s){var E=[],c,pol;for(c=0;c<NN;c++)if(!s.b[c])E.push(c);if(!E.length)return null;
+  pol=s.fp>=0?s.fp:Math.floor(Math.random()*2);return place(s,E[Math.floor(Math.random()*E.length)],pol)}
+
+/* ================================ 2. ENGINE ================================ */
+/* Evaluation of a player: its largest group, plus a share of the next groups (tie-breaks, and spare material),
+   plus a share of its largest colour-connected mass ignoring polarity: a single disc dropped next to such a mass
+   turns its neighbours to one polarity, so connected discs of one colour are a group in the making. The value is
+   the difference between the two players. Moves are single discs; a turn of two discs is two plies by the same
+   player. Candidates are pre-sorted by their static value and searched with a beam negamax; once the board is
+   nearly full the beam widens to every move, so the ending is read exactly. */
+var WT=[1,.3,.1],WC=.6;   // weights (tuned by computer-vs-computer matches)
+function est(b,p){
+  var t1=0,t2=0,t3=0,cm=0,c,h,t,x,L,i,y,v;
+  GID.fill(-1);
+  for(c=0;c<NN;c++){v=b[c];if(v&&colOf(v)===p&&GID[c]<0){STK[0]=c;GID[c]=1;t=1;
+    for(h=0;h<t;h++){x=STK[h];L=NBL[x];for(i=0;i<L.length;i++){y=L[i];if(b[y]===v&&GID[y]<0){GID[y]=1;STK[t++]=y}}}
+    if(t>t1){t3=t2;t2=t1;t1=t}else if(t>t2){t3=t2;t2=t}else if(t>t3)t3=t}}
+  GID.fill(-1);
+  for(c=0;c<NN;c++){v=b[c];if(v&&colOf(v)===p&&GID[c]<0){STK[0]=c;GID[c]=1;t=1;
+    for(h=0;h<t;h++){x=STK[h];L=NBL[x];for(i=0;i<L.length;i++){y=L[i];if(b[y]&&colOf(b[y])===p&&GID[y]<0){GID[y]=1;STK[t++]=y}}}
+    if(t>cm)cm=t}}
+  return WT[0]*t1+WT[1]*t2+WT[2]*t3+WC*cm}
+function ev(s){return est(s.b,s.turn)-est(s.b,1-s.turn)}
+function exact(ns,P){var a=groupSizes(ns.b,P),z=groupSizes(ns.b,1-P),d=cmpLists(a,z);return d?(d>0?1e4:-1e4)+(a[0]-z[0]):0}
+function val1(ns,P){return ns.w>=0?exact(ns,P):ns.turn===P?ev(ns):-ev(ns)}
+// best candidate discs for the player to move, sorted, each {ns, v} (v from the mover's point of view)
+function cands(s,k,nz){
+  var P=s.turn,out=[],c,pol,ns,E=NN-s.n;
+  if(E<=4)k=Math.max(k,2*E);
+  for(c=0;c<NN;c++)if(!s.b[c])for(pol=0;pol<2;pol++)if(legal(s,pol)){ns=place(s,c,pol);out.push({ns:ns,v:val1(ns,P)+(nz?Math.random()*nz:0)})}
+  out.sort(function(a,b){return b.v-a.v});
+  return out.slice(0,k)}
+var BEAM=[0,7,8,8,9,10,10,12],NOISE=[0,1.5,.15,.03];
+function rel(ns,d,al,be,P){   // value of child ns for player P, searched to depth d
+  if(ns.w>=0)return ns.w===2?0:exact(ns,P)+(ns.w===P?d:-d);
+  return ns.turn===P?nega(ns,d,al,be):-nega(ns,d,-be,-al)}
+function nega(s,d,al,be){
+  if(HDL&&Date.now()>HDL)throw HTO;
+  if(d===0)return ev(s);
+  var ms=cands(s,BEAM[Math.min(d,BEAM.length-1)],0),best=-1e9,P=s.turn,i,v;
+  if(!ms.length)return 0;
+  if(d===1)return ms[0].v;
+  for(i=0;i<ms.length;i++){v=rel(ms[i].ns,d-1,al,be,P);if(v>best)best=v;if(best>al)al=best;if(al>=be)break}
+  return best}
+// returns the next state (one disc) chosen by the computer, or null
+function aiMove(s,lv){
+  HT0=Date.now();
+  var P=s.turn,ms,i,v,best=-1e9,pick=null,nz=NOISE[lv];
+  if(s.w>=0)return null;
+  ms=cands(s,lv===1?6:lv===2?12:16,nz);
+  if(!ms.length)return null;
+  if(ms.length===1||lv===1||ms[0].v>5e3)return ms[0].ns;
+  for(i=0;i<ms.length;i++){v=rel(ms[i].ns,1,-1e9,1e9,P)+Math.random()*nz;if(v>best){best=v;pick=ms[i]}}
+  pick=deepen(ms,function(m,d){return rel(m.ns,d,-1e9,1e9,P)+Math.random()*nz},1,pick,lv===2?4:10,lv===2?2700:hardMs());
+  return pick.ns}
+var sim=null,LOCK=["size","mode","side","level","hardT","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast","cP","cN"];
+function runSim(){   // computer vs computer, to look for first/second-player advantage
+  if(sim){sim.stop=true;return}
+  var me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?2:+$("simR").value)),
+      lv=+$("level").value,done=0,w=[0,0,0],sc=[0,0],g=newState(),plies=0,lvName=$("level").options[$("level").selectedIndex].text,nm=GAME.sides.map(function(x){return x.name});
+  LOCK.forEach(function(i){$(i).disabled=true});
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function finish(stopped){
+    sim=null;$("sim").textContent="Simulation";
+    LOCK.forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";
+    var dec=w[0]+w[1],mg=dec?(196*Math.sqrt((w[0]/dec)*(1-w[0]/dec)/dec)).toFixed(1):"0";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"},av=function(x){return done?(x/done).toFixed(1):"n/a"};
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games on hexhex "+N+" at "+lvName+" level (computer vs computer), first "+RND+" discs random.\n"+
+      "First player ("+nm[0]+") won "+pc(w[0])+" ("+w[0]+" games). Second player ("+nm[1]+") won "+pc(w[1])+" ("+w[1]+" games). Draws: "+w[2]+". First player’s share of decided games ±"+mg+" points at 95% confidence.\n"+
+      "Average largest group: "+nm[0]+" "+av(sc[0])+", "+nm[1]+" "+av(sc[1])+".";
+    render()}
+  function stepSim(){
+    if(me.stop){finish(true);return}
+    var t0=Date.now();
+    while(Date.now()-t0<40){
+      if(g.w>=0){
+        w[g.w]++;sc[0]+=groupSizes(g.b,0)[0]||0;sc[1]+=groupSizes(g.b,1)[0]||0;
+        done++;g=newState();plies=0;
+        if(done>=TOTALG){finish(false);return}
+        continue}
+      g=plies<RND?randMove(g):aiMove(g,lv);plies++}
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG;
+    setTimeout(stepSim,0)}
+  stepSim()}
+if(typeof document==="undefined"){globalThis.POGO={build:build,newState:newState,place:place,aiMove:aiMove,groupSizes:groupSizes,result:result,randMove:randMove,
+  setW:function(a,c){WT=a;WC=c},nn:function(){return NN},cands:cands};return}
+
+/* =============================== 3. INTERFACE =============================== */
+var hist,redo=[],view=null,over,busy,note="",PC=1;   // view: null = live position, otherwise the index being reviewed; PC: polarity chosen (1 ring, 0 no ring)
+var GOLD="#e0a800",HH=Math.sqrt(3)/2,HR=1/Math.sqrt(3),MAT="#fbfbf9",MATE="#d6d4cc",CELL="#ec5f24",CELLE="#ffffff",SR=.34,RG="#8e9196";
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}   // every position, including those that can still be redone
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";render()}
+// Undo/Redo while reviewing: leave review and play on from the reviewed position (in computer mode, from the nearest position where it is the human's turn)
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if($("mode").value==="ai"){
+    j=k;while(j>=0&&j<Ln.length&&Ln[j].w<0&&Ln[j].turn!==+$("side").value)j+=dir;
+    if(j>=0&&j<Ln.length)k=j}
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";over=false;render();maybeAI()}
+function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").value}
+function start(){
+  build(+$("size").value);
+  $("gsub").textContent=GAME.subtitle();
+  hist=[newState()];redo=[];view=null;note="";$("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI()}
+function px(q,r){return q+r/2}
+function py(r){return r*HH}
+function X(c){return px(Q[c],R[c])}
+function Y(c){return py(R[c])}
+function f3(v){return Math.round(v*1000)/1000}
+function hexPts(x,y,r){var p=[],i,a;for(i=0;i<6;i++){a=Math.PI/180*(60*i-30);p.push(f3(x+r*Math.cos(a))+","+f3(y+r*Math.sin(a)))}return p.join(" ")}
+// a plastic disc as in the published set: shadow, body, soft top highlight, and a thick grey ring around it when positive
+function disc(c,v,cls){
+  var sd=GAME.sides[colOf(v)],x=f3(X(c)),y=f3(Y(c)),pos=polOf(v),o=['<g'+(cls?' class="'+cls+'"':'')+' pointer-events="none">'],ro=SR+.12;
+  o.push('<circle cx="'+f3(X(c)+.03)+'" cy="'+f3(Y(c)+.05)+'" r="'+f3(pos?ro:SR)+'" fill="#000" fill-opacity=".35"/>');
+  if(pos){
+    o.push('<circle cx="'+x+'" cy="'+y+'" r="'+f3(SR+.06)+'" fill="none" stroke="'+RG+'" stroke-width=".12"/>');
+    o.push('<circle cx="'+x+'" cy="'+y+'" r="'+f3(ro-.005)+'" fill="none" stroke="#5f6266" stroke-width=".018"/>');
+    o.push('<circle cx="'+x+'" cy="'+y+'" r="'+f3(SR+.085)+'" fill="none" stroke="#b4b7bb" stroke-opacity=".7" stroke-width=".025"/>')}
+  o.push('<circle cx="'+x+'" cy="'+y+'" r="'+SR+'" fill="'+sd.fill+'" stroke="'+(pos?"#4a4d51":sd.edge)+'" stroke-width=".025"/>');
+  o.push('<circle cx="'+f3(X(c)-.05)+'" cy="'+f3(Y(c)-.06)+'" r="'+f3(SR*.62)+'" fill="'+sd.shine+'" fill-opacity="'+(colOf(v)?".35":".8")+'"/>');
+  o.push('<circle cx="'+x+'" cy="'+y+'" r="'+f3(SR*.8)+'" fill="none" stroke="'+sd.fill+'" stroke-opacity=".6" stroke-width=".06"/>');
+  o.push('</g>');return o.join("")}
+function render(){
+  var br=browsing(),s=shown(),sd=GAME.sides,g=[],P=s.turn,c,i,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,mv=s.mv,HL=$("showHL").checked,
+      x0=-M-1.6,y0=-M*HH-1.3,canAct,st,pol=legal(s,PC)?PC:1-PC;
+  over=s.w>=0;
+  canAct=!br&&!over&&humanTurn()&&!lock;
+  g.push('<svg viewBox="'+f3(x0)+' '+f3(y0)+' '+f3(2*M+3.2)+' '+f3(2*M*HH+2.85)+'" role="img" aria-label="Po-Go board" font-family="system-ui,sans-serif">');
+  // the white printed mat, then the orange cells separated by white lines
+  g.push('<rect x="'+f3(x0+.05)+'" y="'+f3(y0+.05)+'" width="'+f3(2*M+3.1)+'" height="'+f3(2*M*HH+2.75)+'" rx=".35" fill="'+MAT+'" stroke="'+MATE+'" stroke-width=".04"/>');
+  for(c=0;c<NN;c++)g.push('<polygon data-i="'+c+'" points="'+hexPts(X(c),Y(c),HR)+'" fill="'+CELL+'" stroke="'+CELLE+'" stroke-width=".07" stroke-linejoin="round"/>');
+  // coordinates: letters at the lower end of each slanting column, numbers at the left end of each row
+  (function(){var tx=function(x,y,t){g.push('<text x="'+f3(x)+'" y="'+f3(y)+'" font-size=".34" text-anchor="middle" dominant-baseline="central" fill="#6b6a66" pointer-events="none">'+t+'</text>')},q,r,o=1.05;
+    for(q=-M;q<=M;q++){r=Math.min(M,M-q);tx(px(q,r)+.5*o,py(r)+HH*o,String.fromCharCode(97+q+M))}
+    for(r=-M;r<=M;r++){q=Math.max(-M,-M-r);tx(px(q,r)-o,py(r),M-r+1)}})();
+  for(c=0;c<NN;c++){
+    if(s.b[c])continue;
+    if(canAct)g.push('<g class="sl" data-i="'+c+'">'+(HL?disc(c,1+2*P+pol,"pv"):'')+'<polygon points="'+hexPts(X(c),Y(c),HR)+'" fill="#000" fill-opacity="0"/></g>')}
+  for(c=0;c<NN;c++)if(s.b[c])g.push('<g data-i="'+c+'">'+disc(c,s.b[c])+'</g>');
+  if(HL){
+    if(mv){mv.to.forEach(function(c){g.push('<polygon points="'+hexPts(X(c),Y(c),HR*.9)+'" fill="none" stroke="'+GOLD+'" stroke-width=".07" stroke-linejoin="round" pointer-events="none"/>')});
+      mv.fl.forEach(function(c){if(mv.to.indexOf(c)<0)g.push('<circle cx="'+f3(X(c)+SR*.62)+'" cy="'+f3(Y(c)-SR*.62)+'" r=".07" fill="'+GOLD+'" stroke="#5a4500" stroke-width=".015" pointer-events="none"/>')})}
+    if(over)[0,1].forEach(function(p){largestCells(s.b,p).forEach(function(c){
+      g.push('<circle cx="'+f3(X(c))+'" cy="'+f3(Y(c))+'" r=".09" fill="'+(p===s.w?GOLD:p?"#f4f4f4":"#333")+'" stroke="'+(p===s.w?"#5a4500":p?"#333":"#bbb")+'" stroke-width=".02" pointer-events="none"/>')})})}
+  g.push('</svg>');
+  $("board").innerHTML=g.join("");
+  var names=sd.map(function(x){return x.name});
+  for(i=0;i<2;i++){var t=GAME.stats(s,i);$("s"+i).textContent=t.big;$("d"+i).textContent=t.text;
+    $("p"+i).className="pl"+(!over&&s.turn===i?" on":"");$("p"+i).style.borderLeft="8px solid "+(i?"#1d1d1f":"#d8d6cf");
+    $("n"+i).textContent=names[i]}
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)st="Game over: "+(s.w===2?"a draw, the group sizes are identical.":names[s.w]+" wins with the larger groups.");
+  else if(!humanTurn())st=names[P]+" to move (computer thinking…)";
+  else st=names[P]+" to move: place "+(s.n===0?"one disc, with or without a ring":s.n<3?(s.left===2?"two discs, each with or without a ring":"your second disc, with or without a ring"):
+      s.left===2?"two discs, one positive and one negative":"your second disc, which must be "+PNAME[s.fp])+" (now placing "+(pol?"a ringed":"a bare")+" disc).";
+  $("status").textContent=st;
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT;
+  $("cP").setAttribute("aria-pressed",pol===1);$("cN").setAttribute("aria-pressed",pol===0);
+}
+function play(ns){hist.push(ns);redo=[];note="";render();maybeAI()}
+function click(i,alt){
+  if(over||busy||sim||browsing()||!humanTurn())return;
+  var s=cur(),pol=legal(s,PC)?PC:1-PC;note="";
+  if(alt){pol=1-pol;if(!legal(s,pol)){note="This disc must be "+PNAME[s.fp]+".";render();return}}
+  if(s.b[i])note="That cell is already taken.";
+  else{play(place(s,i,pol));return}
+  render()}
+function maybeAI(){
+  if(over||sim||$("mode").value!=="ai"||cur().turn===+$("side").value)return;
+  busy=true;render();
+  setTimeout(function(){
+    var c=cur(),ns=aiMove(c,+$("level").value);busy=false;
+    if(ns){hist.push(ns);redo=[]}
+    render();maybeAI()},60)}
+function setPC(v){if(sim)return;PC=v;render()}
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+function li(x){return"<li>"+x+"</li>"}
+$("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+$("side").innerHTML=GAME.sides.map(function(x,i){return'<option value="'+i+'">You are '+x.name+(i?"":" (first)")+'</option>'}).join("");
+$("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"),e.shiftKey)};
+$("cP").onclick=function(){setPC(1)};$("cN").onclick=function(){setPC(0)};
+document.addEventListener("keydown",function(e){
+  if(e.ctrlKey||e.metaKey||e.altKey||/^(INPUT|SELECT|TEXTAREA)$/.test((e.target||{}).tagName||""))return;
+  var k=(e.key||"").toLowerCase();if(k==="r"||k==="+")setPC(1);else if(k==="n"||k==="-")setPC(0)});
+$("new").onclick=start;$("sim").onclick=runSim;$("showHL").onchange=render;
+$("mode").onchange=$("side").onchange=$("size").onchange=start;
+function aiSide(){return $("mode").value==="ai"&&cur().turn!==+$("side").value}
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  hist.push(redo.pop());
+  while(redo.length&&aiSide())hist.push(redo.pop());
+  note="";render()};
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;note="";render();maybeAI()};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+start();
+})();
+
+if(typeof document!=="undefined")document.getElementById("hardT").onchange=function(){this.value=hardSecs()};
+</script>
+</body>
+</html>

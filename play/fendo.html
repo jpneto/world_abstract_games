@@ -1,0 +1,582 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Fendo</title>
+<meta name="claude:search" content="Fendo is an abstract strategy board game played in the browser against other people or the computer at Easy, Medium or Hard level. Click pieces or cells on the board to move; the page shows the rules, board coordinates, move history with undo and redo, and a computer-vs-computer simulation tool.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--cell:#dfe3cf;--edge:#b9bfa3;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1080px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:860px){.layout{grid-template-columns:minmax(0,600px) minmax(300px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:100%;max-width:600px;margin:0 auto;touch-action:manipulation}
+#board .sl{cursor:pointer}
+#board .sl .pv{opacity:0;transition:opacity .08s}
+#board .sl:hover .pv{opacity:.55}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend">Click one of your pieces in the open area, then a green dot to move it there (or click the piece again to leave it where it is), then a green bar beside it to build the fence. To add a piece from your stock, click a green ring with nothing selected. Tinted squares are closed areas, scored for the owner of the single piece inside. Gold marks the last turn: dashed for the square left, solid for the square reached and the new fence. Untick “Show highlights” to show only the board, pieces and fences.</p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="hcap" aria-label="Handicap"><option value="0" selected>No handicap · 7 pieces each</option><option value="1">White plays with 6 pieces</option><option value="2">White plays with 5 pieces</option><option value="3">Orange plays with 6 pieces</option><option value="4">Orange plays with 5 pieces</option></select>
+</div>
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <label class="f" title="Maximum thinking time per move for the Hard level, 1 to 60 seconds">Hard time (s) <input id="hardT" type="number" min="1" max="60" step="1" value="5"></label>
+  <select id="side" aria-label="Your side"></select>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+  <label class="f"><input type="checkbox" id="showHL" checked> Show highlights</label>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="status" aria-live="polite"></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening moves <input id="simR" type="number" min="0" max="20" value="4"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+// the Hard level's thinking time comes from the "Hard time (s)" box: 1 to 60 seconds (an empty or invalid box means 5)
+function hardSecs(){var e=document.getElementById("hardT"),v=e?parseFloat(e.value):5;if(!isFinite(v))v=5;return Math.max(1,Math.min(60,v))}
+function hardMs(){return hardSecs()*1000-300}   // 0.3 s kept back for drawing the move
+var HDL=0,HT0=0,HTO={};   // Hard: deadline and start time of the extra, deeper search
+function hardDeepen(L,f,d0,pick,dmax,T){   // Hard: after the normal search (depth d0), search one ply deeper at a time while the "Hard time (s)" box allows
+  T=T||hardMs();var d,i,v,b,bp;HDL=HT0+T;
+  try{for(d=d0+1;d<=(dmax||d0+12);d++){
+      if(Date.now()-HT0>T/3)break;   // the next depth would not finish in time
+      b=-1e9;bp=null;
+      for(i=0;i<L.length;i++){v=f(L[i],d);if(v>b){b=v;bp=L[i]}}
+      pick=bp}}
+  catch(e){if(e!==HTO)throw e}
+  HDL=0;return pick}
+
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - Fendo rules, 7×7 board with fences, areas, move generation
+   2. ENGINE           - area/reach evaluation, beam-limited alpha-beta computer opponent, simulations
+   3. INTERFACE        - SVG board, click handling, controls
+   Cells c = y*7+x, x = 0..6 west to east (a..g), y = 0..6 north to south (row number = 7-y, row 1 in the south).
+   Fence slots (inner edges): e = 0..41 between (x,y) and (x+1,y), e = y*6+x (drawn as a vertical rod);
+                              e = 42..83 between (x,y) and (x,y+1), e = 42+y*7+x (drawn as a horizontal rod).
+   Cell values: 0 empty, 1 White piece, 2 Orange piece. Fence values: 0 free, 1 built.
+   A move is {k:0 select-and-fence, f:from, t:to, e:fence} or {k:1 add, t:cell}; a pass is {k:2}. One turn = one history step.
+   A state is {b:cells, f:fences, st:[stock White, Orange], turn, w:winner (-1 none, 0 White, 1 Orange, 2 draw),
+               R:areas (lab per cell, open area id or -1, closed-area totals), ps:passes in a row, lm:last move, ev:text}.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var W=7,NC=49,NE=84,HC=0,STOCK=[6,6];
+var NB=new Int8Array(NC*4),ED=new Int8Array(NC*4),EA=new Int8Array(NE),EB=new Int8Array(NE);   // dirs 0 N, 1 E, 2 S, 3 W
+(function(){var c,x,y,e;
+  for(e=0;e<42;e++){y=Math.floor(e/6);x=e%6;EA[e]=y*W+x;EB[e]=y*W+x+1}
+  for(e=42;e<NE;e++){c=e-42;EA[e]=c;EB[e]=c+W}
+  for(c=0;c<NC;c++){x=c%W;y=(c-x)/W;
+    NB[c*4]=y>0?c-W:-1;ED[c*4]=y>0?42+c-W:-1;
+    NB[c*4+1]=x<W-1?c+1:-1;ED[c*4+1]=x<W-1?y*6+x:-1;
+    NB[c*4+2]=y<W-1?c+W:-1;ED[c*4+2]=y<W-1?42+c:-1;
+    NB[c*4+3]=x>0?c-1:-1;ED[c*4+3]=x>0?y*6+x-1:-1}})();
+var GAME={
+  title:"Fendo",
+  subtitle:function(){var n=[7-(HC===1?1:HC===2?2:0),7-(HC===3?1:HC===4?2:0)];
+    return "Dieter Stein’s territory game (2014). 7×7 board, "+(n[0]===n[1]?n[0]+" pieces each":"White "+n[0]+" pieces, Orange "+n[1])+", fences shared by both players. Enclose the larger total area."},
+  sides:[{name:"White",hi:"#ffffff",mid:"#ecebe6",lo:"#a9a8a2",line:"#8c8b85",tint:"#ffffff",tintO:.42},
+         {name:"Orange",hi:"#ffb468",mid:"#f27c18",lo:"#b04a05",line:"#8d3c06",tint:"#f27c18",tintO:.3}],
+  rules:[
+  {h:"Material and setup",items:[
+    "A board of 7×7 squares, 7 white and 7 orange pieces, and about 50 fences shared by both players. Fences stand on the lines between squares; the outer edge of the board counts as a fence.",
+    "Each player starts with one piece on the centre square of their own side: White on d1, Orange on d7. The other six pieces are in stock. White moves first."]},
+  {h:"Areas",items:[
+    "Squares that are not separated by fences form an area. A closed area holds exactly one piece, which marks its owner. Empty areas never exist.",
+    "The open area is the one area holding more than one piece. At the start the whole board is the open area; there is never more than one."]},
+  {h:"A turn: choose one action",items:[
+    {t:"Select a piece and build a fence:",sub:[
+      "Choose one of your pieces in the open area. It may move in a straight line, orthogonally, any distance, changing direction once at a right angle. It may not pass over or land on other pieces, nor cross fences. Moving is optional.",
+      "Then a fence must be built on one of the free sides of the square where the piece stands (not on the board edge).",
+      "If the fence encloses an area, that area must hold exactly one piece (of either colour). Enclosing an empty area, or splitting off a second area with more than one piece, is illegal.",
+      "A piece cannot be selected or moved to a square where no fence can legally be built."]},
+    "Add a piece: place a piece from your stock on an empty square that is exactly one move away (as above, at most one turn) from one of your pieces in the open area. No fence is built.",
+    "A player with no action available passes. (If both players pass in a row, which the printed rules do not cover, the game stops and only the closed areas are scored.)"]},
+  {h:"End and scoring",items:[
+    "The game ends as soon as a fence clears away the open area, so that only closed areas with single pieces remain. Pieces left in stock do not matter.",
+    "Each player scores the number of squares in all the areas they own. The higher total wins (the totals always add up to 49, so there is no draw).",
+    "Handicap: the stronger player may agree to play with only 6 or 5 pieces."]}],
+  stats:function(s,i){var n=0;for(var c=0;c<NC;c++)if(s.b[c]===i+1&&s.R.lab[c]===s.R.open)n++;
+    return{big:s.R.sc[i],text:"· "+s.st[i]+" in stock, "+n+" in the open area · area:"}},
+  describe:function(s){return s.ev||""}
+};
+function cn(c){var x=c%W,y=(c-x)/W;return String.fromCharCode(97+x)+(W-y)}
+function en(e){return e<42?cn(EA[e])+"|"+cn(EB[e]):cn(EB[e])+"|"+cn(EA[e])}
+function nm(P){return GAME.sides[P].name}
+// areas: label every cell, find the open area, total the closed areas per owner
+var FQ=new Int8Array(NC);
+function areas(b,f){
+  var lab=new Int8Array(NC).fill(-1),n=0,c,h,q,k,d,nb,cnt,own,sz,open=-1,sc=[0,0];
+  for(c=0;c<NC;c++)if(lab[c]<0){
+    lab[c]=n;FQ[0]=c;q=1;cnt=0;own=-1;
+    for(h=0;h<q;h++){k=FQ[h];if(b[k]){cnt++;own=b[k]-1}
+      for(d=0;d<4;d++){nb=NB[k*4+d];if(nb>=0&&lab[nb]<0&&!f[ED[k*4+d]]){lab[nb]=n;FQ[q++]=nb}}}
+    sz=q;if(cnt>1)open=n;else if(cnt===1)sc[own]+=sz;
+    n++;
+  }
+  return{lab:lab,open:open,sc:sc};
+}
+function mk(b,f,st,turn,lm,ev){var s={b:b,f:f,st:st,turn:turn,w:-1,R:areas(b,f),ps:0,lm:lm,ev:ev||"",FI:null};
+  if(s.R.open<0)finish(s);return s}
+function finish(s){var a=s.R.sc;s.w=a[0]>a[1]?0:a[1]>a[0]?1:2;
+  s.ev=(s.ev+" "+(s.R.open<0?"The open area is gone.":"Neither player can act.")+" Final score "+a[0]+"–"+a[1]+": "+(s.w===2?"a draw.":nm(s.w)+" wins!")).trim()}
+function newState(){
+  var b=new Int8Array(NC),n0=7-(HC===1?1:HC===2?2:0),n1=7-(HC===3?1:HC===4?2:0);
+  b[6*W+3]=1;b[3]=2;
+  return mk(b,new Int8Array(NE),[n0-1,n1-1],0,null,"");
+}
+// squares a piece on p can reach in one move (straight, at most one right-angle turn), p itself excluded
+var STAMP=new Int32Array(NC),STN=0;
+function reach(b,f,p,out){
+  var d,d2,c,c2,k,k2;STN++;STAMP[p]=STN;
+  for(d=0;d<4;d++){c=p;
+    while(true){k=c*4+d;if(NB[k]<0||f[ED[k]]||b[NB[k]])break;c=NB[k];
+      if(STAMP[c]!==STN){STAMP[c]=STN;out.push(c)}
+      for(d2=0;d2<2;d2++){var dd=(d+1+2*d2)&3;c2=c;
+        while(true){k2=c2*4+dd;if(NB[k2]<0||f[ED[k2]]||b[NB[k2]])break;c2=NB[k2];if(STAMP[c2]!==STN){STAMP[c2]=STN;out.push(c2)}}}}}
+  return out;
+}
+// fence info of a state: for every free fence slot inside the open area, does it split the area, and if so which side each cell is on
+function fenceInfo(s){
+  if(s.FI)return s.FI;
+  var R=s.R,f=s.f,b=s.b,o=R.open,FI={split:new Int8Array(NE),side:[],cA:[],cB:[]},e,h,q,k,d,nb,sd,cA,cB;
+  for(e=0;e<NE;e++){
+    if(f[e]||R.lab[EA[e]]!==o)continue;
+    sd=new Int8Array(NC);sd[EA[e]]=1;FQ[0]=EA[e];q=1;cA=0;
+    for(h=0;h<q;h++){k=FQ[h];if(b[k])cA++;
+      for(d=0;d<4;d++){var ee=ED[k*4+d];nb=NB[k*4+d];if(nb>=0&&!sd[nb]&&!f[ee]&&ee!==e){sd[nb]=1;FQ[q++]=nb}}}
+    if(sd[EB[e]])continue;   // still connected: no enclosing
+    cB=0;for(k=0;k<NC;k++)if(R.lab[k]===o&&!sd[k]&&b[k])cB++;
+    FI.split[e]=1;FI.side[e]=sd;FI.cA[e]=cA;FI.cB[e]=cB;
+  }
+  return s.FI=FI;
+}
+// may the piece on p, after moving to t, build the fence e (a free side of t)?
+function fenceOK(s,FI,p,t,e){
+  if(!FI.split[e])return true;
+  var sd=FI.side[e],a=FI.cA[e],z=FI.cB[e];
+  if(sd[p])a--;else z--;
+  if(sd[t])a++;else z++;
+  return a>=1&&z>=1&&(a<2||z<2);
+}
+function fencesAt(s,FI,p,t,out){for(var d=0;d<4;d++){var e=ED[t*4+d];if(e>=0&&!s.f[e]&&fenceOK(s,FI,p,t,e))out.push(e)}return out}
+function openPieces(s,P){var o=[],c;for(c=0;c<NC;c++)if(s.b[c]===P+1&&s.R.lab[c]===s.R.open)o.push(c);return o}
+// legal targets for the select-and-fence action of piece p: {t:[fences]}
+function moveTargets(s,p){
+  var FI=fenceInfo(s),b=s.b.slice(),T=[],out={},i,fs;b[p]=0;
+  T.push(p);reach(b,s.f,p,T);
+  for(i=0;i<T.length;i++){fs=fencesAt(s,FI,p,T[i],[]);if(fs.length)out[T[i]]=fs}
+  return out;
+}
+function addTargets(s,P){
+  if(s.st[P]<=0||s.R.open<0)return[];
+  var ps=openPieces(s,P),seen={},o=[],i,T;
+  for(i=0;i<ps.length;i++){T=reach(s.b,s.f,ps[i],[]);T.forEach(function(c){if(!seen[c]){seen[c]=1;o.push(c)}})}
+  return o;
+}
+function gen(s){
+  var out=[],P=s.turn,ps,i,t,MT,fs,j;if(s.w>=0)return out;
+  ps=openPieces(s,P);
+  for(i=0;i<ps.length;i++){MT=moveTargets(s,ps[i]);for(t in MT){fs=MT[t];for(j=0;j<fs.length;j++)out.push({k:0,f:ps[i],t:+t,e:fs[j]})}}
+  addTargets(s,P).forEach(function(c){out.push({k:1,t:c})});
+  return out;
+}
+function mtext(P,m){
+  if(m.k===1)return nm(P)+" adds a piece on "+cn(m.t)+".";
+  if(m.k===2)return nm(P)+" has no action and passes.";
+  return nm(P)+" "+(m.f===m.t?"selects "+cn(m.f):cn(m.f)+"–"+cn(m.t))+", fence "+en(m.e)+".";
+}
+function act(s,m){
+  var P=s.turn,b=s.b,f=s.f,st=s.st,lm={k:m.k,f:m.f,t:m.t,e:m.e,P:P};
+  if(m.k===2){var ns={b:b,f:f,st:st,turn:1-P,w:-1,R:s.R,ps:s.ps+1,lm:s.lm,ev:mtext(P,m),FI:s.FI};if(ns.ps>=2)finish(ns);return ns}
+  b=b.slice();
+  if(m.k===1){b[m.t]=P+1;st=st.slice();st[P]--}
+  else{f=f.slice();b[m.f]=0;b[m.t]=P+1;f[m.e]=1}
+  return mk(b,f,st,1-P,lm,mtext(P,m));
+}
+// after a real move: if the player to move has no action, pass (twice in a row ends the game)
+function settle(ns){
+  var k=0;
+  while(ns.w<0&&!gen(ns).length&&k<2){var t=ns.ev;ns=act(ns,{k:2});ns.ev=t+" "+ns.ev;ns.lm=ns.lm;k++}
+  return ns;
+}
+
+/* ================================ 2. ENGINE ================================ */
+// Static evaluation from White's point of view: closed areas, plus the open area split by who reaches each square
+// in fewer moves (straight slides through empty squares, fences block), ties broken by plain step distance.
+var AIW={OPEN:.85,STEP:.25,MOB:.03};
+var DA=[new Int8Array(NC),new Int8Array(NC)],DS=[new Int8Array(NC),new Int8Array(NC)],QU=new Int8Array(NC);
+function slideDist(s,P,D,S){
+  var b=s.b,f=s.f,lab=s.R.lab,o=s.R.open,h=0,n=0,c,d,k,nx,v,mob=0;D.fill(99);S.fill(99);
+  for(c=0;c<NC;c++)if(b[c]===P+1&&lab[c]===o){D[c]=0;S[c]=0;QU[n++]=c}
+  var n0=n;
+  while(h<n){c=QU[h++];v=D[c]+1;
+    for(d=0;d<4;d++){nx=c;while(true){k=nx*4+d;if(NB[k]<0||f[ED[k]]||b[NB[k]])break;nx=NB[k];if(h<=n0)mob++;if(D[nx]>v){D[nx]=v;QU[n++]=nx}}}}
+  h=0;n=0;for(c=0;c<NC;c++)if(S[c]===0)QU[n++]=c;
+  while(h<n){c=QU[h++];v=S[c]+1;for(d=0;d<4;d++){k=c*4+d;nx=NB[k];if(nx>=0&&!f[ED[k]]&&!b[nx]&&S[nx]>v){S[nx]=v;QU[n++]=nx}}}
+  return mob;
+}
+function ev(s){
+  var R=s.R,e=R.sc[0]-R.sc[1],c,a,z;
+  if(R.open<0)return e;
+  var m0=slideDist(s,0,DA[0],DS[0]),m1=slideDist(s,1,DA[1],DS[1]),t=0;
+  for(c=0;c<NC;c++)if(R.lab[c]===R.open){
+    a=DA[0][c];z=DA[1][c];
+    if(a<z)t+=1;else if(z<a)t-=1;
+    else if(a<99){a=DS[0][c];z=DS[1][c];if(a<z)t+=AIW.STEP;else if(z<a)t-=AIW.STEP}
+  }
+  return e+AIW.OPEN*t+AIW.MOB*(m0-m1);
+}
+var BEAM=[0,20,14,8],NOISE=[0,3,.3,.05];   // BEAM: [-, Hard root, Medium root, inner nodes]
+function term(ns,d,P){if(ns.w===2)return 0;var g=Math.abs(ns.R.sc[0]-ns.R.sc[1]);return (ns.w===P?1:-1)*(1000+g+d)}
+function val1(ns,P){return ns.w>=0?term(ns,0,P):(P===0?1:-1)*ev(ns)}
+function kids(s){var ms=gen(s);if(!ms.length)return[{k:2,ns:act(s,{k:2})}];ms.forEach(function(m){m.ns=act(s,m)});return ms}
+function nega(s,d,al,be){
+  if(HDL&&Date.now()>HDL)throw HTO;
+  if(s.w>=0)return term(s,d,s.turn);
+  if(d===0)return (s.turn===0?1:-1)*ev(s);
+  var ms=kids(s),best=-1e9,P=s.turn,i,v;
+  ms.forEach(function(m){m.v=val1(m.ns,P)});
+  if(d===1){ms.forEach(function(m){if(m.v>best)best=m.v});return best}
+  ms.sort(function(a,b){return b.v-a.v});ms=ms.slice(0,BEAM[3]);
+  for(i=0;i<ms.length;i++){v=child(ms[i].ns,d-1,al,be,P);if(v>best)best=v;if(best>al)al=best;if(al>=be)break}
+  return best;
+}
+function child(ns,d,al,be,P){return ns.w>=0?term(ns,d,P):-nega(ns,d,-be,-al)}
+function aiMove(s,lvIn,T){
+  HT0=Date.now();
+  var ms=gen(s),lv=lvIn||+$("level").value,P=s.turn,best=-1e9,pick=null,i,v;
+  if(!ms.length)return null;
+  ms.forEach(function(m){m.ns=act(s,m);m.v=val1(m.ns,P)+Math.random()*.2});
+  for(i=0;i<ms.length;i++)if(ms[i].ns.w===P&&ms[i].v>=1000)return ms[i];   // a move that wins right now
+  if(lv===1){ms.forEach(function(m){m.v+=Math.random()*NOISE[1]});ms.sort(function(a,b){return b.v-a.v});return ms[0]}
+  ms.sort(function(a,b){return b.v-a.v});ms=ms.slice(0,lv===3?BEAM[1]:BEAM[2]);
+  for(i=0;i<ms.length;i++){
+    v=child(ms[i].ns,1,-1e9,1e9,P)+Math.random()*NOISE[lv];
+    if(v>best){best=v;pick=ms[i]}
+  }
+  // deeper searches while time allows: Medium up to 1.5 s and three plies in all, Hard up to the "Hard time (s)" box
+  pick=hardDeepen(ms,function(m,d){return child(m.ns,d,-1e9,1e9,P)+Math.random()*NOISE[lv]},1,pick,lv===3?9:2,lv===3?T:Math.min(T||1500,1500));
+  return pick;
+}
+var sim=null,LOCK=["hcap","mode","side","level","hardT","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast"],SIMT=700;
+function runSim(){   // computer vs computer, to look for first/second-player advantage
+  if(sim){sim.stop=true;return}
+  var CAP=300,me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
+      done=0,w=[0,0,0],un=0,g=newState(),plies=0,lv=+$("level").value,lvName=$("level").options[$("level").selectedIndex].text,nmz=GAME.sides.map(function(x){return x.name}),pts=[0,0];
+  LOCK.forEach(function(i){$(i).disabled=true});
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function fin(stopped){
+    sim=null;$("sim").textContent="Simulation";
+    ["hcap","mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";
+    var mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
+    var fin=done-un;
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games at "+lvName+" level (computer vs computer"+(lv===3?", Hard thinking "+SIMT/1000+" s per move":"")+"), first "+RND+" moves random.\n"+
+      "First player ("+nmz[0]+") won "+pc(w[0])+" ("+w[0]+" games, margin ±"+mg+" points at 95% confidence). Second player ("+nmz[1]+") won "+pc(w[1])+" ("+w[1]+" games)."+(w[2]?" Draws: "+w[2]+".":"")+(un?" Unfinished: "+un+".":"")+
+      (fin?"\nAverage final area: "+nmz[0]+" "+(pts[0]/fin).toFixed(1)+", "+nmz[1]+" "+(pts[1]/fin).toFixed(1)+".":"");
+    render();
+  }
+  function stepSim(){
+    if(me.stop){fin(true);return}
+    var t0=Date.now(),m,ms;
+    while(Date.now()-t0<40){
+      if(g.w>=0||plies>=CAP){
+        if(g.w>=0){w[g.w]++;pts[0]+=g.R.sc[0];pts[1]+=g.R.sc[1]}else un++;
+        done++;g=newState();plies=0;
+        if(done>=TOTALG){fin(false);return}
+        continue;
+      }
+      if(plies<RND){ms=gen(g);m=ms[Math.floor(Math.random()*ms.length)]}
+      else m=aiMove(g,lv,SIMT);
+      if(!m){g=settle(g);if(g.w<0)g.w=2;continue}
+      g=settle(act(g,m));plies++;
+    }
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG;
+    setTimeout(stepSim,0);
+  }
+  stepSim();
+}
+
+/* =============================== 3. INTERFACE =============================== */
+var hist,redo=[],view=null,over,busy,note="",sel=-1,dst=-1;   // view: null = live position, otherwise the index being reviewed
+var GREEN="#2e9e4f",GOLD="#e0a800";
+var WOOD={base:"#e3ac70",flat:"#e6b077",hi:"#f3cd98",lit:"#eebe85",shade:"#c98e53",dark:"#bb7f45",frame:"#dfa868",frameHi:"#f0c58e",frameLo:"#b8783f",ink:"#7a4a1f"};
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}   // every position, including those that can still be redone
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function clr(){sel=-1;dst=-1;note=""}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;clr();render();
+}
+// Undo/Redo while reviewing: leave review and play on from the reviewed position (in computer mode, from the nearest position where it is the human's turn)
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if($("mode").value==="ai"){
+    j=k;while(j>=0&&j<Ln.length&&Ln[j].w<0&&Ln[j].turn!==+$("side").value)j+=dir;
+    if(j>=0&&j<Ln.length)k=j;
+  }
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;clr();over=false;render();maybeAI();
+}
+function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").value}
+function start(){
+  HC=+$("hcap").value;
+  $("gsub").textContent=GAME.subtitle();
+  hist=[newState()];redo=[];view=null;clr();$("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI();
+}
+function cx(c){return c%W+.5}
+function cy(c){return (c-c%W)/W+.5}
+function sq(c,ins,attrs){var x=c%W,y=(c-x)/W;return'<rect x="'+(x+ins)+'" y="'+(y+ins)+'" width="'+(1-2*ins)+'" height="'+(1-2*ins)+'" '+attrs+'/>'}
+function eseg(e,sh){   // endpoints of fence slot e, shortened by sh at each end
+  var a=EA[e],x=a%W,y=(a-x)/W;
+  return e<42?'x1="'+(x+1)+'" y1="'+(y+sh)+'" x2="'+(x+1)+'" y2="'+(y+1-sh)+'"':'x1="'+(x+sh)+'" y1="'+(y+1)+'" x2="'+(x+1-sh)+'" y2="'+(y+1)+'"';
+}
+function rod(e,op){   // a black wooden rod lying on the line
+  return'<g opacity="'+(op||1)+'"><line '+eseg(e,.1)+' stroke="#000" stroke-opacity=".28" stroke-width=".15" stroke-linecap="round" transform="translate(.03 .05)"/>'+
+    '<line '+eseg(e,.1)+' stroke="#1b1b1d" stroke-width=".14" stroke-linecap="round"/>'+
+    '<line '+eseg(e,.13)+' stroke="#58585e" stroke-width=".035" stroke-linecap="round" transform="translate(-.025 -.025)"/></g>';
+}
+function pawn(c,q){   // a peg pawn seen slightly from the side, standing on square c
+  var x=cx(c),y=cy(c)+.3,g="url(#pg"+q+")",L=GAME.sides[q].line;
+  return'<g transform="translate('+x+' '+y+')">'+
+    '<ellipse cx=".05" cy=".02" rx=".27" ry=".09" fill="#000" fill-opacity=".28"/>'+
+    '<path d="M-.22 0C-.25 -.1 -.17 -.2 -.12 -.3C-.09 -.36 -.08 -.4 -.08 -.44H.08C.08 -.4 .09 -.36 .12 -.3C.17 -.2 .25 -.1 .22 0A.22 .07 0 0 1 -.22 0Z" fill="'+g+'" stroke="'+L+'" stroke-width=".012"/>'+
+    '<ellipse cx="0" cy="-.45" rx=".22" ry=".065" fill="'+g+'" stroke="'+L+'" stroke-width=".012"/>'+
+    '<path d="M-.13 -.48C-.13 -.57 -.06 -.63 0 -.65C.06 -.63 .13 -.57 .13 -.48A.13 .04 0 0 1 -.13 -.48Z" fill="'+g+'" stroke="'+L+'" stroke-width=".012"/>'+
+    '<circle cx="0" cy="-.66" r=".02" fill="'+GAME.sides[q].mid+'" stroke="'+L+'" stroke-width=".01"/>'+
+    '<path d="M-.14 -.08C-.14 -.18 -.1 -.27 -.07 -.36" stroke="#fff" stroke-opacity=".45" stroke-width=".03" fill="none" stroke-linecap="round"/></g>';
+}
+function boardSvg(){
+  var h=[],x,y,c,b=.17;
+  h.push('<defs><filter id="grain" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".35 7" numOctaves="2" seed="7"/>'+
+    '<feColorMatrix values="0 0 0 0 .55  0 0 0 0 .32  0 0 0 0 .12  0 0 0 -1.6 1.05"/></filter>');
+  GAME.sides.forEach(function(sd,q){h.push('<linearGradient id="pg'+q+'" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="'+sd.lo+'"/><stop offset=".3" stop-color="'+sd.hi+'"/><stop offset=".55" stop-color="'+sd.mid+'"/><stop offset="1" stop-color="'+sd.lo+'"/></linearGradient>')});
+  h.push('</defs>');
+  // frame with a bevelled inner rim
+  h.push('<rect x="-.72" y="-.72" width="'+(W+1.44)+'" height="'+(W+1.44)+'" rx=".12" fill="'+WOOD.frameLo+'"/>');
+  h.push('<rect x="-.68" y="-.68" width="'+(W+1.36)+'" height="'+(W+1.36)+'" rx=".1" fill="'+WOOD.frame+'"/>');
+  var o=-.16,O=W+.16;
+  h.push('<polygon points="'+o+','+o+' '+O+','+o+' '+W+',0 0,0" fill="'+WOOD.dark+'"/><polygon points="'+o+','+o+' 0,0 0,'+W+' '+o+','+O+'" fill="'+WOOD.shade+'"/>');
+  h.push('<polygon points="'+o+','+O+' 0,'+W+' '+W+','+W+' '+O+','+O+'" fill="'+WOOD.hi+'"/><polygon points="'+O+','+o+' '+O+','+O+' '+W+','+W+' '+W+',0" fill="'+WOOD.lit+'"/>');
+  // carved squares: flat centre, four bevels lit from the upper left (the far walls of each hollow catch the light)
+  for(c=0;c<NC;c++){x=c%W;y=(c-x)/W;
+    h.push('<rect x="'+x+'" y="'+y+'" width="1" height="1" fill="'+WOOD.flat+'"/>');
+    h.push('<polygon points="'+x+','+y+' '+(x+1)+','+y+' '+(x+1-b)+','+(y+b)+' '+(x+b)+','+(y+b)+'" fill="'+WOOD.dark+'"/>');
+    h.push('<polygon points="'+x+','+y+' '+(x+b)+','+(y+b)+' '+(x+b)+','+(y+1-b)+' '+x+','+(y+1)+'" fill="'+WOOD.shade+'"/>');
+    h.push('<polygon points="'+x+','+(y+1)+' '+(x+b)+','+(y+1-b)+' '+(x+1-b)+','+(y+1-b)+' '+(x+1)+','+(y+1)+'" fill="'+WOOD.hi+'"/>');
+    h.push('<polygon points="'+(x+1)+','+y+' '+(x+1)+','+(y+1)+' '+(x+1-b)+','+(y+1-b)+' '+(x+1-b)+','+(y+b)+'" fill="'+WOOD.lit+'"/>');
+  }
+  h.push('<rect x="-.72" y="-.72" width="'+(W+1.44)+'" height="'+(W+1.44)+'" rx=".12" filter="url(#grain)" opacity=".5" pointer-events="none"/>');
+  (function(){   // coordinates: letters = columns (top and bottom), numbers = rows (left and right), row 1 at the bottom
+    function lab(x,y,t){h.push('<text x="'+x+'" y="'+y+'" font-size=".3" font-weight="600" text-anchor="middle" dominant-baseline="central" fill="'+WOOD.ink+'" fill-opacity=".8" pointer-events="none">'+t+'</text>')}
+    for(var k=0;k<W;k++){var Lt=String.fromCharCode(97+k);lab(k+.5,-.44,Lt);lab(k+.5,W+.44,Lt);lab(-.44,k+.5,W-k);lab(W+.44,k+.5,W-k)}
+  })();
+  return h.join("");
+}
+var BOARD=null;
+function render(){
+  var br=browsing(),s=shown(),sd=GAME.sides,h=[],P=s.turn,i,c,e,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,M=.8,HL=$("showHL").checked,R=s.R;
+  over=s.w>=0;
+  var canAct=!br&&!over&&humanTurn()&&!busy;
+  if(!canAct){sel=-1;dst=-1}
+  if(!BOARD)BOARD=boardSvg();
+  h.push('<svg viewBox="'+(-M)+' '+(-M)+' '+(W+2*M)+' '+(W+2*M)+'" role="img" aria-label="Fendo board">');
+  h.push(BOARD);
+  // closed areas tinted in the owner's colour
+  if(HL){var own=[];for(c=0;c<NC;c++)if(s.b[c]&&R.lab[c]!==R.open)own[R.lab[c]]=s.b[c]-1;
+    for(c=0;c<NC;c++)if(R.lab[c]!==R.open&&own[R.lab[c]]!==undefined){var q=own[R.lab[c]];h.push(sq(c,0,'fill="'+sd[q].tint+'" fill-opacity="'+sd[q].tintO+'" pointer-events="none"'))}}
+  var lm=s.lm;
+  if(HL&&lm){
+    if(lm.k===0&&lm.f!==lm.t)h.push(sq(lm.f,.09,'fill="none" stroke="'+GOLD+'" stroke-width=".06" stroke-dasharray=".13 .09"'));
+    h.push(sq(lm.t,.06,'fill="none" stroke="'+GOLD+'" stroke-width=".09"'));
+    if(lm.k===0)h.push('<line '+eseg(lm.e,.04)+' stroke="'+GOLD+'" stroke-width=".3" stroke-linecap="round"/>');
+  }
+  // selection markers under the pieces
+  var MT=null,AT=[];
+  if(canAct&&sel>=0)MT=moveTargets(s,sel);
+  if(canAct&&sel<0)AT=addTargets(s,P);
+  if(HL&&canAct){
+    if(sel>=0)h.push('<circle cx="'+cx(sel)+'" cy="'+cy(sel)+'" r=".42" fill="none" stroke="'+GREEN+'" stroke-width=".07"'+(dst>=0&&dst!==sel?' stroke-dasharray=".12 .09"':'')+'/>');
+    if(dst>=0&&dst!==sel)h.push('<circle cx="'+cx(dst)+'" cy="'+cy(dst)+'" r=".42" fill="none" stroke="'+GREEN+'" stroke-width=".07"/>');
+    AT.forEach(function(t){h.push('<circle cx="'+cx(t)+'" cy="'+cy(t)+'" r=".14" fill="none" stroke="'+GREEN+'" stroke-width=".04" stroke-opacity=".7" pointer-events="none"/>')});
+  }
+  // fences
+  for(e=0;e<NE;e++)if(s.f[e])h.push(rod(e));
+  // pieces (the selected piece is drawn on its target square while a fence is being chosen)
+  for(c=0;c<NC;c++){var v=s.b[c];if(!v)continue;if(dst>=0&&c===sel)continue;h.push(pawn(c,v-1))}
+  if(dst>=0)h.push(pawn(dst,P));
+  if(HL&&canAct&&sel>=0&&dst<0)for(var t in MT)if(+t!==sel)h.push('<circle cx="'+cx(+t)+'" cy="'+cy(+t)+'" r=".12" fill="'+GREEN+'" fill-opacity=".8" pointer-events="none"/>');
+  for(c=0;c<NC;c++)h.push('<g class="sl" data-i="'+c+'">'+sq(c,0,'fill="#000" fill-opacity="0"')+'</g>');
+  // fence choices around the chosen square, with a hover preview of the rod
+  if(canAct&&dst>=0&&MT&&MT[dst])MT[dst].forEach(function(e){
+    var a=EA[e],x=a%W,y=(a-x)/W,hz=e>=42,rx=hz?x+.08:x+1-.2,ry=hz?y+1-.2:y+.08,rw=hz?.84:.4,rh=hz?.4:.84;
+    h.push('<g class="sl" data-e="'+e+'">'+(HL?'<line '+eseg(e,.12)+' stroke="'+GREEN+'" stroke-width=".11" stroke-opacity=".75" stroke-linecap="round"/>':'')+
+      '<g class="pv">'+rod(e)+'</g><rect x="'+rx+'" y="'+ry+'" width="'+rw+'" height="'+rh+'" fill="#000" fill-opacity="0"/></g>');
+  });
+  h.push('</svg>');
+  $("board").innerHTML=h.join("");
+  var names=sd.map(function(x){return x.name}),st;
+  for(i=0;i<2;i++){var tt=GAME.stats(s,i);$("s"+i).textContent=tt.big;$("d"+i).textContent=tt.text;
+    $("p"+i).className="pl"+(!over&&s.turn===i?" on":"")}
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)st="Game over: "+(s.w===2?"draw, "+R.sc[0]+"–"+R.sc[1]+".":names[s.w]+" wins "+Math.max(R.sc[0],R.sc[1])+"–"+Math.min(R.sc[0],R.sc[1])+".");
+  else if(!humanTurn())st=names[P]+" to move (computer thinking…)";
+  else if(dst>=0)st=names[P]+": build a fence beside "+cn(dst)+" (click the piece to go back).";
+  else if(sel>=0)st=names[P]+": move the piece on "+cn(sel)+", or click it again to build a fence without moving.";
+  else st=names[P]+" to move: select a piece in the open area"+(s.st[P]>0?", or add a piece from stock":"")+".";
+  $("status").textContent=st;
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT;
+}
+function play(ns){hist.push(settle(ns));redo=[];clr();render();maybeAI()}
+function clickEdge(e){
+  if(over||busy||browsing()||!humanTurn()||dst<0)return;
+  var s=cur();
+  if(moveTargets(s,sel)[dst].indexOf(e)>=0){play(act(s,{k:0,f:sel,t:dst,e:e}));return}
+  note="A fence cannot go there.";render();
+}
+function click(i){
+  if(over||busy||browsing()||!humanTurn())return;
+  var s=cur(),P=s.turn,b=s.b,MT;note="";
+  if(dst>=0){   // choosing a fence: a click on the piece goes back, anything else cancels
+    if(i===dst)dst=-1;else{sel=-1;dst=-1}
+    render();return;
+  }
+  if(sel>=0){
+    MT=moveTargets(s,sel);
+    if(i===sel){if(MT[sel])dst=sel;else note="No fence can be built beside "+cn(sel)+": move the piece first.";}
+    else if(MT[i])dst=i;
+    else if(b[i]===P+1)return selectPiece(s,i);
+    else{if(!b[i]){var bb=s.b.slice();bb[sel]=0;note="The piece on "+cn(sel)+" cannot go to "+cn(i)+(reach(bb,s.f,sel,[]).indexOf(i)>=0?": no fence could be built there.":".")}sel=-1}
+    render();return;
+  }
+  if(b[i]===P+1)return selectPiece(s,i);
+  if(!b[i]){
+    if(addTargets(s,P).indexOf(i)>=0){play(act(s,{k:1,t:i}));return}
+    note=s.st[P]<=0?"You have no pieces left in stock.":"A new piece must go on an empty square exactly one move away from one of your pieces in the open area.";
+  }else note="That is a "+GAME.sides[1-P].name+" piece.";
+  render();
+}
+function selectPiece(s,i){
+  if(s.R.lab[i]!==s.R.open)note="That piece owns a closed area and cannot be selected.";
+  else{var MT=moveTargets(s,i);if(!Object.keys(MT).length)note="That piece has no square where a fence could be built, so it cannot be selected.";else{sel=i;dst=-1}}
+  render();
+}
+function maybeAI(){
+  if(over||$("mode").value!=="ai"||cur().turn===+$("side").value)return;
+  busy=true;render();
+  setTimeout(function(){
+    var c=cur(),m=aiMove(c);busy=false;
+    if(m){hist.push(settle(act(c,m)));redo=[]}else{hist.push(settle(c))}
+    render();maybeAI();
+  },60);
+}
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+function li(x){return"<li>"+(typeof x==="string"?x:x.t+"<ul>"+x.sub.map(li).join("")+"</ul>")+"</li>"}
+$("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+$("side").innerHTML=GAME.sides.map(function(x,i){return'<option value="'+i+'">You are '+x.name+(i?"":" (first)")+'</option>'}).join("");
+for(var i=0;i<2;i++)$("n"+i).textContent=GAME.sides[i].name;
+$("board").onclick=function(e){var t=e.target.closest("[data-e]");if(t){clickEdge(+t.getAttribute("data-e"));return}t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
+$("new").onclick=start;$("sim").onclick=runSim;$("showHL").onchange=render;
+$("mode").onchange=$("side").onchange=$("hcap").onchange=start;
+function aiSide(){return $("mode").value==="ai"&&cur().turn!==+$("side").value}
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  hist.push(redo.pop());
+  while(redo.length&&aiSide())hist.push(redo.pop());
+  clr();render();
+};
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;clr();render();maybeAI();
+};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+start();
+})();
+
+document.getElementById("hardT").onchange=function(){this.value=hardSecs()};
+</script>
+</body>
+</html>
