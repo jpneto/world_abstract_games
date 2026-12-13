@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Nonaga</title>
+<meta name="claude:search" content="Nonaga is an abstract strategy board game played in the browser against other people or the computer at Easy, Medium or Hard level. Click pieces or cells on the board to move; the page shows the rules, board coordinates, move history with undo and redo, and a computer-vs-computer simulation tool.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--cell:#dfe3cf;--edge:#b9bfa3;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1080px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:860px){.layout{grid-template-columns:minmax(0,600px) minmax(300px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:100%;max-width:600px;margin:0 auto;touch-action:manipulation}
+#board .hit{cursor:pointer}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend">A turn has two parts. Click one of your pawns, then the green dot where it slides to (it always slides as far as it can). Then click a free disc with a green ring to pick it up, and a dashed green circle to put it down; click the lifted disc again to choose another. Column letters run along the slanted lines, down to the right. Gold marks the last turn: a dashed circle where the pawn and the disc came from, a solid ring where they arrived. The disc with the gold ring was just moved, so it may not be taken this turn. Untick Show highlights to see only the discs and pawns.</p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <label class="f" title="Maximum thinking time per move for the Hard level, 1 to 60 seconds">Hard time (s) <input id="hardT" type="number" min="1" max="60" step="1" value="5"></label>
+  <select id="side" aria-label="Your side"></select>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+  <label class="f"><input type="checkbox" id="showHL" checked> Show highlights</label>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="status" aria-live="polite"></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening moves <input id="simR" type="number" min="0" max="20" value="4"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+// the Hard level's thinking time comes from the "Hard time (s)" box: 1 to 60 seconds (an empty or invalid box means 5)
+function hardSecs(){var e=document.getElementById("hardT"),v=e?parseFloat(e.value):5;if(!isFinite(v))v=5;return Math.max(1,Math.min(60,v))}
+function hardMs(){return hardSecs()*1000-300}   // 0.3 s kept back for drawing the move
+var HDL=0,HT0=0,HTO={};   // Hard: deadline and start time of the extra, deeper search
+function hardDeepen(L,f,d0,pick,dmax){   // Hard: after the normal search (depth d0), search one ply deeper at a time while the "Hard time (s)" box allows
+  var T=hardMs(),d,i,v,b,bp;HDL=HT0+T;
+  try{for(d=d0+1;d<=(dmax||d0+12);d++){
+      if(Date.now()-HT0>T/3)break;   // the next depth would not finish in time
+      b=-1e9;bp=null;
+      for(i=0;i<L.length;i++){v=f(L[i],d);if(v>b){b=v;bp=L[i]}}
+      pick=bp}}
+  catch(e){if(e!==HTO)throw e}
+  HDL=0;return pick}
+
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - Nonaga rules, hex lattice geometry, pawn slides, disc relocation, move generation
+   2. ENGINE           - alpha-beta (beam-limited) computer opponent, simulations
+   3. INTERFACE        - SVG board, click handling, controls
+   Lattice: axial hex coordinates (q,r), pointy-top discs in horizontal rows, r grows southwards.
+   Cell c = (r+OFF)*G + (q+OFF); only cells with max(|q|,|r|,|q+r|) <= RMAX are on the table (the field
+   may drift, so the table is much larger than the 19 discs). Column letters follow q (slanted columns),
+   row numbers follow r (row 1 in the south); the centre disc of the start is j10.
+   A move is {f,t: pawn from/to (or -1), rf,rt: disc taken from/put on (or -1)}; one whole turn is one history step.
+   A state is {d:discs (1 = disc), tk:[[3 pawn cells of side 0],[side 1]], lock:disc that may not be taken now (-1 none),
+               turn, w:winner (-1 none, 0 or 1), mv:last move, ev:text}.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var RMAX=9,OFF=10,G=21,NC=G*G,KEEP=1;   // KEEP: removing a disc must leave the field in one piece
+var DQ=[1,1,0,-1,-1,0],DR=[0,-1,-1,0,1,1];   // E, NE, NW, W, SW, SE (circular order)
+var DO=DQ.map(function(q,k){return DR[k]*G+q});
+var VAL=new Uint8Array(NC),CQ=new Int8Array(NC),CR=new Int8Array(NC),NB=[],ADJ={};
+(function(){for(var c=0;c<NC;c++){var q=c%G-OFF,r=Math.floor(c/G)-OFF;CQ[c]=q;CR[c]=r;
+  VAL[c]=Math.max(Math.abs(q),Math.abs(r),Math.abs(q+r))<=RMAX?1:0}
+  for(c=0;c<NC;c++){NB[c]=[];if(VAL[c])for(var k=0;k<6;k++)NB[c].push(c+DO[k])}
+  DO.forEach(function(o){ADJ[o]=1})})();
+function cell(q,r){return (r+OFF)*G+q+OFF}
+function px(c){return CQ[c]+CR[c]/2}
+function py(c){return CR[c]*0.8660254}
+function cn(c){return String.fromCharCode(97+CQ[c]+RMAX)+(RMAX+1-CR[c])}
+var GAME={
+  title:"Nonaga",
+  subtitle:function(){return "Viktor Bautista i Roca’s game of moving islands (2017). 19 discs, three pawns each. Slide a pawn, then move a disc; the first to bring all three pawns together wins."},
+  sides:[{name:"Red",top:"#e0342c",body:"#c21f1b",dark:"#7d0f0d"},{name:"Black",top:"#3a3836",body:"#1d1c1b",dark:"#000"}],
+  rules:[
+  {h:"Setup",items:[
+    "19 round wooden discs are laid side by side in a hexagon (rows of 3, 4, 5, 4 and 3). Each player has three pawns, Red or Black.",
+    "The pawns start on the six corner discs, alternating Red and Black. Red moves first."]},
+  {h:"A turn",items:[
+    "1. Move a pawn: slide one of your pawns in a straight line in any of the six directions. It always slides as far as it can, stopping only at the edge of the field (where the next spot has no disc) or just before another pawn. It may not jump gaps or pawns.",
+    "2. Move a disc: then take one free disc (with no pawn on it) from the edge of the field and put it somewhere else.",
+    {t:"Which disc may be taken:",sub:[
+      "It must be able to slide out flat without pushing another disc, that is, it must have two neighbouring empty spots side by side.",
+      "It may not be the disc your opponent has just moved (gold ring).",
+      "The remaining discs must stay in one piece: a disc whose removal would split the field in two may not be taken."]},
+    {t:"Where it may go:",sub:[
+      "To any other empty spot where it touches at least two discs.",
+      "Taking a disc may leave another disc touching only one neighbour; that is allowed."]},
+    "If no pawn of yours can move, you skip straight to moving a disc; if no disc may be taken, your turn ends after the pawn move. The discs may wander across the table; this page keeps them within a big hexagon 9 spots from the start centre, a limit real play never reaches."]},
+  {h:"Winning",items:[
+    "You win the moment your three pawns stand on discs that touch each other: in a straight line, a bent line (tick) or a triangle. The game ends right after that pawn move, without moving a disc.",
+    "The rules give no draw; the simulation stops games at 200 turns and counts them as unfinished."]}],
+  stats:function(s,i){var t=s.tk[i],p=(adj(t[0],t[1])?1:0)+(adj(t[0],t[2])?1:0)+(adj(t[1],t[2])?1:0);
+    return{big:p>=2?3:p===1?2:1,text:"· pawns together:"}},
+  describe:function(s){return s.ev||""}
+};
+function adj(a,b){return !!ADJ[b-a]}
+function linked(t){return (adj(t[0],t[1])?1:0)+(adj(t[0],t[2])?1:0)+(adj(t[1],t[2])?1:0)>=2}
+function newState(){
+  var d=new Uint8Array(NC),q,r;
+  for(r=-2;r<=2;r++)for(q=-2;q<=2;q++)if(Math.abs(q+r)<=2)d[cell(q,r)]=1;
+  return{d:d,tk:[[cell(0,-2),cell(2,0),cell(-2,2)],[cell(2,-2),cell(0,2),cell(-2,0)]],lock:-1,turn:0,w:-1,mv:null,ev:""};
+}
+// ---- mutable working board, shared by the move generator and the engine
+var D=new Uint8Array(NC),T=new Uint8Array(NC),TK=[[0,0,0],[0,0,0]],LK=-1,NDISC=19;
+var STAMP=new Int32Array(NC),SN=1,BQ=new Int16Array(NC);
+function load(s){D.set(s.d);T.fill(0);for(var p=0;p<2;p++)for(var i=0;i<3;i++){TK[p][i]=s.tk[p][i];T[s.tk[p][i]]=p+1}LK=s.lock}
+function slides(c,out){   // every cell the pawn on c can slide to (one per direction at most)
+  for(var k=0;k<6;k++){var o=DO[k],x=c,n=x+o;
+    while(D[n]&&!T[n]){x=n;n=x+o}
+    if(x!==c)out.push(x)}
+  return out;
+}
+function gap(c){for(var k=0;k<6;k++)if(!D[c+DO[k]]&&!D[c+DO[(k+1)%6]])return true;return false}
+function whole(c){   // are the discs other than c still one connected field?
+  SN++;var s=-1,h,t=0,n,k,x;
+  for(k=0;k<6;k++)if(D[c+DO[k]]){s=c+DO[k];break}
+  if(s<0)return true;
+  STAMP[c]=SN;STAMP[s]=SN;BQ[t++]=s;
+  for(h=0;h<t;h++){x=BQ[h];for(k=0;k<6;k++){n=x+DO[k];if(D[n]&&STAMP[n]!==SN){STAMP[n]=SN;BQ[t++]=n}}}
+  return t===NDISC-1;
+}
+function canTake(c){return D[c]&&!T[c]&&c!==LK&&gap(c)&&(!KEEP||whole(c))}
+function takeable(){var out=[];for(var c=0;c<NC;c++)if(D[c]&&canTake(c))out.push(c);return out}
+function spots(rf){   // with disc rf lifted: empty spots touching at least two discs
+  SN++;var out=[],c,k,n,m,j;
+  for(c=0;c<NC;c++)if(D[c])for(k=0;k<6;k++){n=c+DO[k];
+    if(D[n]||n===rf||!VAL[n]||STAMP[n]===SN)continue;STAMP[n]=SN;
+    for(m=0,j=0;j<6;j++)if(D[n+DO[j]])m++;
+    if(m>=2)out.push(n)}
+  return out;
+}
+function movePawn(P,f,t){var a=TK[P];T[f]=0;T[t]=P+1;a[a.indexOf(f)]=t}
+// all whole-turn moves of player P on the working board; a pawn move that wins ends the turn at once
+function gen(P){
+  var out=[],f,t,ds,i,j,R,k,S,x,any=false,tk=TK[P].slice();
+  function discs(f,t){
+    R=takeable();
+    if(!R.length){out.push({f:f,t:t,rf:-1,rt:-1});return}
+    for(k=0;k<R.length;k++){D[R[k]]=0;S=spots(R[k]);D[R[k]]=1;
+      for(x=0;x<S.length;x++)out.push({f:f,t:t,rf:R[k],rt:S[x]})}
+  }
+  for(i=0;i<3;i++){f=tk[i];ds=slides(f,[]);
+    for(j=0;j<ds.length;j++){t=ds[j];any=true;movePawn(P,f,t);
+      if(linked(TK[P]))out.push({f:f,t:t,rf:-1,rt:-1,win:1});else discs(f,t);
+      movePawn(P,t,f)}}
+  if(!any)discs(-1,-1);
+  return out;
+}
+function make(m,P){
+  var u=LK;if(m.f>=0)movePawn(P,m.f,m.t);
+  if(m.rf>=0){D[m.rf]=0;D[m.rt]=1}
+  LK=m.rf>=0?m.rt:-1;return u;
+}
+function unmake(m,P,u){if(m.rf>=0){D[m.rt]=0;D[m.rf]=1}if(m.f>=0)movePawn(P,m.t,m.f);LK=u}
+function snap(P,mv,txt){return{d:D.slice(),tk:[TK[0].slice(),TK[1].slice()],lock:LK,turn:P,w:-1,mv:mv,ev:txt}}
+function nameOf(P){return GAME.sides[P].name}
+function moveText(P,m){
+  var t=nameOf(P)+(m.f>=0?" slid a pawn "+cn(m.f)+"–"+cn(m.t):" could not move a pawn");
+  if(m.win)return t+" and joins all three pawns: "+nameOf(P)+" wins!";
+  return t+(m.rf>=0?" and moved the disc "+cn(m.rf)+" to "+cn(m.rt)+".":(m.f>=0?"; no disc could be taken.":"."));
+}
+function apply(s,m){   // the state after whole-turn move m
+  load(s);var P=s.turn;make(m,P);
+  var ns=snap(1-P,{f:m.f,t:m.t,rf:m.rf,rt:m.rt,by:P},moveText(P,m));
+  if(m.f>=0&&linked(TK[P])){ns.w=P;ns.turn=P}
+  return ns;
+}
+function legal(s){if(s.w>=0)return[];load(s);return gen(s.turn)}
+
+/* ================================ 2. ENGINE ================================ */
+var AIW={TH:70,PR:14,DS:5};   // weights: open winning slide (threat), touching pair, pairwise distance
+function hd(a,b){var q=CQ[a]-CQ[b],r=CR[a]-CR[b];return (Math.abs(q)+Math.abs(r)+Math.abs(q+r))/2}
+var SL=[];
+function wins1(P){   // how many pawn slides would join P's three pawns right now
+  var a=TK[P],n=0,i,j,f,o;
+  for(i=0;i<3;i++){f=a[i];SL.length=0;slides(f,SL);
+    for(j=0;j<SL.length;j++){a[i]=SL[j];if(linked(a))n++}a[i]=f}
+  return n;
+}
+function pos(P){var a=TK[P];
+  return AIW.PR*((adj(a[0],a[1])?1:0)+(adj(a[0],a[2])?1:0)+(adj(a[1],a[2])?1:0))-AIW.DS*(hd(a[0],a[1])+hd(a[0],a[2])+hd(a[1],a[2]))}
+function ev(P){   // value for P, who is to move
+  if(wins1(P))return 900;
+  var O=1-P,w=wins1(O);
+  return pos(P)-pos(O)-AIW.TH*Math.min(w,3)+6;
+}
+var BEAM=[0,0,24,10,7],NOISE=[0,30,3,.5],MEDMS=2700,MEDD=2,WIN=1000;
+function nega(P,d,al,be){
+  if(HDL&&Date.now()>HDL)throw HTO;
+  if(wins1(P))return WIN+d;
+  if(d===0)return ev(P);
+  var ms=gen(P),best=-1e9,i,v,u,m,k;
+  if(!ms.length)return ev(P);
+  for(i=0;i<ms.length;i++){m=ms[i];u=make(m,P);m.v=-ev(1-P);unmake(m,P,u);if(m.v>best){best=m.v;if(d===1&&best>=be)return best}}
+  if(d===1)return best;
+  ms.sort(function(a,b){return b.v-a.v});k=d>2?BEAM[4]:BEAM[3];if(ms.length>k)ms.length=k;best=-1e9;
+  for(i=0;i<ms.length;i++){m=ms[i];u=make(m,P);v=-nega(1-P,d-1,-be,-al);unmake(m,P,u);
+    if(v>best)best=v;if(best>al)al=best;if(al>=be)break}
+  return best;
+}
+function rootVal(s,m,d){   // value of whole-turn move m for the player to move, searching d plies after it
+  load(s);var P=s.turn;make(m,P);return -nega(1-P,d,-1e9,1e9);
+}
+function aiMove(s){
+  HT0=Date.now();
+  var ms=legal(s),lv=+$("level").value,P=s.turn,best=-1e9,pick=null,i,v,u;
+  if(!ms.length)return null;
+  for(i=0;i<ms.length;i++)if(ms[i].win)return ms[i];    // a slide that wins right now
+  load(s);
+  for(i=0;i<ms.length;i++){u=make(ms[i],P);ms[i].v=-ev(1-P)+Math.random()*NOISE[lv];unmake(ms[i],P,u)}
+  ms.sort(function(a,b){return b.v-a.v});
+  if(lv===1)return ms[0];
+  ms=ms.slice(0,BEAM[2]);pick=ms[0];
+  HDL=HT0+MEDMS;
+  try{for(i=0;i<ms.length;i++){v=rootVal(s,ms[i],MEDD)+Math.random()*NOISE[lv];if(v>best){best=v;pick=ms[i]}}}
+  catch(e){if(e!==HTO)throw e}
+  HDL=0;
+  if(lv===3)pick=hardDeepen(ms,function(m,d){return rootVal(s,m,d)+Math.random()*NOISE[3]},MEDD,pick,7);
+  return pick;
+}
+var sim=null,LOCK=["mode","side","level","hardT","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast"];
+function runSim(){   // computer vs computer, to look for first/second-player advantage
+  if(sim){sim.stop=true;return}
+  var CAP=200,me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
+      done=0,w=[0,0,0],un=0,g=newState(),plies=0,lvName=$("level").options[$("level").selectedIndex].text,nm=GAME.sides.map(function(x){return x.name});
+  LOCK.forEach(function(i){$(i).disabled=true});
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function finish(stopped){
+    sim=null;$("sim").textContent="Simulation";
+    ["mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";
+    var mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games at "+lvName+" level (computer vs computer), first "+RND+" moves random.\n"+
+      "First player ("+nm[0]+") won "+pc(w[0])+" ("+w[0]+" games, margin ±"+mg+" points at 95% confidence). Second player ("+nm[1]+") won "+pc(w[1])+" ("+w[1]+" games)."+(un?" Unfinished after "+CAP+" turns: "+un+".":"");
+    render();
+  }
+  function stepSim(){
+    if(me.stop){finish(true);return}
+    var t0=Date.now(),m,ms;
+    while(Date.now()-t0<40){
+      if(g.w>=0||plies>=CAP){
+        if(g.w>=0)w[g.w]++;else un++;
+        done++;g=newState();plies=0;
+        if(done>=TOTALG){finish(false);return}
+        continue;
+      }
+      if(plies<RND){ms=legal(g);m=ms[Math.floor(Math.random()*ms.length)]}
+      else m=aiMove(g);
+      if(!m){g.w=2;continue}
+      g=apply(g,m);plies++;
+    }
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG;
+    setTimeout(stepSim,0);
+  }
+  stepSim();
+}
+
+/* =============================== 3. INTERFACE =============================== */
+var hist,redo=[],view=null,over,busy,note="";   // view: null = live position, otherwise the index being reviewed
+var ui={sel:-1,pend:null,lift:-1};   // this turn so far: selected pawn, pawn move made {f,t}, disc lifted
+var GREEN="#2fd46a",GOLD="#f2b705";
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}   // every position, including those that can still be redone
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function clearUI(){ui={sel:-1,pend:null,lift:-1}}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";clearUI();render();
+}
+// Undo/Redo while reviewing: leave review and play on from the reviewed position (in computer mode, from the nearest position where it is the human's turn)
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if($("mode").value==="ai"){
+    j=k;while(j>=0&&j<Ln.length&&Ln[j].w<0&&Ln[j].turn!==+$("side").value)j+=dir;
+    if(j>=0&&j<Ln.length)k=j;
+  }
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";over=false;clearUI();render();maybeAI();
+}
+function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").value}
+function start(){
+  $("gsub").textContent=GAME.subtitle();
+  hist=[newState()];redo=[];view=null;note="";clearUI();$("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI();
+}
+// working board for the turn in progress (pawn already moved, disc lifted); returns what the player may click
+function turnInfo(s){
+  load(s);var P=s.turn,r={P:P,dests:[],movers:[],take:[],spots:[]};
+  if(!ui.pend){
+    TK[P].forEach(function(c){if(slides(c,[]).length)r.movers.push(c)});
+    if(!r.movers.length){ui.pend={f:-1,t:-1}}
+    else{if(ui.sel>=0)r.dests=slides(ui.sel,[]);return r}
+  }
+  if(ui.pend.f>=0)movePawn(P,ui.pend.f,ui.pend.t);
+  r.take=takeable();
+  if(ui.lift>=0){D[ui.lift]=0;r.spots=spots(ui.lift);D[ui.lift]=1}
+  return r;
+}
+function bounds(s){   // the table area to show: the start hexagon's surroundings plus every disc and its neighbours
+  var x0=1e9,x1=-1e9,y0=1e9,y1=-1e9,r0=99,r1=-99,c,k;
+  function add(c){var x=px(c),y=py(c);if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;if(CR[c]<r0)r0=CR[c];if(CR[c]>r1)r1=CR[c]}
+  for(c=0;c<NC;c++)if(VAL[c]&&Math.max(Math.abs(CQ[c]),Math.abs(CR[c]),Math.abs(CQ[c]+CR[c]))<=3)add(c);
+  for(c=0;c<NC;c++)if(s.d[c]){add(c);for(k=0;k<6;k++)if(VAL[c+DO[k]])add(c+DO[k])}
+  return{x0:x0-.55,x1:x1+.55,y0:y0-.55,y1:y1+.55,r0:r0,r1:r1};
+}
+function render(){
+  var br=browsing(),s=shown(),sd=GAME.sides,h=[],P=s.turn,i,c,k,x,y,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,
+      HL=$("showHL").checked,canAct=!br&&s.w<0&&humanTurn()&&!busy&&!sim,mv=s.mv,inf=null;
+  over=s.w>=0;
+  if(canAct)inf=turnInfo(s);else load(s);
+  var B=bounds(s),M=.75,W=B.x1-B.x0,H=B.y1-B.y0,fs=.32;
+  h.push('<svg viewBox="'+(B.x0-M)+' '+(B.y0-M)+' '+(W+2*M)+' '+(H+2*M)+'" role="img" aria-label="Nonaga board">');
+  h.push('<defs><radialGradient id="felt" cx="50%" cy="45%" r="75%"><stop offset="0" stop-color="#18a9a3"/><stop offset="1" stop-color="#0d8580"/></radialGradient>'+
+    '<radialGradient id="wood" cx="40%" cy="35%" r="75%"><stop offset="0" stop-color="#fbefdc"/><stop offset=".7" stop-color="#efdcbd"/><stop offset="1" stop-color="#e3cba5"/></radialGradient>'+
+    sd.map(function(z,q){return '<linearGradient id="cy'+q+'" x1="0" x2="1"><stop offset="0" stop-color="'+z.dark+'"/><stop offset=".35" stop-color="'+z.body+'"/><stop offset=".6" stop-color="'+z.top+'"/><stop offset="1" stop-color="'+z.dark+'"/></linearGradient>'}).join("")+
+    '</defs>');
+  h.push('<rect x="'+B.x0+'" y="'+B.y0+'" width="'+W+'" height="'+H+'" rx=".35" fill="url(#felt)"/>');
+  // coordinates: row numbers left and right, slanted column letters top and bottom
+  (function(){
+    function lab(x,y,t){h.push('<text x="'+x.toFixed(3)+'" y="'+y.toFixed(3)+'" font-size="'+fs+'" text-anchor="middle" dominant-baseline="central" fill="var(--mute)" pointer-events="none">'+t+'</text>')}
+    for(var r=B.r0;r<=B.r1;r++){var yy=r*.8660254;lab(B.x0-.38,yy,RMAX+1-r);lab(B.x1+.38,yy,RMAX+1-r)}
+    for(var q=-RMAX;q<=RMAX;q++){var L=String.fromCharCode(97+q+RMAX),xt=q+(B.r0-.6)/2,xb=q+(B.r1+.6)/2;
+      if(xt>B.x0+.1&&xt<B.x1-.1)lab(xt,B.y0-.38,L);if(xb>B.x0+.1&&xb<B.x1-.1)lab(xb,B.y1+.38,L)}
+  })();
+  function ring(c,r,col,w,dash){return '<circle cx="'+px(c).toFixed(3)+'" cy="'+py(c).toFixed(3)+'" r="'+r+'" fill="none" stroke="'+col+'" stroke-width="'+w+'"'+(dash?' stroke-dasharray="'+dash+'"':'')+' pointer-events="none"/>'}
+  function disc(c,op){x=px(c);y=py(c);
+    h.push('<g pointer-events="none"'+(op?' opacity="'+op+'"':'')+'><ellipse cx="'+(x+.04)+'" cy="'+(y+.1)+'" rx=".47" ry=".46" fill="#003f3c" fill-opacity=".35"/>'+
+      '<circle cx="'+x+'" cy="'+(y+.05)+'" r=".47" fill="#c9a97c"/>'+
+      '<circle cx="'+x+'" cy="'+y+'" r=".47" fill="url(#wood)" stroke="#d4b98e" stroke-width=".015"/>'+
+      '<path d="M'+(x-.3)+' '+(y-.12)+'q.3 -.1 .6 .02M'+(x-.34)+' '+(y+.06)+'q.32 -.08 .66 .03M'+(x-.25)+' '+(y+.23)+'q.25 -.06 .5 0" fill="none" stroke="#c8a676" stroke-width=".012" stroke-opacity=".45"/></g>')}
+  function pawn(c,q){x=px(c);y=py(c);var rx=.27,ry=.11,top=y-.3,bot=y+.08;
+    h.push('<g pointer-events="none"><ellipse cx="'+(x+.07)+'" cy="'+(bot+.04)+'" rx=".3" ry=".13" fill="#000" fill-opacity=".3"/>'+
+      '<path d="M'+(x-rx)+' '+top+'V'+bot+'A'+rx+' '+ry+' 0 0 0 '+(x+rx)+' '+bot+'V'+top+'Z" fill="url(#cy'+q+')"/>'+
+      '<ellipse cx="'+x+'" cy="'+top+'" rx="'+rx+'" ry="'+ry+'" fill="'+sd[q].top+'" stroke="'+sd[q].dark+'" stroke-width=".015"/></g>')}
+  // the board of the turn in progress: pawn moved, disc lifted (drawn faint)
+  var lift=canAct?ui.lift:-1;
+  for(c=0;c<NC;c++)if(D[c]&&c!==lift)disc(c);
+  if(lift>=0)disc(lift,.45);
+  // markers
+  if(HL&&mv&&!(canAct&&ui.pend)){
+    if(mv.rf>=0){h.push(ring(mv.rf,.44,GOLD,.05,".12 .08"));h.push(ring(mv.rt,.5,GOLD,.06))}
+    if(mv.f>=0){h.push(ring(mv.f,.3,GOLD,.05,".1 .07"))}
+  }
+  if(HL&&canAct&&ui.pend&&ui.pend.f>=0){h.push(ring(ui.pend.f,.3,GREEN,.04,".1 .07"))}
+  if(HL&&inf){
+    inf.take.forEach(function(c){if(c!==lift)h.push(ring(c,.4,GREEN,.045))});
+    inf.spots.forEach(function(c){h.push(ring(c,.42,GREEN,.045,".12 .08"))});
+    if(lift>=0)h.push(ring(lift,.47,GREEN,.06));
+  }
+  for(k=0;k<2;k++)for(i=0;i<3;i++){c=TK[k][i];
+    if(HL&&mv&&mv.f>=0&&mv.t===c&&!(canAct&&ui.pend))h.push(ring(c,.46,GOLD,.07));
+    if(HL&&canAct&&ui.pend&&ui.pend.t===c)h.push(ring(c,.46,GREEN,.06));
+    if(HL&&inf&&!ui.pend&&ui.sel===c)h.push(ring(c,.46,GREEN,.07));
+    pawn(c,k)}
+  if(HL&&inf)inf.dests.forEach(function(c){h.push('<circle cx="'+px(c)+'" cy="'+py(c)+'" r=".12" fill="'+GREEN+'" stroke="#0b4f2a" stroke-width=".02" pointer-events="none"/>')});
+  // click targets: every table spot in view
+  if(canAct)for(c=0;c<NC;c++){if(!VAL[c])continue;x=px(c);y=py(c);
+    if(x<B.x0||x>B.x1||y<B.y0||y>B.y1)continue;
+    var pts=[];for(k=0;k<6;k++){var a=Math.PI/180*(60*k+30);pts.push((x+.577*Math.cos(a)).toFixed(3)+","+(y+.577*Math.sin(a)).toFixed(3))}
+    h.push('<polygon class="hit" data-i="'+c+'" points="'+pts.join(" ")+'" fill="#000" fill-opacity="0"/>')}
+  h.push('</svg>');
+  $("board").innerHTML=h.join("");
+  var names=sd.map(function(x){return x.name}),st;
+  for(i=0;i<2;i++){var t=GAME.stats(s,i);$("s"+i).textContent=t.big;$("d"+i).textContent=t.text;
+    $("p"+i).className="pl"+(!over&&s.turn===i?" on":"")}
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)st="Game over: "+names[s.w]+" wins.";
+  else if(!humanTurn())st=names[P]+" to move (computer thinking…)";
+  else if(!ui.pend)st=names[P]+" to move: "+(ui.sel>=0?"click where the pawn should slide, or another pawn.":"click a pawn to slide.");
+  else if(ui.lift<0)st=names[P]+": "+(ui.pend.f<0?"no pawn can move, so ":"")+"pick up a free disc from the edge.";
+  else st=names[P]+": put the disc "+cn(ui.lift)+" on a spot touching two discs.";
+  $("status").textContent=st;
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("undo").disabled=lock||!(br||hist.length>=2||ui.pend||ui.sel>=0);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT;
+}
+function play(ns){hist.push(ns);redo=[];note="";clearUI();render();maybeAI()}
+function click(c){
+  if(over||busy||browsing()||!humanTurn())return;
+  var s=cur(),inf=turnInfo(s),P=s.turn;note="";
+  if(!ui.pend){
+    if(inf.movers.indexOf(c)>=0){ui.sel=ui.sel===c?-1:c}
+    else if(ui.sel>=0&&inf.dests.indexOf(c)>=0){
+      ui.pend={f:ui.sel,t:c};ui.sel=-1;
+      load(s);movePawn(P,ui.pend.f,c);
+      if(linked(TK[P])){play(apply(s,{f:ui.pend.f,t:c,rf:-1,rt:-1,win:1}));return}
+      if(!takeable().length){var m={f:ui.pend.f,t:c,rf:-1,rt:-1};play(apply(s,m));return}
+    }
+    else if(TK[P].indexOf(c)>=0)note="That pawn cannot slide anywhere.";
+    else if(TK[1-P].indexOf(c)>=0)note="That is "+nameOf(1-P)+"’s pawn.";
+    else if(ui.sel>=0)note="A pawn slides in a straight line as far as it can: pick one of the green dots.";
+    else note="Click one of your "+GAME.sides[P].name.toLowerCase()+" pawns first.";
+  }else{
+    if(inf.take.indexOf(c)>=0)ui.lift=ui.lift===c?-1:c;
+    else if(ui.lift>=0&&inf.spots.indexOf(c)>=0){play(apply(s,{f:ui.pend.f,t:ui.pend.t,rf:ui.lift,rt:c}));return}
+    else if(c===s.lock)note="Your opponent has just moved that disc, so it may not be taken now.";
+    else if(D[c]&&T[c])note="Only a disc without a pawn may be taken.";
+    else if(D[c])note=gap(c)?"Taking that disc would split the field.":"That disc cannot slide out without pushing another one.";
+    else if(ui.lift>=0)note="The disc must go to an empty spot touching at least two discs.";
+    else note="Pick up a free disc with a green ring first.";
+  }
+  render();
+}
+function maybeAI(){
+  if(over||$("mode").value!=="ai"||cur().turn===+$("side").value)return;
+  busy=true;render();
+  setTimeout(function(){
+    var c=cur(),m=aiMove(c);busy=false;
+    if(m){hist.push(apply(c,m));redo=[]}
+    render();maybeAI();
+  },60);
+}
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+function li(x){return"<li>"+(typeof x==="string"?x:x.t+"<ul>"+x.sub.map(li).join("")+"</ul>")+"</li>"}
+$("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+$("side").innerHTML=GAME.sides.map(function(x,i){return'<option value="'+i+'">You are '+x.name+(i?"":" (first)")+'</option>'}).join("");
+for(var i=0;i<2;i++)$("n"+i).textContent=GAME.sides[i].name;
+$("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
+$("new").onclick=start;$("sim").onclick=runSim;$("showHL").onchange=render;
+$("mode").onchange=$("side").onchange=start;
+function aiSide(){return $("mode").value==="ai"&&cur().turn!==+$("side").value}
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  clearUI();hist.push(redo.pop());
+  while(redo.length&&aiSide())hist.push(redo.pop());
+  note="";render();
+};
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(ui.pend||ui.sel>=0){clearUI();note="";render();return}   // first take back the half-made turn
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;note="";clearUI();render();maybeAI();
+};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+start();
+})();
+
+document.getElementById("hardT").onchange=function(){this.value=hardSecs()};
+</script>
+</body>
+</html>
