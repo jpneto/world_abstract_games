@@ -1,0 +1,712 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Urbino</title>
+<meta name="claude:search" content="Urbino is an abstract strategy board game played in the browser against other people or the computer at Easy, Medium or Hard level. Move two shared architects and erect houses, palaces and towers where their lines of sight cross, to win the most valuable two-coloured districts; includes the Monuments variant, the rules, board coordinates, move history with undo and redo, and a computer-vs-computer simulation tool.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#f1ece3;--ink:#2a2119;--mute:#6c5f51;--cell:#e5dccd;--edge:#c3b49e;--hi:#c7792f;--panel:#fff;--line:#d3c6b3;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#1b1714;--ink:#efe6da;--mute:#a8998a;--cell:#2f2822;--edge:#463b31;--panel:#251f1a;--line:#3f352c}}
+:root[data-theme="dark"]{--bg:#1b1714;--ink:#efe6da;--mute:#a8998a;--cell:#2f2822;--edge:#463b31;--panel:#251f1a;--line:#3f352c}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1080px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:860px){.layout{grid-template-columns:minmax(0,600px) minmax(300px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.sub a{color:inherit}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+button.ctl.on{border-color:var(--hi);box-shadow:inset 0 0 0 2px var(--hi);font-weight:600}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:100%;max-width:600px;margin:0 auto;touch-action:manipulation}
+#board .sl{cursor:pointer}
+#board .sl .pv{opacity:0;transition:opacity .08s}
+#board .sl:hover .pv{opacity:.6}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend">Green dots mark the building lots where the chosen building may be erected (hover to preview it); hollow rings are lots where it may not. To move an architect first, click it (green ring), then click an empty square; its old square keeps a dashed ring until you build. Gold marks the last move: a solid square for the new building, dashed for the square an architect left and a dashed circle where it went. Untick “Show highlights” to show only the board and pieces.</p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <label class="f" title="Maximum thinking time per move for the Hard level, 1 to 60 seconds">Hard time (s) <input id="hardT" type="number" min="1" max="60" step="1" value="5"></label>
+  <select id="side" aria-label="Your side"></select>
+  <label class="f" title="Monuments variant: three buildings in a line (house-house-house, palace-house-palace, tower-palace-tower) score double. Changing it starts a new game."><input type="checkbox" id="mon"> Monuments</label>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+  <label class="f"><input type="checkbox" id="showHL" checked> Show highlights</label>
+  <label class="f" title="Draw the towers with battlements on top, so they are easier to tell from palaces"><input type="checkbox" id="batt"> Tower battlements</label>
+</div>
+<div class="bar" id="tbar">
+  <span class="f">Build:</span>
+  <button class="ctl" id="ty0" title="House, 1 point (key 1 or H)">House</button>
+  <button class="ctl" id="ty1" title="Palace, 2 points (key 2 or P)">Palace</button>
+  <button class="ctl" id="ty2" title="Tower, 3 points (key 3 or T)">Tower</button>
+  <button class="ctl" id="back" title="Put a moved architect back on its square (key Esc)">Move back</button>
+</div>
+<div class="bar" id="fbar" style="display:none">
+  <button class="ctl" id="who0"></button>
+  <button class="ctl" id="who1"></button>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="status" aria-live="polite"></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening moves <input id="simR" type="number" min="0" max="20" value="4"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+// the Hard level's thinking time comes from the "Hard time (s)" box: 1 to 60 seconds (an empty or invalid box means 5)
+function hardSecs(){var e=document.getElementById("hardT"),v=e?parseFloat(e.value):5;if(!isFinite(v))v=5;return Math.max(1,Math.min(60,v))}
+function hardMs(){return hardSecs()*1000-300}   // 0.3 s kept back for drawing the move
+var HDL=0,HT0=0,HTO={};   // deadline and start time of the running search; HTO is thrown when the deadline passes
+
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - Urbino rules, 9×9 board, two shared architects, houses/palaces/towers, districts, scoring, Monuments variant
+   2. ENGINE           - district evaluation, widening two-ply search computer opponent, simulations
+   3. INTERFACE        - SVG board with wooden blocks and red architects, click handling, controls
+   Cells c = y*9+x, x = 0..8 west to east (a..i), y = 0..8 north to south (row number = 9-y, row 1 in the south).
+   Cell values b[c]: 0 empty, 1+owner*3+type for a building (owner 0 Dark, 1 Light; type 0 house, 1 palace, 2 tower).
+   The architects are not in b: s.ar = [cell, cell] (-1 while not placed).
+   Phases s.ph: 0 Dark places the first architect, 1 Light places the second, 2 Dark decides who builds first, 3 building.
+   A move is {k:0, t} (place an architect), {k:1, who} (who erects the first building) or
+   {k:2, a: architect moved (-1 none), to: its new square, t: building square, y: building type}.
+   A state is {b, ar, sup:[[houses,palaces,towers] per player], ph, fb (first building: architects may not move), turn,
+   w (winner: -1 none, 0, 1, 2 draw), mv (Monuments variant), ply, lm (last move), ev (text), fin (final score details)}.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var W=9,NC=81,VAL=[1,2,3],SUP=[18,6,3];
+var NB=new Int8Array(NC*4),RAY=[];   // NB: orthogonal neighbours (N,E,S,W); RAY[c*8+d]: the squares seen from c in direction d, nearest first
+(function(){var DX=[1,1,0,-1,-1,-1,0,1],DY=[0,1,1,1,0,-1,-1,-1];
+  for(var c=0;c<NC;c++){var x=c%W,y=(c-x)/W;
+    NB[c*4]=y>0?c-W:-1;NB[c*4+1]=x<W-1?c+1:-1;NB[c*4+2]=y<W-1?c+W:-1;NB[c*4+3]=x>0?c-1:-1;
+    for(var d=0;d<8;d++){var r=[],u=x+DX[d],v=y+DY[d];while(u>=0&&v>=0&&u<W&&v<W){r.push(v*W+u);u+=DX[d];v+=DY[d]}RAY.push(Int8Array.from(r))}}})();
+var TN=["house","palace","tower"],TNP=["houses","palaces","towers"];
+var GAME={
+  title:"Urbino",
+  subtitle:function(){return "Dieter Stein’s town-building game (2017). 9×9 board, 18 houses, 6 palaces and 3 towers each, two shared architects. Build where the architects’ lines of sight cross and win the most valuable two-coloured districts. Official rules at <a href=\"https://spielstein.com\" target=\"_blank\" rel=\"noopener\">https://spielstein.com</a>."},
+  sides:[{name:"Dark",wood:"#b5683a",line:"#5a2e14"},
+         {name:"Light",wood:"#f6e2bb",line:"#a8885a"}],
+  rules:[
+  {h:"Material",items:[
+    "A 9×9 board. Each player has 27 wooden buildings: 18 houses (1 point), 6 palaces (2 points) and 3 towers (3 points). Dark plays the dark cherry buildings (Black in the printed rules), Light the light maple ones (White).",
+    "Two red architects are shared by both players."]},
+  {h:"Start",items:[
+    "The board starts empty. Dark places the first architect on any square, then Light places the second on any other square.",
+    "Then Dark decides who erects the first building. That player erects it without moving an architect. From then on the players alternate."]},
+  {h:"A turn",items:[
+    "1. You may move one of the two architects to any empty square (it is lifted, not slid). After that a building must be possible, otherwise the architects stay where they were.",
+    "2. Erect one building from your supply on a building lot.",
+    {t:"Building lots: each architect looks along its row, its column and both diagonals until a building or the other architect blocks the view. The empty squares seen by both architects are the lots. When the architects stand on one clear line, every square between them is a lot.",sub:[]},
+    {t:"Districts: all orthogonally connected buildings form a district; a player’s buildings in a district form a block. A district may hold at most one block of each colour, so a new building may never leave two separate groups of the same colour in one district. Diagonal contact does not connect.",sub:[]},
+    "Neighbours: two palaces may never be orthogonally adjacent, nor two towers, whatever their colours. Houses have no such limit."]},
+  {h:"Skipping and the end",items:[
+    "A player who cannot erect any building, even after moving an architect (or who has no suitable building left), must skip the turn. Voluntary skipping is not allowed, and a player who skipped may play again later.",
+    "The game ends when the two players have to skip one after the other."]},
+  {h:"Scoring",items:[
+    "Only districts with buildings of both colours score. The player whose buildings there have the higher total value gets that total as victory points; the other player gets nothing for that district. One-colour districts and lone buildings score nothing.",
+    "If the values tie, the player with more towers, then more palaces, then more houses in the district wins it. If it is still tied, nobody scores it.",
+    "The higher total wins. If the totals tie, the player whose scored buildings are more valuable (more towers, then palaces, then houses among the districts won) wins; otherwise the game is a draw."]},
+  {h:"Monuments variant (the Monuments box)",items:[
+    "Three of a player’s buildings standing orthogonally in one straight line form a monument: town wall house–house–house (6 points), ducal palace palace–house–palace (10), cathedral tower–palace–tower (16). Those three buildings count double.",
+    "Only one monument per block is scored (the most valuable one). If two blocks tie in a district, the more valuable monument wins it, then the tower, palace and house counts as above."]}],
+  stats:function(s,i){var r=s.fin||final(s.b,s.mv),u=s.sup[i];
+    return{big:r.p[i],text:"· left "+u[0]+"H "+u[1]+"P "+u[2]+"T"}},
+  describe:function(s){return s.ev||""}
+};
+function cn(c){var x=c%W,y=(c-x)/W;return String.fromCharCode(97+x)+(W-y)}
+function nm(P){return GAME.sides[P].name}
+function own(v){return v?((v-1)/3|0):-1}
+function typ(v){return (v-1)%3}
+
+// lots seen by both architects p and q: returns the count, the squares go in out
+var MK=new Int32Array(NC),MS=0;
+function lotsOf(b,p,q,out){
+  MS++;var n=0,d,r,i,c;
+  for(d=0;d<8;d++){r=RAY[p*8+d];for(i=0;i<r.length;i++){c=r[i];if(b[c]||c===q)break;MK[c]=MS}}
+  for(d=0;d<8;d++){r=RAY[q*8+d];for(i=0;i<r.length;i++){c=r[i];if(b[c]||c===p)break;if(MK[c]===MS)out[n++]=c}}
+  return n;
+}
+// per empty square, which building types player P may erect there (bit y), ignoring the architects
+var TM=new Int8Array(NC),DID=new Int16Array(NC),DH=new Int8Array(NC*2),QQ=new Int8Array(NC),SEEN=new Int32Array(NC),SN=0;
+function prep(b,P,sup){
+  var c,h,q,d,nb,n=0,O=1-P,any=0;SN++;
+  for(c=0;c<NC;c++)if(b[c]&&SEEN[c]!==SN){
+    SEEN[c]=SN;QQ[0]=c;q=1;DH[n*2]=DH[n*2+1]=0;
+    for(h=0;h<q;h++){var e=QQ[h];DID[e]=n;DH[n*2+own(b[e])]=1;for(d=0;d<4;d++){nb=NB[e*4+d];if(nb>=0&&b[nb]&&SEEN[nb]!==SN){SEEN[nb]=SN;QQ[q++]=nb}}}
+    n++;
+  }
+  var base=(sup[0]?1:0)|(sup[1]?2:0)|(sup[2]?4:0);
+  for(c=0;c<NC;c++){TM[c]=0;if(b[c]||!base)continue;
+    var ds=[-1,-1,-1,-1],nd=0,oc=0,ok=true,m=base,j,k;
+    for(d=0;d<4;d++){nb=NB[c*4+d];if(nb<0||!b[nb])continue;
+      var t=typ(b[nb]);if(t===1)m&=~2;else if(t===2)m&=~4;
+      var id=DID[nb];for(k=0;k<nd;k++)if(ds[k]===id)break;if(k===nd)ds[nd++]=id}
+    for(k=0;k<nd&&ok;k++){var id2=ds[k];
+      if(DH[id2*2+O]&&++oc>1)ok=false;   // two opposing blocks would end up in one district
+      if(ok&&DH[id2*2+P]){   // our block there must touch the new building
+        var touch=false;for(j=0;j<4;j++){nb=NB[c*4+j];if(nb>=0&&b[nb]&&DID[nb]===id2&&own(b[nb])===P){touch=true;break}}
+        if(!touch)ok=false}}
+    if(ok){TM[c]=m;if(m)any=1}
+  }
+  return any;
+}
+// architect configurations of a turn: stay, or move one architect to an empty square
+function cfgList(s){
+  var o=[[s.ar[0],s.ar[1],-1,-1]],i,x;
+  if(!s.fb)for(i=0;i<2;i++)for(x=0;x<NC;x++)if(!s.b[x]&&x!==s.ar[0]&&x!==s.ar[1])o.push(i?[s.ar[0],x,1,x]:[x,s.ar[1],0,x]);
+  return o;
+}
+var LOT=new Int8Array(NC);
+function hasMove(s){
+  if(s.ph<3)return true;
+  if(!prep(s.b,s.turn,s.sup[s.turn]))return false;
+  var L=cfgList(s),i,j,n;
+  for(i=0;i<L.length;i++){n=lotsOf(s.b,L[i][0],L[i][1],LOT);for(j=0;j<n;j++)if(TM[LOT[j]])return true}
+  return false;
+}
+// can a building be erected with the architects on p and q? (prep must have been called)
+function canBuild(b,p,q){var n=lotsOf(b,p,q,LOT),j;for(j=0;j<n;j++)if(TM[LOT[j]])return true;return false}
+function gen(s){
+  var out=[],P=s.turn,c,i,j,n,y;if(s.w>=0)return out;
+  if(s.ph<2){for(c=0;c<NC;c++)if(c!==s.ar[0])out.push({k:0,t:c});return out}
+  if(s.ph===2)return[{k:1,who:0},{k:1,who:1}];
+  if(!prep(s.b,P,s.sup[P]))return out;
+  var L=cfgList(s);
+  for(i=0;i<L.length;i++){n=lotsOf(s.b,L[i][0],L[i][1],LOT);
+    for(j=0;j<n;j++){c=LOT[j];for(y=0;y<3;y++)if(TM[c]>>y&1)out.push({k:2,a:L[i][2],to:L[i][3],t:c,y:y})}}
+  return out;
+}
+// scoring of a board: points per player, scored buildings per player, one-colour material (for the engine)
+var FP=[0,0],FN=[0,0,0,0,0,0],POT=[0,0],DCNT=new Int8Array(6);
+function mon(b,c,d){   // monument made of c, c+d, c+2d (all of one owner), or 0: value of the three buildings
+  var v0=b[c],v1=b[c+d],v2=b[c+2*d];if(!v1||!v2||own(v1)!==own(v0)||own(v2)!==own(v0))return 0;
+  var t0=typ(v0),t1=typ(v1),t2=typ(v2);if(t0!==t2)return 0;
+  if(t0===0&&t1===0)return 3;if(t0===1&&t1===0)return 5;if(t0===2&&t1===1)return 8;return 0;
+}
+function score(b,mv,list){
+  var c,h,q,d,nb,e,o;SN++;FP[0]=FP[1]=POT[0]=POT[1]=0;for(c=0;c<6;c++)FN[c]=0;
+  for(c=0;c<NC;c++)if(b[c]&&SEEN[c]!==SN){
+    SEEN[c]=SN;QQ[0]=c;q=1;var v0=0,v1=0,m0=0,m1=0;for(d=0;d<6;d++)DCNT[d]=0;
+    for(h=0;h<q;h++){e=QQ[h];var v=b[e],t=typ(v);o=own(v);if(o)v1+=VAL[t];else v0+=VAL[t];DCNT[o*3+t]++;
+      for(d=0;d<4;d++){nb=NB[e*4+d];if(nb>=0&&b[nb]&&SEEN[nb]!==SN){SEEN[nb]=SN;QQ[q++]=nb}}
+      if(mv){var x=e%W,mm=0;if(x<W-2)mm=mon(b,e,1);if(e<NC-2*W)mm=Math.max(mm,mon(b,e,W));
+        if(mm){if(o){if(mm>m1)m1=mm}else if(mm>m0)m0=mm}}}
+    if(v0&&v1){
+      var t0=v0+m0,t1=v1+m1,k=t0-t1||m0-m1||DCNT[2]-DCNT[5]||DCNT[1]-DCNT[4]||DCNT[0]-DCNT[3];
+      if(k){o=k>0?0:1;FP[o]+=o?t1:t0;for(d=0;d<3;d++)FN[o*3+d]+=DCNT[o*3+d]}
+      if(list){var cells=[];for(h=0;h<q;h++)cells.push(QQ[h]);list.push({cells:cells,v:[t0,t1],w:k?(k>0?0:1):-1})}
+    }else POT[v0?0:1]+=v0+v1;
+  }
+}
+function final(b,mv){var L=[];score(b,mv,L);return{p:[FP[0],FP[1]],n:FN.slice(),ds:L}}
+function winnerOf(r){var k=r.p[0]-r.p[1]||r.n[2]-r.n[5]||r.n[1]-r.n[4]||r.n[0]-r.n[3];return k>0?0:k<0?1:2}
+function newState(mv){
+  return{b:new Int8Array(NC),ar:[-1,-1],sup:[SUP.slice(),SUP.slice()],ph:0,fb:false,turn:0,w:-1,mv:!!mv,ply:0,lm:null,ev:"",fin:null};
+}
+function mtext(s,m){
+  var P=s.turn;
+  if(m.k===0)return nm(P)+" places "+(s.ph?"the second":"the first")+" architect on "+cn(m.t)+".";
+  if(m.k===1)return nm(P)+" decides that "+(m.who===P?nm(P)+" erects":nm(m.who)+" erects")+" the first building.";
+  return nm(P)+(m.a>=0?" moves an architect "+cn(s.ar[m.a])+"–"+cn(m.to)+" and":"")+" erects a "+TN[m.y]+" on "+cn(m.t)+".";
+}
+function endCheck(ns,P,quiet){   // after P's action: the opponent moves, skips, or the game ends
+  ns.turn=1-P;
+  if(hasMove(ns))return;
+  if(!quiet)ns.ev+=" "+nm(1-P)+" cannot build and skips.";
+  ns.turn=P;
+  if(hasMove(ns))return;
+  var r=final(ns.b,ns.mv);ns.fin=r;ns.w=winnerOf(r);
+  if(!quiet)ns.ev+=(ns.ev?" ":"")+"Nobody can build any more: "+nm(0)+" "+r.p[0]+", "+nm(1)+" "+r.p[1]+". "+(ns.w===2?"The game is a draw.":nm(ns.w)+" wins"+(r.p[0]===r.p[1]?" on the tie-break (more valuable scored buildings).":"."));
+}
+function act(s,m,quiet){
+  var P=s.turn,ns={b:s.b,ar:s.ar.slice(),sup:s.sup,ph:s.ph,fb:false,turn:P,w:-1,mv:s.mv,ply:s.ply+1,lm:null,ev:quiet?"":mtext(s,m),fin:null};
+  if(m.k===0){ns.ar[s.ph]=m.t;ns.ph++;ns.turn=1-P;ns.lm={k:0,t:m.t,P:P};if(ns.ph===2)ns.turn=0;return ns}
+  if(m.k===1){ns.ph=3;ns.fb=true;ns.turn=m.who;ns.lm=s.lm;
+    if(!hasMove(ns)){ns.fb=false;endCheck(ns,1-m.who,quiet)}
+    return ns}
+  var b=s.b.slice(),sup=[s.sup[0].slice(),s.sup[1].slice()];
+  ns.lm={k:2,f:m.a>=0?s.ar[m.a]:-1,to:m.to,t:m.t,P:P};
+  if(m.a>=0)ns.ar[m.a]=m.to;
+  b[m.t]=1+P*3+m.y;sup[P][m.y]--;ns.b=b;ns.sup=sup;
+  endCheck(ns,P,quiet);
+  return ns;
+}
+
+/* ================================ 2. ENGINE ================================ */
+// Evaluation for player P: points as if the game ended now, plus a little for one-colour material that may still win a district.
+var AIW={POT:.3};
+function ev(b,mv,P){score(b,mv,null);return FP[P]-FP[1-P]+AIW.POT*(POT[P]-POT[1-P])}
+var WIN=1000,NOISE=[0,2.5,.15,.03];
+// the opponent's best reply (one ply) with the architects on p and q; null if O cannot build
+var UB=new Int32Array(NC*3),US=0;
+function bestReply(b,p,q,sup,O,mv){
+  if(HDL&&Date.now()>HDL)throw HTO;
+  if(!prep(b,O,sup))return null;
+  US++;var keys=[],i,j,n,c,y,x;
+  function add(n){for(j=0;j<n;j++){c=LOT[j];if(TM[c])for(y=0;y<3;y++)if(TM[c]>>y&1&&UB[c*3+y]!==US){UB[c*3+y]=US;keys.push(c*3+y)}}}
+  add(lotsOf(b,p,q,LOT));
+  for(x=0;x<NC;x++)if(!b[x]&&x!==p&&x!==q){add(lotsOf(b,x,q,LOT));add(lotsOf(b,p,x,LOT))}
+  if(!keys.length)return null;
+  var best=-1e9,v;
+  for(i=0;i<keys.length;i++){c=keys[i]/3|0;b[c]=1+O*3+keys[i]%3;v=ev(b,mv,O);b[c]=0;if(v>best)best=v}
+  return best;
+}
+function placeArchitect(s,lv){
+  var o=[],c,x,y;for(c=0;c<NC;c++){x=c%W;y=(c-x)/W;if(c!==s.ar[0]&&(lv===1||(x>=2&&x<=6&&y>=2&&y<=6)))o.push(c)}
+  return{k:0,t:o[Math.floor(Math.random()*o.length)]};
+}
+function aiMove(s,lvIn,T){
+  HT0=Date.now();
+  var lv=lvIn||+$("level").value,P=s.turn,O=1-P,b=s.b.slice(),i,j,c,y;
+  if(s.ph<2)return placeArchitect(s,lv);
+  if(s.ph===2)return{k:1,who:lv===1?(Math.random()<.5?0:1):P};
+  // every distinct building (square, type) and the architect configurations that allow it
+  if(!prep(b,P,s.sup[P]))return null;
+  var L=cfgList(s),map={},keys=[],n;
+  for(i=0;i<L.length;i++){n=lotsOf(b,L[i][0],L[i][1],LOT);
+    for(j=0;j<n;j++){c=LOT[j];for(y=0;y<3;y++)if(TM[c]>>y&1){var k=c*3+y;if(!map[k]){map[k]=[];keys.push(k)}map[k].push(i)}}}
+  if(!keys.length)return null;
+  var cand=keys.map(function(k){c=k/3|0;b[c]=1+P*3+k%3;var v=ev(b,s.mv,P);b[c]=0;
+    var cf=map[k].slice();for(var q=cf.length-1;q>0;q--){var r=Math.floor(Math.random()*(q+1)),t=cf[q];cf[q]=cf[r];cf[r]=t}
+    if(map[k][0]===0){cf.splice(cf.indexOf(0),1);cf.unshift(0)}   // staying put is tried first
+    return{k:k,v:v+Math.random()*NOISE[lv],cf:cf,done:0}});
+  cand.sort(function(a,b){return b.v-a.v});
+  function mk(cd,ci){var g=L[ci];return{k:2,a:g[2],to:g[3],t:cd.k/3|0,y:cd.k%3}}
+  var pick=mk(cand[0],cand[0].cf[0]);
+  if(lv===1)return mk(cand[0],cand[0].cf[Math.floor(Math.random()*cand[0].cf.length)]);
+  // Medium: two plies, the best buildings first, with more and more architect placements, until all are tried or the time is up
+  var lim=lv===3?(T||hardMs()):Math.min(T||2500,2500),best=-1e9,sup=[s.sup[0].slice(),s.sup[1].slice()],root=[];
+  HDL=HT0+lim;SMV=s.mv;
+  try{
+    for(var round=0;round<400;round++){
+      var width=Math.min(cand.length,6+round*4),per=round<2?2:4,any=false;
+      for(i=0;i<width;i++){var cd=cand[i];
+        for(j=0;j<per&&cd.done<cd.cf.length;j++){
+          var ci=cd.cf[cd.done++],g=L[ci];any=true;
+          c=cd.k/3|0;y=cd.k%3;b[c]=1+P*3+y;sup[P][y]--;
+          var r;try{r=bestReply(b,g[0],g[1],sup,O,s.mv)}finally{b[c]=0;sup[P][y]++}
+          var v=r===null?(bestReply(b,g[0],g[1],sup,P,s.mv)===null?term(b,P):cd.v+1):-r;v+=Math.random()*NOISE[lv];
+          root.push({t:c,y:y,p:g[0],q:g[1],v:v,m:mk(cd,ci)});
+          if(v>best){best=v;pick=mk(cd,ci)}
+        }}
+      if(!any)break;
+    }
+    // Hard: then deeper alpha-beta searches (3, 4, … plies) over the best root moves, as long as the time allows
+    if(lv===3&&root.length>1)for(var d=3;d<=8;d++){
+      root.sort(function(a,b){return b.v-a.v});if(root.length>RW)root.length=RW;
+      var al=-1e9,bp=null;
+      for(i=0;i<root.length;i++){var R=root[i];
+        b[R.t]=1+P*3+R.y;sup[P][R.y]--;
+        try{v=-nega(b,R.p,R.q,sup,O,d-1,-1e9,-al+1e-6)}finally{b[R.t]=0;sup[P][R.y]++}
+        v+=Math.random()*NOISE[lv];R.v=v;if(v>al){al=v;bp=R}}
+      pick=bp.m;
+      if(al>WIN/2||al<-WIN/2)break;
+    }}
+  catch(e){if(e!==HTO)throw e;if(typeof bp!=="undefined"&&bp&&al>-1e9)pick=bp.m}
+  HDL=0;return pick;
+}
+// exact result of a finished game, seen by P
+function term(b,P){var r=final(b,SMV),w=winnerOf(r),d=r.p[P]-r.p[1-P];return w===2?0:(w===P?WIN+d:-WIN+d)}
+// every move of P (building and architect placement), best buildings first, interleaving the architect placements
+function pairs(b,p,q,sup,P){
+  if(!prep(b,P,sup))return[];
+  var C=[[p,q]],x,i,j,n,c,y,k,map={},keys=[];
+  for(x=0;x<NC;x++)if(!b[x]&&x!==p&&x!==q){C.push([x,q]);C.push([p,x])}
+  for(i=0;i<C.length;i++){n=lotsOf(b,C[i][0],C[i][1],LOT);
+    for(j=0;j<n;j++){c=LOT[j];if(TM[c])for(y=0;y<3;y++)if(TM[c]>>y&1){k=c*3+y;if(!map[k]){map[k]=[];keys.push(k)}map[k].push(i)}}}
+  var ks=keys.map(function(k){c=k/3|0;b[c]=1+P*3+k%3;var v=ev(b,SMV,P);b[c]=0;return{k:k,v:v}});
+  ks.sort(function(a,b){return b.v-a.v});
+  var out=[];
+  for(i=0;i<ks.length;i++){var L=map[ks[i].k];for(j=0;j<L.length;j++)out.push({t:ks[i].k/3|0,y:ks[i].k%3,p:C[L[j]][0],q:C[L[j]][1],o:i+3*j})}
+  out.sort(function(a,b){return a.o-b.o});
+  return out;
+}
+var RW=160,SMV=false;
+function nega(b,p,q,sup,P,d,al,be){
+  if(Date.now()>HDL)throw HTO;
+  var O=1-P,r,v,i;
+  if(d===1){r=bestReply(b,p,q,sup,P,SMV);if(r!==null)return r;
+    return bestReply(b,p,q,sup,O,SMV)===null?term(b,P):ev(b,SMV,P)}
+  var G=pairs(b,p,q,sup,P),best=-1e9;
+  if(!G.length){if(!pairs(b,p,q,sup,O).length)return term(b,P);return -nega(b,p,q,sup,O,d-1,-be,-al)}
+  if(d>=3&&G.length>60)G.length=60;   // forward pruning deeper in the tree
+  for(i=0;i<G.length;i++){var g=G[i];b[g.t]=1+P*3+g.y;sup[P][g.y]--;
+    try{v=-nega(b,g.p,g.q,sup,O,d-1,-be,-al)}finally{b[g.t]=0;sup[P][g.y]++}
+    if(v>best)best=v;if(best>al)al=best;if(al>=be)break}
+  return best;
+}
+var sim=null,LOCK=["mode","side","level","hardT","mon","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast","ty0","ty1","ty2","back","who0","who1"],SIMT=300;
+function runSim(){   // computer vs computer, to look for first/second-player advantage
+  if(sim){sim.stop=true;return}
+  var CAP=300,me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
+      done=0,w=[0,0,0],un=0,mv=$("mon").checked,g=newState(mv),plies=0,lv=+$("level").value,lvName=$("level").options[$("level").selectedIndex].text,nmz=GAME.sides.map(function(x){return x.name}),
+      pts=[0,0],fb=[0,0];
+  LOCK.forEach(function(i){$(i).disabled=true});
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function fin(stopped){
+    sim=null;$("sim").textContent="Simulation";
+    ["mode","new","simN","simR","mon"].forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";
+    var mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games at "+lvName+" level (computer vs computer"+(lv>1?", thinking "+SIMT/1000+" s per move":"")+(mv?", Monuments variant":"")+"), first "+RND+" moves random (the architect placements count as moves).\n"+
+      nmz[0]+" (places the first architect) won "+pc(w[0])+" ("+w[0]+" games, margin ±"+mg+" points at 95% confidence). "+nmz[1]+" won "+pc(w[1])+" ("+w[1]+" games)."+(w[2]?" Draws: "+w[2]+".":"")+(un?" Unfinished: "+un+".":"")+
+      (done?"\nAverage score: "+nmz[0]+" "+(pts[0]/done).toFixed(1)+", "+nmz[1]+" "+(pts[1]/done).toFixed(1)+". The first building was erected by "+nmz[0]+" in "+fb[0]+" games and by "+nmz[1]+" in "+fb[1]+".":"");
+    render();
+  }
+  function stepSim(){
+    if(me.stop){fin(true);return}
+    var t0=Date.now(),m,ms;
+    while(Date.now()-t0<40){
+      if(g.w>=0||plies>=CAP){
+        if(g.w>=0){w[g.w]++;pts[0]+=g.fin.p[0];pts[1]+=g.fin.p[1]}else un++;
+        done++;g=newState(mv);plies=0;
+        if(done>=TOTALG){fin(false);return}
+        continue;
+      }
+      if(plies<RND){ms=gen(g);m=ms[Math.floor(Math.random()*ms.length)]}
+      else m=aiMove(g,lv,SIMT);
+      if(m.k===1)fb[m.who]++;
+      g=act(g,m,true);plies++;
+    }
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG;
+    setTimeout(stepSim,0);
+  }
+  stepSim();
+}
+
+/* =============================== 3. INTERFACE =============================== */
+var hist,redo=[],view=null,over,busy,note="",selA=-1,pend=null,ty=0;   // view: null = live position, otherwise the index being reviewed; pend = {i, to}: an architect move not yet confirmed by a building
+var GREEN="#2e9e4f",GOLD="#e0a800";
+var WOOD={flat:"#e0b98c",rim:"#d3a073",edgeLo:"#b88456",groove:"#a8794c",grooveHi:"#f6dcb8",ink:"#6e4523"};
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}   // every position, including those that can still be redone
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function clr(){selA=-1;pend=null;note=""}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;clr();render();
+}
+// Undo/Redo while reviewing: leave review and play on from the reviewed position (in computer mode, from the nearest position where it is the human's turn)
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if($("mode").value==="ai"){
+    j=k;while(j>=0&&j<Ln.length&&Ln[j].w<0&&Ln[j].turn!==+$("side").value)j+=dir;
+    if(j>=0&&j<Ln.length)k=j;
+  }
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;clr();over=false;render();maybeAI();
+}
+function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").value}
+function start(){
+  $("gsub").innerHTML=GAME.subtitle();
+  hist=[newState($("mon").checked)];redo=[];view=null;clr();ty=0;$("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI();
+}
+function effAr(s){var a=s.ar.slice();if(pend)a[pend.i]=pend.to;return a}
+function cx(c){return c%W+.5}
+function cy(c){return (c-c%W)/W+.5}
+function sq(c,ins,attrs){var x=c%W,y=(c-x)/W;return'<rect x="'+(x+ins)+'" y="'+(y+ins)+'" width="'+(1-2*ins)+'" height="'+(1-2*ins)+'" rx=".04" '+attrs+'/>'}
+/* ---- wooden blocks in a cabinet view: fronts face south, depth recedes to the upper right, verticals stay vertical ---- */
+var DX=-.48,DY=.4,HZ=.8,VW=[-DX,1,DY/HZ],LT=(function(){var l=[-.5,.2,.85],n=Math.hypot(l[0],l[1],l[2]);return[l[0]/n,l[1]/n,l[2]/n]})();
+var BD=[{hw:.52,hr:0},{hw:.84,hr:.12},{hw:1.22,hr:.13}];   // house (a cube), palace and tower (rounded tops): wall height and height of the arch
+function hex2(v){v=Math.max(0,Math.min(255,Math.round(v)));return(v<16?"0":"")+v.toString(16)}
+function tone(col,f){var r=parseInt(col.substr(1,2),16),g=parseInt(col.substr(3,2),16),b=parseInt(col.substr(5,2),16);return"#"+hex2(r*f)+hex2(g*f)+hex2(b*f)}
+function block(c,t,col,lineCol,op){
+  var SZ=.9,D=BD[t],a=.3*SZ,hw=D.hw*SZ,hr=D.hr*SZ,X=cx(c)-.05,Y=cy(c)+.17,out=[],N=8,i,arc=[];
+  function P(u,v,z){return(X+u+DX*v).toFixed(3)+","+(Y+DY*v-HZ*z).toFixed(3)}
+  function face(pts,nx,ny,nz,seam){
+    var nl=Math.hypot(nx,ny,nz);nx/=nl;ny/=nl;nz/=nl;
+    if(nx*VW[0]+ny*VW[1]+nz*VW[2]<=0)return;
+    var f=(lineCol==="#a8885a"?.84:.74)+.36*Math.max(0,nx*LT[0]+ny*LT[1]+nz*LT[2]),fc=tone(col,f);
+    out.push('<polygon points="'+pts.map(function(p){return P(p[0],p[1],p[2])}).join(" ")+'" fill="'+fc+'" stroke="'+(seam?fc:lineCol)+'" stroke-width="'+(seam?".012":".016")+'" stroke-linejoin="round"/>');
+  }
+  for(i=0;i<=N;i++){var u=-a+2*a*i/N;arc.push([u,hw+hr*Math.sqrt(Math.max(0,1-u*u/(a*a)))])}
+  // contact shadow
+  out.push('<polygon points="'+[[-a-.03,-a-.03],[a+.03,-a-.03],[a+.03,a+.03],[-a-.03,a+.03]].map(function(p){return P(p[0]+.04,p[1]+.02,0)}).join(" ")+'" fill="#3a1e08" fill-opacity=".3"/>');
+  var front=[[-a,a,0],[a,a,0]],back=[[-a,-a,0],[a,-a,0]];
+  for(i=N;i>=0;i--){front.push([arc[i][0],a,arc[i][1]]);back.push([arc[i][0],-a,arc[i][1]])}
+  face(back,0,-1,0);
+  face([[a,-a,0],[a,a,0],[a,a,hw],[a,-a,hw]],1,0,0);
+  face([[-a,-a,0],[-a,a,0],[-a,a,hw],[-a,-a,hw]],-1,0,0);
+  face(front,0,1,0);
+  if(t===2&&$("batt").checked){   // flat top with battlements: eight merlons round the edge, drawn back to front
+    face([[-a,-a,hw],[a,-a,hw],[a,a,hw],[-a,a,hw]],0,0,1);
+    var m=a/3,mh=.13*SZ,z1=hw+mh,rows=[-1,0,1],cols=[1,0,-1];
+    rows.forEach(function(r){cols.forEach(function(k){if(!r&&!k)return;var u0=k*2*m,v0=r*2*m;
+      face([[u0-m,v0-m,hw],[u0+m,v0-m,hw],[u0+m,v0-m,z1],[u0-m,v0-m,z1]],0,-1,0);
+      face([[u0+m,v0-m,hw],[u0+m,v0+m,hw],[u0+m,v0+m,z1],[u0+m,v0-m,z1]],1,0,0);
+      face([[u0-m,v0-m,hw],[u0-m,v0+m,hw],[u0-m,v0+m,z1],[u0-m,v0-m,z1]],-1,0,0);
+      face([[u0-m,v0+m,hw],[u0+m,v0+m,hw],[u0+m,v0+m,z1],[u0-m,v0+m,z1]],0,1,0);
+      face([[u0-m,v0-m,z1],[u0+m,v0-m,z1],[u0+m,v0+m,z1],[u0-m,v0+m,z1]],0,0,1)})});
+  }
+  else if(!hr)face([[-a,-a,hw],[a,-a,hw],[a,a,hw],[-a,a,hw]],0,0,1);
+  else{
+    for(i=0;i<N;i++){var u0=arc[i][0],z0=arc[i][1],u1=arc[i+1][0],z1=arc[i+1][1];
+      face([[u0,-a,z0],[u1,-a,z1],[u1,a,z1],[u0,a,z0]],-(z1-z0),0,u1-u0,true)}
+    // outline of the curved roof
+    out.push('<polyline points="'+arc.map(function(p){return P(p[0],a,p[1])}).join(" ")+'" fill="none" stroke="'+lineCol+'" stroke-width=".016"/>');
+    out.push('<polyline points="'+[P(-a,a,hw),P(-a,-a,hw)].join(" ")+'" fill="none" stroke="'+lineCol+'" stroke-width=".016"/>');
+    out.push('<polyline points="'+arc.map(function(p){return P(p[0],-a,p[1])}).join(" ")+'" fill="none" stroke="'+lineCol+'" stroke-width=".016"/>');
+  }
+  // a faint grain line on the front
+  out.push('<line x1="'+P(-a*.7,a,hw*.35).split(",")[0]+'" y1="'+P(-a*.7,a,hw*.35).split(",")[1]+'" x2="'+P(a*.6,a,hw*.42).split(",")[0]+'" y2="'+P(a*.6,a,hw*.42).split(",")[1]+'" stroke="'+tone(col,.9)+'" stroke-width=".012" stroke-opacity=".6"/>');
+  return'<g'+(op?' opacity="'+op+'"':'')+' pointer-events="none">'+out.join("")+'</g>';
+}
+function architect(c,op){   // the red wooden architect pawn
+  var x=cx(c),y=cy(c)+.2,g="url(#arg)",L="#5a0905";
+  return'<g transform="translate('+x+' '+y+') scale(.92)"'+(op?' opacity="'+op+'"':'')+' pointer-events="none">'+
+    '<ellipse cx=".05" cy=".02" rx=".2" ry=".07" fill="#3a1e08" fill-opacity=".3"/>'+
+    '<path d="M-.15 0C-.15 -.08 -.08 -.14 -.06 -.3C-.05 -.4 -.05 -.47 -.05 -.5H.05C.05 -.47 .05 -.4 .06 -.3C.08 -.14 .15 -.08 .15 0A.15 .05 0 0 1 -.15 0Z" fill="'+g+'" stroke="'+L+'" stroke-width=".012"/>'+
+    '<ellipse cx="0" cy="-.5" rx=".12" ry=".04" fill="'+g+'" stroke="'+L+'" stroke-width=".012"/>'+
+    '<circle cx="0" cy="-.61" r=".1" fill="url(#arh)" stroke="'+L+'" stroke-width=".012"/>'+
+    '<path d="M-.09 -.06C-.08 -.15 -.05 -.22 -.035 -.32" stroke="#fff" stroke-opacity=".35" stroke-width=".022" fill="none" stroke-linecap="round"/></g>';
+}
+function boardSvg(){
+  var h=[],k,i,g=.08,M=.62;
+  h.push('<defs><filter id="grain" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".3 9" numOctaves="2" seed="11"/>'+
+    '<feColorMatrix values="0 0 0 0 .5  0 0 0 0 .3  0 0 0 0 .14  0 0 0 -1.7 1.05"/></filter>'+
+    '<linearGradient id="arg" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="#8f0d08"/><stop offset=".32" stop-color="#ff4b3c"/><stop offset=".6" stop-color="#de1a10"/><stop offset="1" stop-color="#7c0a05"/></linearGradient>'+
+    '<radialGradient id="arh" cx=".35" cy=".35" r=".7"><stop offset="0" stop-color="#ff6a5c"/><stop offset=".5" stop-color="#e01b11"/><stop offset="1" stop-color="#860b06"/></radialGradient></defs>');
+  // one plank of beech with a slightly darker bevelled rim
+  h.push('<rect x="'+(-M-.04)+'" y="'+(-M-.04)+'" width="'+(W+2*M+.08)+'" height="'+(W+2*M+.08)+'" rx=".1" fill="'+WOOD.edgeLo+'"/>');
+  h.push('<rect x="'+(-M)+'" y="'+(-M)+'" width="'+(W+2*M)+'" height="'+(W+2*M)+'" rx=".08" fill="'+WOOD.flat+'"/>');
+  // grooves: a frame around the grid and a short groove along every side of every square (broken at the crossings, as on the wooden board)
+  function groove(x1,y1,x2,y2){
+    h.push('<line x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'" stroke="'+WOOD.groove+'" stroke-width=".06" stroke-linecap="round"/>');
+    h.push('<line x1="'+(x1+.018)+'" y1="'+(y1+.022)+'" x2="'+(x2+.018)+'" y2="'+(y2+.022)+'" stroke="'+WOOD.grooveHi+'" stroke-width=".018" stroke-linecap="round" stroke-opacity=".8"/>');
+  }
+  for(k=0;k<=W;k++)for(i=0;i<W;i++){groove(i+g,k,i+1-g,k);groove(k,i+g,k,i+1-g)}
+  h.push('<rect x="'+(-M)+'" y="'+(-M)+'" width="'+(W+2*M)+'" height="'+(W+2*M)+'" rx=".08" filter="url(#grain)" opacity=".5" pointer-events="none"/>');
+  (function(){   // coordinates: letters = columns (top and bottom), numbers = rows (left and right), row 1 at the bottom
+    function lab(x,y,t){h.push('<text x="'+x+'" y="'+y+'" font-size=".28" font-weight="600" text-anchor="middle" dominant-baseline="central" fill="'+WOOD.ink+'" fill-opacity=".75" pointer-events="none">'+t+'</text>')}
+    for(var k=0;k<W;k++){var Lt=String.fromCharCode(97+k);lab(k+.5,-.33,Lt);lab(k+.5,W+.33,Lt);lab(-.33,k+.5,W-k);lab(W+.33,k+.5,W-k)}
+  })();
+  return h.join("");
+}
+var BOARD=null;
+function ring(c,r,w,dash,col){return'<circle cx="'+cx(c)+'" cy="'+(cy(c)+.06)+'" r="'+r+'" fill="none" stroke="'+(col||GREEN)+'" stroke-width="'+w+'"'+(dash?' stroke-dasharray=".12 .09"':'')+' pointer-events="none"/>'}
+function dot(c,r,op){return'<circle cx="'+cx(c)+'" cy="'+(cy(c)+.06)+'" r="'+r+'" fill="'+GREEN+'" fill-opacity="'+op+'" stroke="#fff" stroke-opacity=".5" stroke-width=".015" pointer-events="none"/>'}
+// the human's options in the building phase: lots under the current (possibly moved) architects
+function options(s){
+  var P=s.turn,a=effAr(s),o={lots:[],ok:{},any:false,dest:{}},n,j,c,x;
+  prep(s.b,P,s.sup[P]);
+  n=lotsOf(s.b,a[0],a[1],LOT);
+  for(j=0;j<n;j++){c=LOT[j];o.lots.push(c);if(TM[c]>>ty&1)o.ok[c]=1;if(TM[c])o.any=true}
+  if(selA>=0)for(x=0;x<NC;x++)if(!s.b[x]&&x!==s.ar[0]&&x!==s.ar[1]){
+    var p=selA?s.ar[0]:x,q=selA?x:s.ar[1];if(canBuild(s.b,p,q))o.dest[x]=1}
+  if(selA>=0){var p0=s.ar[0],q0=s.ar[1];if(canBuild(s.b,p0,q0))o.dest[s.ar[selA]]=1}
+  return o;
+}
+function fixTy(s){var u=s.sup[s.turn];if(!u[ty])for(var k=0;k<3;k++)if(u[k]){ty=k;break}}
+function render(){
+  var br=browsing(),s=shown(),sd=GAME.sides,h=[],P=s.turn,i,c,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,M=.75,HL=$("showHL").checked;
+  over=s.w>=0;
+  var canAct=!br&&!over&&humanTurn()&&!busy&&!sim;
+  if(!canAct){selA=-1;pend=null}
+  if(canAct&&s.ph===3)fixTy(s);
+  if(!BOARD)BOARD=boardSvg();
+  h.push('<svg viewBox="'+(-M)+' '+(-M-.45)+' '+(W+2*M)+' '+(W+2*M+.45)+'" role="img" aria-label="Urbino board">');
+  h.push(BOARD);
+  var lm=s.lm;
+  if(HL&&lm){
+    if(lm.k===0)h.push(ring(lm.t,.4,.06,true,GOLD));
+    else{if(lm.f>=0){h.push(sq(lm.f,.1,'fill="none" stroke="'+GOLD+'" stroke-width=".06" stroke-dasharray=".13 .09"'));h.push(ring(lm.to,.42,.06,true,GOLD))}
+      h.push(sq(lm.t,.05,'fill="none" stroke="'+GOLD+'" stroke-width=".09"'))}
+  }
+  // districts at the end of the game: a coloured frame around every square of a scored district
+  if(HL&&over&&s.fin)s.fin.ds.forEach(function(d){if(d.w<0)return;var col=d.w?"#f7ead2":"#8a4320";
+    d.cells.forEach(function(c){h.push(sq(c,.03,'fill="'+col+'" fill-opacity=".45" stroke="'+col+'" stroke-width=".05"'))})});
+  var op=null,ar=canAct?effAr(s):s.ar;
+  if(canAct&&s.ph===3)op=options(s);
+  if(HL&&canAct&&pend)h.push(ring(s.ar[pend.i],.38,.05,true));
+  // pieces and architects, back to front
+  var ord=[];for(c=0;c<NC;c++)if(s.b[c]||c===ar[0]||c===ar[1])ord.push(c);
+  ord.sort(function(a,b){var ya=(a-a%W)/W,yb=(b-b%W)/W;return ya-yb||a%W-b%W});
+  ord.forEach(function(c){
+    if(s.b[c]){var v=s.b[c],o=own(v);h.push(block(c,typ(v),sd[o].wood,sd[o].line))}
+    else{if(HL&&canAct&&op&&selA>=0&&ar[selA]===c)h.push(ring(c,.4,.07));h.push(architect(c))}
+  });
+  // markers on top, so tall buildings never hide them
+  if(HL&&canAct){
+    if(s.ph<2)for(c=0;c<NC;c++)if(c!==s.ar[0])h.push(dot(c,.07,.45));
+    if(op){
+      op.lots.forEach(function(t){h.push(op.ok[t]?dot(t,.13,.9):ring(t,.13,.035))});
+      if(selA>=0)for(c in op.dest)if(+c!==ar[selA])h.push(dot(+c,.06,.5));
+    }
+  }
+  // click layer; lots carry a preview of the chosen building
+  for(c=0;c<NC;c++){
+    var pv=HL&&op&&op.ok[c]&&selA<0?'<g class="pv">'+block(c,ty,sd[P].wood,sd[P].line)+'</g>':'';
+    h.push('<g class="sl" data-i="'+c+'">'+pv+sq(c,0,'fill="#000" fill-opacity="0"')+'</g>');
+  }
+  h.push('</svg>');
+  $("board").innerHTML=h.join("");
+  var names=sd.map(function(x){return x.name}),st;
+  for(i=0;i<2;i++){var tt=GAME.stats(s,i);$("s"+i).textContent=tt.big;$("d"+i).textContent=tt.text;
+    $("p"+i).className="pl"+(!over&&s.turn===i?" on":"")}
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)st="Game over: "+names[0]+" "+s.fin.p[0]+", "+names[1]+" "+s.fin.p[1]+". "+(s.w===2?"Draw.":names[s.w]+" wins.");
+  else if(!humanTurn())st=names[P]+" to move (computer thinking…)";
+  else if(s.ph===0)st=names[P]+": place the first architect on any square.";
+  else if(s.ph===1)st=names[P]+": place the second architect on any empty square.";
+  else if(s.ph===2)st=names[P]+": decide who erects the first building.";
+  else if(selA>=0)st=names[P]+": click an empty square for this architect (small dots: a building is possible from there), or click it again to keep it.";
+  else if(op&&!op.any)st=names[P]+": no building fits here. Move an architect: click one, then an empty square.";
+  else if(op&&!Object.keys(op.ok).length)st=names[P]+": no "+TN[ty]+" fits on these lots. Choose another building or move an architect.";
+  else st=names[P]+": erect a "+TN[ty]+" on a green lot"+(s.fb?" (first building: the architects stay put).":", or first click an architect to move it.");
+  $("status").textContent=st;
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  var bp=canAct&&s.ph===3,u=s.sup[P];
+  for(i=0;i<3;i++){var bt=$("ty"+i);bt.textContent=TN[i].charAt(0).toUpperCase()+TN[i].slice(1)+" ("+(bp?u[i]:s.sup[P][i])+")";bt.disabled=lock||!bp||!u[i];bt.className="ctl"+(bp&&ty===i?" on":"")}
+  $("back").disabled=lock||!bp||!pend;
+  $("fbar").style.display=canAct&&s.ph===2?"":"none";
+  $("who0").textContent=names[0]+" builds first";$("who1").textContent=names[1]+" builds first";
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT;
+}
+function play(m){var s=cur();hist.push(act(s,m));redo=[];clr();render();maybeAI()}
+function click(i){
+  if(over||busy||sim||browsing()||!humanTurn())return;
+  var s=cur(),P=s.turn,b=s.b;note="";
+  if(s.ph<2){if(i===s.ar[0]){note="That square already has an architect.";render();return}play({k:0,t:i});return}
+  if(s.ph===2)return;
+  var a=effAr(s),k=a.indexOf(i);
+  if(k>=0){   // an architect
+    if(s.fb){note="For the first building the architects stay where they are.";render();return}
+    if(selA===k){selA=-1;render();return}
+    if(pend&&pend.i!==k){note="Only one architect may move: the other one went back to "+cn(s.ar[pend.i])+".";pend=null}
+    selA=k;render();return;
+  }
+  if(selA>=0){
+    if(b[i]){note="An architect can only go to an empty square.";render();return}
+    var p=selA?s.ar[0]:i,q=selA?i:s.ar[1];
+    if(i===s.ar[selA]){pend=null;selA=-1;render();return}
+    prep(b,P,s.sup[P]);
+    if(!canBuild(b,p,q)){note="From "+cn(i)+" no building would be possible, so the architect cannot go there.";render();return}
+    pend={i:selA,to:i};selA=-1;render();return;
+  }
+  var op=options(s);
+  if(op.ok[i]){play({k:2,a:pend?pend.i:-1,to:pend?pend.to:-1,t:i,y:ty});return}
+  if(op.lots.indexOf(i)>=0){
+    note=!s.sup[P][ty]?"You have no "+TNP[ty]+" left.":
+      (TM[i]&&!(TM[i]>>ty&1))?"Two "+TNP[ty]+" may not stand side by side.":
+      "A building there would leave two separate blocks of one colour in a district.";
+  }else if(b[i])note="That square is built on.";
+  else note="That square is not a building lot: it must be seen by both architects.";
+  render();
+}
+function maybeAI(){
+  if(over||sim||$("mode").value!=="ai"||cur().turn===+$("side").value)return;
+  busy=true;render();
+  setTimeout(function(){
+    var c=cur(),m=aiMove(c);busy=false;
+    if(m){hist.push(act(c,m));redo=[]}
+    render();maybeAI();
+  },60);
+}
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+function li(x){return"<li>"+(typeof x==="string"?x:x.t+(x.sub.length?"<ul>"+x.sub.map(li).join("")+"</ul>":""))+"</li>"}
+$("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+$("side").innerHTML=GAME.sides.map(function(x,i){return'<option value="'+i+'">You are '+x.name+(i?"":" (first)")+'</option>'}).join("");
+for(var i=0;i<2;i++)$("n"+i).textContent=GAME.sides[i].name;
+$("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
+$("new").onclick=start;$("sim").onclick=runSim;$("showHL").onchange=render;$("batt").onchange=render;
+[0,1,2].forEach(function(k){$("ty"+k).onclick=function(){ty=k;note="";render()}});
+$("back").onclick=function(){pend=null;selA=-1;note="";render()};
+$("who0").onclick=function(){if(!busy&&cur().ph===2)play({k:1,who:0})};
+$("who1").onclick=function(){if(!busy&&cur().ph===2)play({k:1,who:1})};
+document.addEventListener("keydown",function(e){
+  if(e.ctrlKey||e.metaKey||e.altKey||/INPUT|SELECT|TEXTAREA/.test(e.target.tagName))return;
+  var k={"1":0,"2":1,"3":2,h:0,p:1,t:2}[e.key.toLowerCase()];
+  if(k!==undefined&&!$("ty"+k).disabled){ty=k;note="";render()}
+  else if(e.key==="Escape"&&!$("back").disabled)$("back").onclick();
+});
+$("mode").onchange=$("side").onchange=$("mon").onchange=start;
+function aiSide(){return $("mode").value==="ai"&&cur().turn!==+$("side").value}
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  hist.push(redo.pop());
+  while(redo.length&&aiSide())hist.push(redo.pop());
+  clr();render();
+};
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;clr();render();maybeAI();
+};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+start();
+})();
+
+document.getElementById("hardT").onchange=function(){this.value=hardSecs()};
+</script>
+</body>
+</html>

@@ -1,0 +1,581 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tak</title>
+<meta name="claude:search" content="Tak is an abstract strategy board game played in the browser against other people or the computer at Easy, Medium or Hard level. Place flat stones, standing stones and capstones, move stacks and build a road between opposite edges; the page shows the rules, board coordinates, move history with undo and redo, and a computer-vs-computer simulation tool.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--cell:#dfe3cf;--edge:#b9bfa3;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1080px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:860px){.layout{grid-template-columns:minmax(0,600px) minmax(300px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:100%;max-width:600px;margin:0 auto;touch-action:manipulation}
+#board .sl{cursor:pointer}
+#board .sl .pv{opacity:0;transition:opacity .08s}
+#board .sl:hover .pv{opacity:.55}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+.pk{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:center;margin:10px 0 0}
+.pk button.ctl{display:inline-flex;align-items:center;gap:6px}
+.pk button.ctl[aria-pressed="true"]{border-color:var(--hi);box-shadow:0 0 0 1px var(--hi) inset}
+.pk svg{width:26px;height:22px;display:block}
+</style>
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<div class="pk" role="group" aria-label="Piece to place">
+  <span class="f" style="color:var(--mute);font-size:.9rem">Place:</span>
+  <button class="ctl" id="tF" aria-pressed="true"></button>
+  <button class="ctl" id="tS" aria-pressed="false"></button>
+  <button class="ctl" id="tC" aria-pressed="false"></button>
+</div>
+<p class="legend">Choose Flat, Wall (standing stone) or Capstone, then click an empty square to place it. To move, click a stack you control: you pick up as many pieces as the carry limit allows (click the stack again to carry one fewer). Then click the neighbouring square to drop one piece, click the same square again to drop more there, or the next square in line to go on; the move is played when your hand is empty. Click the stack again before dropping, or press Esc, to cancel. Green dots mark the squares you can click next, numbers show stack heights, and the gold outline marks the last move. Hover a stack to list its pieces.</p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="size" aria-label="Board size"><option value="3">3×3 · 10 stones</option><option value="4">4×4 · 15 stones</option><option value="5" selected>5×5 · 21 stones, 1 capstone</option><option value="6">6×6 · 30 stones, 1 capstone</option><option value="8">8×8 · 50 stones, 2 capstones</option></select>
+</div>
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <label class="f" title="Maximum thinking time per move for the Hard level, 1 to 60 seconds">Hard time (s) <input id="hardT" type="number" min="1" max="60" step="1" value="5"></label>
+  <select id="side" aria-label="Your side"></select>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar">
+  <label class="f"><input type="checkbox" id="showHL" checked> Show highlights</label>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="status" aria-live="polite"></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening moves <input id="simR" type="number" min="0" max="20" value="4"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+// the Hard level's thinking time comes from the "Hard time (s)" box: 1 to 60 seconds (an empty or invalid box means 5)
+function hardSecs(){var e=document.getElementById("hardT"),v=e?parseFloat(e.value):5;if(!isFinite(v))v=5;return Math.max(1,Math.min(60,v))}
+function hardMs(){return hardSecs()*1000-300}   // 0.3 s kept back for drawing the move
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - Tak rules, board geometry, move generation, road and flat wins
+   2. ENGINE           - alpha-beta computer opponent with iterative deepening, simulations
+   3. INTERFACE        - SVG board, click handling, controls
+   Squares c = r*N+k, r = 0 is the top row (rank N), k = 0 is file a. Rank 1 is at the bottom, as in PTN.
+   A piece is col<<2|type: col 0 White (light maple), 1 Black (dark walnut); type 0 flat, 1 standing stone (wall), 2 capstone.
+   A stack is an array of pieces, bottom first. A state is {b:stacks, turn, res:[[stones,caps] White, Black], ply,
+   w:winner (-1 none, 0 White, 1 Black, 2 draw), why:"road"|"flat", mv:the move that led here}.
+   A move is {t:0, c, k} (place type k on square c) or {t:1, c, d, dr} (move from c in direction d, 0 N 1 E 2 S 3 W,
+   dropping dr[i] pieces on the i-th square along the way; the number carried is the sum of dr).
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var N=5,NN=25,RAY,CEN,SET={3:[10,0],4:[15,0],5:[21,1],6:[30,1],8:[50,2]},COMPS=[];
+var GAME={
+  title:"Tak",
+  subtitle:function(){var r=SET[N];return "James Ernest and Patrick Rothfuss’s road-building game (2016). "+N+"×"+N+" board, "+r[0]+" stones"+(r[1]?" and "+r[1]+" capstone"+(r[1]>1?"s":""):"")+" each, carry limit "+N+". Build a road between opposite edges."},
+  sides:[{name:"White",wood:"maple"},{name:"Black",wood:"walnut"}],
+  rules:[
+  {h:"Goal",items:[
+    "Build a road: a chain of squares, each topped by one of your flat stones or your capstone, that connects two opposite edges of the board (top–bottom or left–right). Squares connect only through their edges, never diagonally. Standing stones never count as part of a road.",
+    "If neither player has a road when a player runs out of pieces (stones and capstones) or the board is completely full, the game ends at once and the player with more flat stones on top of stacks wins (buried stones, standing stones and capstones do not count). Equal counts are a draw.",
+    "If one move completes a road for both players, the player who moved wins. If a move completes only the opponent’s road, the opponent wins."]},
+  {h:"Board and pieces",items:[
+    "Board sizes (stones and capstones per player): 3×3 – 10 and 0, 4×4 – 15 and 0, 5×5 – 21 and 1, 6×6 – 30 and 1, 8×8 – 50 and 2. The board starts empty.",
+    "Flat stones lie flat; they can be stacked on and count in roads. Standing stones (walls) stand on edge: nothing can be stacked on them and they are not part of a road. Capstones count in roads, cannot be covered, and can flatten walls.",
+    "As in the pictured set, light stones are trapezoid blocks and dark stones are half-round discs; the shapes are purely decorative."]},
+  {h:"Play",items:[
+    "White moves first. On the first turn each player places one of the opponent’s stones, flat, on any empty square (White places a black stone, then Black places a white stone). After that, play proceeds normally.",
+    "On your turn either place one of your pieces (flat stone, standing stone or capstone) on an empty square, or move a stack you control. You never place a piece on top of another; stacks form only by moving.",
+    "You control a stack (of any height, even one piece) when your piece is on top. To move it, take up to the carry limit (the width of the board) pieces off the top and move them in a straight line, orthogonally, dropping at least one piece off the bottom of your hand on each square along the way. Dropped pieces cover whatever is there; a stack taller than the carry limit must leave the rest behind.",
+    "Standing stones and capstones cannot be covered, so every square on the path must be empty or topped by a flat stone. Exception: a capstone moving alone in the final step may move onto a standing stone of either colour and flatten it.",
+    "Standing stones and capstones move by the same rules as flat stones. Apart from flattening by a capstone, a wall can never be laid down."]},
+  {h:"Notes",items:[
+    "The printed rules suggest alternating who goes first across games and scoring each win as the board size (squares) plus the winner’s unplayed pieces; this page plays single games. Choose your side in the side selector.",
+    "The rules have no repetition rule; a game simply goes on until a road, a full board or an empty reserve ends it."]}],
+  stats:function(s,i){var r=s.res[i];
+    return{big:flats(s.b)[i],text:"· in hand "+r[0]+(SET[N][1]?" + "+r[1]+" cap":"")+" · flats on top"}},
+  describe:function(s){return s.ev||""}
+};
+function build(n){
+  N=n;NN=n*n;RAY=[];CEN=[];
+  var c,d,r,k,x,y,a;
+  for(c=0;c<NN;c++){RAY.push([]);r=(c/N)|0;k=c%N;
+    for(d=0;d<4;d++){a=[];x=k;y=r;
+      for(;;){if(d===0)y--;else if(d===1)x++;else if(d===2)y++;else x--;if(x<0||y<0||x>=N||y>=N)break;a.push(y*N+x)}
+      RAY[c].push(a)}
+    var m=(N-1)/2;CEN.push(1-(Math.abs(r-m)+Math.abs(k-m))/(N-1))}
+}
+function comps(n){   // all ways to split n carried pieces into drops of at least one
+  if(COMPS[n])return COMPS[n];
+  var out=[];(function rec(left,acc){if(!left){out.push(acc.slice());return}for(var i=1;i<=left;i++){acc.push(i);rec(left-i,acc);acc.pop()}})(n,[]);
+  return COMPS[n]=out;
+}
+function sq(c){return String.fromCharCode(97+c%N)+(N-((c/N)|0))}
+function tot(r){return r[0]+r[1]}
+function newState(){var r=SET[N];var b=[];for(var c=0;c<NN;c++)b.push([]);return{b:b,turn:0,res:[[r[0],r[1]],[r[0],r[1]]],ply:0,w:-1,why:"",mv:null,ev:""}}
+function flats(b){var f=[0,0],c,t;for(c=0;c<NN;c++)if(b[c].length){t=b[c][b[c].length-1];if(!(t&3))f[t>>2]++}return f}
+function gen(s){
+  var out=[],P=s.turn,b=s.b,c,d,i,n,st,h,tp,cap,ray,free,wall,cs,j,mx,rs;
+  if(s.w>=0)return out;
+  if(s.ply<2){for(c=0;c<NN;c++)if(!b[c].length)out.push({t:0,c:c,k:0});return out}
+  rs=s.res[P];
+  for(c=0;c<NN;c++)if(!b[c].length){
+    if(rs[0]>0){out.push({t:0,c:c,k:0});out.push({t:0,c:c,k:1})}
+    if(rs[1]>0)out.push({t:0,c:c,k:2})}
+  for(c=0;c<NN;c++){st=b[c];h=st.length;if(!h)continue;tp=st[h-1];if((tp>>2)!==P)continue;
+    cap=(tp&3)===2;mx=Math.min(h,N);
+    for(d=0;d<4;d++){ray=RAY[c][d];free=0;wall=false;
+      for(i=0;i<ray.length;i++){st=b[ray[i]];if(!st.length){free++;continue}j=st[st.length-1]&3;if(!j){free++;continue}if(j===1&&cap)wall=true;break}
+      if(!free&&!wall)continue;
+      for(n=1;n<=mx;n++){cs=comps(n);
+        for(i=0;i<cs.length;i++){j=cs[i].length;
+          if(j<=free||(wall&&j===free+1&&cs[i][j-1]===1))out.push({t:1,c:c,d:d,dr:cs[i]})}}}}
+  return out;
+}
+function road(b,P){
+  var ok=new Uint8Array(NN),seen,q,h,c,t,r,k,dir;
+  for(c=0;c<NN;c++)if(b[c].length){t=b[c][b[c].length-1];if((t>>2)===P&&(t&3)!==1)ok[c]=1}
+  for(dir=0;dir<2;dir++){seen=new Uint8Array(NN);q=[];
+    for(k=0;k<N;k++){c=dir?k*N:k;if(ok[c]){seen[c]=1;q.push(c)}}
+    for(h=0;h<q.length;h++){c=q[h];r=(c/N)|0;k=c%N;
+      if(dir?k===N-1:r===N-1)return true;
+      for(var d=0;d<4;d++){var x=RAY[c][d];if(x.length&&ok[x[0]]&&!seen[x[0]]){seen[x[0]]=1;q.push(x[0])}}}}
+  return false;
+}
+function apply(s,m){
+  var b=s.b.slice(),P=s.turn,res=[s.res[0].slice(),s.res[1].slice()],col,i,j,q,t,src,h,n,car,ray,fl=false;
+  if(m.t===0){col=s.ply<2?1-P:P;b[m.c]=[col<<2|m.k];res[col][m.k===2?1:0]--}
+  else{src=b[m.c];h=src.length;n=0;for(i=0;i<m.dr.length;i++)n+=m.dr[i];
+    car=src.slice(h-n);b[m.c]=src.slice(0,h-n);ray=RAY[m.c][m.d];j=0;
+    for(i=0;i<m.dr.length;i++){t=b[ray[i]].slice();
+      if(t.length&&(t[t.length-1]&3)===1){t[t.length-1]&=~3;fl=true}
+      for(q=0;q<m.dr[i];q++)t.push(car[j++]);b[ray[i]]=t}}
+  var ns={b:b,turn:1-P,res:res,ply:s.ply+1,w:-1,why:"",mv:m,fl:fl,ev:""};
+  if(road(b,P)){ns.w=P;ns.why="road"}
+  else if(road(b,1-P)){ns.w=1-P;ns.why="road"}
+  else if(m.t===0&&(!tot(res[0])||!tot(res[1])||full(b))){var f=flats(b);ns.w=f[0]>f[1]?0:f[1]>f[0]?1:2;ns.why="flat"}
+  return ns;
+}
+function full(b){for(var c=0;c<NN;c++)if(!b[c].length)return false;return true}
+function legal(s){return s._ms||(s._ms=gen(s))}
+var DSYM=["+",">","-","<"],DNAME=["up","right","down","left"],TNAME=["flat stone","standing stone","capstone"];
+function ptn(s,m){
+  if(m.t===0)return ["","S","C"][m.k]+sq(m.c);
+  var n=0;m.dr.forEach(function(x){n+=x});
+  return (n>1?n:"")+sq(m.c)+DSYM[m.d]+(m.dr.length>1?m.dr.join(""):"");
+}
+function narrate(s,ns){   // text for the move that led from s to ns
+  var m=ns.mv,P=s.turn,nm=GAME.sides[P].name,o=GAME.sides[1-P].name,t,n=0;
+  if(m.t===0)t=s.ply<2?nm+" placed one of "+o+"’s flat stones on "+sq(m.c)+".":nm+" placed a "+TNAME[m.k]+" on "+sq(m.c)+".";
+  else{m.dr.forEach(function(x){n+=x});
+    t=nm+" moved "+(n>1?n+" pieces":"1 piece")+" from "+sq(m.c)+" "+DNAME[m.d]+(m.dr.length>1?", dropping "+m.dr.join(", "):" to "+sq(RAY[m.c][m.d][0]))+"."+
+      (ns.fl?" The capstone flattened the wall on "+sq(RAY[m.c][m.d][m.dr.length-1])+".":"")}
+  t+=" ("+ptn(s,m)+")";
+  if(ns.w>=0){
+    if(ns.why==="road")t+=ns.w===P?" "+nm+" completes a road and wins!":" This completes "+o+"’s road: "+o+" wins!";
+    else{var f=flats(ns.b);t+=" "+(full(ns.b)?"The board is full":(!tot(ns.res[P])?nm:o)+" has no pieces left")+": flats White "+f[0]+", Black "+f[1]+". "+(ns.w===2?"The game is a draw.":GAME.sides[ns.w].name+" wins on flats!")}}
+  return t;
+}
+
+/* ================================ 2. ENGINE ================================ */
+// Evaluation from White's point of view. Road distance: fewest empty squares still to fill for a road, where squares
+// topped by your flat or capstone cost 0, empty squares 1, your own wall or an enemy flat 2 (to be moved or captured),
+// an enemy wall 3; enemy capstones block. Flat counts weigh more as reserves and empty squares run out.
+var RCOST=[[0,2,0],[2,3,99]];   // [own, enemy][type]
+function rdist(b,P){
+  var cost=new Uint8Array(NN),D=new Uint8Array(NN),best=99,c,t,dir,q,h,k,d,x,v,r;
+  for(c=0;c<NN;c++){if(!b[c].length){cost[c]=1;continue}t=b[c][b[c].length-1];cost[c]=RCOST[(t>>2)===P?0:1][t&3]}
+  for(dir=0;dir<2;dir++){D.fill(99);q=[];
+    for(k=0;k<N;k++){c=dir?k*N:k;if(cost[c]<99){D[c]=cost[c];q.push(c)}}
+    for(h=0;h<q.length;h++){c=q[h];
+      for(d=0;d<4;d++){x=RAY[c][d];if(!x.length)continue;x=x[0];if(cost[x]>=99)continue;v=D[c]+cost[x];if(v<D[x]){D[x]=v;q.push(x)}}}
+    for(k=0;k<N;k++){c=dir?k*N+N-1:(N-1)*N+k;if(D[c]<best)best=D[c]}}
+  return best;
+}
+var AIW={R:26,RF:.6,TEMPO:1};
+function rv(d){return d>=40?0:AIW.R*Math.pow(AIW.RF,d-1)*5/N}
+function evalW(s){
+  var b=s.b,f=[0,0],x=[0,0],c,st,h,t,o,ty,i,e=0,lo;
+  for(c=0;c<NN;c++){st=b[c];h=st.length;if(!h){e++;continue}t=st[h-1];o=t>>2;ty=t&3;
+    if(!ty)f[o]++;else x[o]+=ty===2?1.2:.2;
+    x[o]+=.4*CEN[c];
+    for(i=Math.max(0,h-N);i<h-1;i++)x[o]+=(st[i]>>2)===o?.5:.2}
+  var dw=rdist(b,0),db=rdist(b,1),P=s.turn;
+  if(s.ply>=2&&tot(s.res[P])>0&&(P?db:dw)<=1)return P?-5000:5000;   // the player to move completes a road now
+  lo=Math.min(tot(s.res[0]),tot(s.res[1]),e);
+  var ph=1-lo/(tot(SET[N])||1),F=2+12*ph*ph;
+  return F*(f[0]-f[1])+rv(dw)-rv(db)+x[0]-x[1]+(P?-AIW.TEMPO:AIW.TEMPO);
+}
+var WIN=100000,DL=0,TO={},NODES=0;
+function leaf(s,ply){if((++NODES&63)===0&&DL&&Date.now()>DL)throw TO;return s.w>=0?(s.w===2?0:s.w===s.turn?WIN-ply:-(WIN-ply)):(s.turn?-1:1)*evalW(s)}
+function nega(s,d,al,be,ply,beam){
+  if(s.w>=0||d===0)return leaf(s,ply);
+  var ms=gen(s),n=ms.length,i,v,best=-1e9,ch=[];
+  if(!n)return 0;
+  if(d===1){for(i=0;i<n;i++){v=-leaf(apply(s,ms[i]),ply+1);if(v>best){best=v;if(v>al)al=v;if(al>=be)break}}return best}
+  for(i=0;i<n;i++){var c=apply(s,ms[i]);c.v=-leaf(c,ply+1);if(c.v>=WIN-200)return c.v;ch.push(c)}
+  ch.sort(function(a,b){return b.v-a.v});if(ch.length>beam)ch.length=beam;
+  for(i=0;i<ch.length;i++){v=-nega(ch[i],d-1,-be,-al,ply+1,beam);if(v>best){best=v;if(v>al)al=v;if(al>=be)break}}
+  return best;
+}
+// level 1 Easy: one ply plus noise. 2 Medium: up to 3 plies, at most 3 s. 3 Hard: deepens while the "Hard time (s)" box allows.
+// The simulation tool uses shorter limits so that a batch of games finishes in reasonable time.
+var LV={1:{d:1,beam:0,noise:4},2:{d:3,beam:14,noise:.6,ms:2700,sd:2,sms:600},3:{d:12,beam:22,noise:.2,sd:3,sms:1200}};
+function aiMove(s,lv){
+  if(lv===undefined)lv=+$("level").value;
+  var ms=legal(s),P=s.turn,cf=LV[lv],t0=Date.now(),i,ch=[],best,dd,v,al;
+  if(!ms.length)return null;
+  for(i=0;i<ms.length;i++){var c=apply(s,ms[i]);if(c.w===P)return ms[i];c.m=ms[i];c.v=-leaf(c,1)+Math.random()*cf.noise;ch.push(c)}
+  ch.sort(function(a,b){return b.v-a.v});
+  if(lv===1)return ch[0].m;
+  var T=sim?cf.sms:lv===3?hardMs():cf.ms,maxD=sim?cf.sd:cf.d;
+  DL=t0+T;best=ch[0];
+  try{for(dd=2;dd<=maxD;dd++){
+      if(dd>2&&Date.now()-t0>T/4)break;   // the next depth would most likely not finish
+      al=-1e9;var bd=null;
+      for(i=0;i<ch.length;i++){
+        v=ch[i].w>=0?ch[i].v:-nega(ch[i],dd-1,-1e9,-al,1,cf.beam)+Math.random()*cf.noise;
+        ch[i].s=v;if(v>al){al=v;bd=ch[i]}}
+      for(i=0;i<ch.length;i++)ch[i].v=ch[i].s;
+      ch.sort(function(a,b){return b.v-a.v});best=bd;
+      if(best.v>=WIN-200)break}}
+  catch(e){if(e!==TO)throw e;if(bd&&i>0)best=bd}   // the previous best is searched first, so a partial depth can still improve on it
+  DL=0;return best.m;
+}
+
+var sim=null,LOCK=["size","mode","side","level","hardT","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast","tF","tS","tC"];
+function runSim(){   // computer vs computer, to look for first/second-player advantage
+  if(sim){sim.stop=true;return}
+  var CAP=Math.max(150,10*NN),me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
+      done=0,w=[0,0,0],un=0,road=0,len=0,g=newState(),plies=0,lv=+$("level").value,lvName=$("level").options[$("level").selectedIndex].text,nm=GAME.sides.map(function(x){return x.name});
+  sel=null;LOCK.forEach(function(i){$(i).disabled=true});
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function finish(stopped){
+    sim=null;$("sim").textContent="Simulation";
+    ["size","mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";
+    var mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games on "+N+"×"+N+" at "+lvName+" level (computer vs computer"+(lv>1?", shorter thinking time than in play":"")+"), first "+RND+" moves random.\n"+
+      "First player ("+nm[0]+") won "+pc(w[0])+" ("+w[0]+" games, margin ±"+mg+" points at 95% confidence). Second player ("+nm[1]+") won "+pc(w[1])+" ("+w[1]+" games)."+(w[2]?" Draws: "+w[2]+".":"")+(un?" Unfinished after "+CAP+" moves: "+un+".":"")+
+      "\nRoad wins: "+road+", flat wins and draws: "+(done-un-road)+". Average length: "+(done?(len/done).toFixed(0):"n/a")+" moves.";
+    render();
+  }
+  function stepSim(){
+    if(me.stop){finish(true);return}
+    var t0=Date.now(),m,ms;
+    while(Date.now()-t0<40){
+      if(g.w>=0||plies>=CAP){
+        if(g.w>=0){w[g.w]++;if(g.why==="road")road++}else un++;
+        done++;len+=plies;g=newState();plies=0;
+        if(done>=TOTALG){finish(false);return}
+        continue;
+      }
+      if(plies<RND){ms=gen(g);m=ms[Math.floor(Math.random()*ms.length)]}
+      else m=aiMove(g,lv);
+      if(!m){g.w=2;continue}
+      g=apply(g,m);plies++;
+    }
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG;
+    setTimeout(stepSim,0);
+  }
+  stepSim();
+}
+
+/* =============================== 3. INTERFACE =============================== */
+var hist,redo=[],view=null,over,busy,note="",sel=null,PK=0;   // view: null = live position, otherwise the index being reviewed
+// sel: a stack move being built: {c:from, n:pieces carried, d:direction, dr:drops so far}
+var GREEN="#2e9e4f",GOLD="#e0a800";
+var WOOD=[{top:"url(#gMa)",side:"#c4a675",edge:"#9c7f4f"},{top:"url(#gWa)",side:"#3a1d10",edge:"#26120a"}];
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}   // every position, including those that can still be redone
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";sel=null;render();
+}
+// Undo/Redo while reviewing: leave review and play on from the reviewed position (in computer mode, from the nearest position where it is the human's turn)
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if($("mode").value==="ai"){
+    j=k;while(j>=0&&j<Ln.length&&Ln[j].w<0&&Ln[j].turn!==+$("side").value)j+=dir;
+    if(j>=0&&j<Ln.length)k=j;
+  }
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";sel=null;over=false;render();maybeAI();
+}
+function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").value}
+function start(){
+  build(+$("size").value);
+  $("gsub").textContent=GAME.subtitle();
+  hist=[newState()];redo=[];view=null;note="";sel=null;$("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI();
+}
+/* ---- drawing: a top-down cherry board; pieces stand up out of it in a slight perspective ---- */
+var OCT=.17,SC=1.22;   // corner cut of the octagon grooves; piece scale
+function octPts(x,y,w,c){return [[x+c,y],[x+w-c,y],[x+w,y+c],[x+w,y+w-c],[x+w-c,y+w],[x+c,y+w],[x,y+w-c],[x,y+c]].map(function(p){return p[0].toFixed(3)+","+p[1].toFixed(3)}).join(" ")}
+function dia(x,y,r){return '<polygon points="'+x+','+(y-r)+' '+(x+r)+','+y+' '+x+','+(y+r)+' '+(x-r)+','+y+'" fill="#8c3a1e" stroke="#e2a070" stroke-width=".022"/>'}
+// a flat stone lying at (x, base y): light = trapezoid block, dark = half-round disc, both seen from above at an angle
+var FLAT=["M-.19 -.13L.19 -.13L.3 .12L-.3 .12Z","M-.24 .09A.3 .15 0 1 1 .24 .09Z"];
+var WALL=["M-.27 0L.27 0L.16 -.42L-.16 -.42Z","M-.235 0A.3 .3 0 1 1 .235 0Z"];
+function flatSvg(x,y,col,th,op){
+  var w=WOOD[col],p=FLAT[col],o='<g transform="translate('+x.toFixed(3)+' '+y.toFixed(3)+') scale('+SC+')"'+(op?' opacity="'+op+'"':'')+'>';th/=SC;
+  for(var i=4;i>0;i--)o+='<path d="'+p+'" transform="translate(0 '+(th*i/4).toFixed(3)+')" fill="'+w.side+'"/>';
+  return o+'<path d="'+p+'" fill="'+w.top+'" stroke="'+w.edge+'" stroke-width=".012"/></g>';
+}
+function wallSvg(x,y,col,op){
+  var w=WOOD[col],p=WALL[col];
+  return '<g transform="translate('+x.toFixed(3)+' '+y.toFixed(3)+') scale('+SC+')"'+(op?' opacity="'+op+'"':'')+'>'+
+    '<ellipse cx="0" cy=".02" rx=".3" ry=".06" fill="#000" fill-opacity=".25"/>'+
+    '<path d="'+p+'" transform="translate(.07 -.035)" fill="'+w.side+'"/>'+
+    '<path d="'+p+'" fill="'+w.top+'" stroke="'+w.edge+'" stroke-width=".012"/></g>';
+}
+var PAWN=(function(){   // turned capstone: profile of the right half, mirrored
+  var r=[[.2,0],[.21,-.035],[.17,-.07],[.11,-.11],[.075,-.17],[.065,-.27],[.115,-.3],[.115,-.33],[.07,-.35]],l=r.slice().reverse().map(function(p){return[-p[0],p[1]]});
+  return"M"+r.concat([[.06,-.37]]).map(function(p){return p.join(" ")}).join("L")+"A.115 .115 0 1 0 -.06 -.37L"+l.map(function(p){return p.join(" ")}).join("L")+"Z"})();
+function capSvg(x,y,col,op){
+  var w=WOOD[col];
+  return '<g transform="translate('+x.toFixed(3)+' '+y.toFixed(3)+') scale('+SC+')"'+(op?' opacity="'+op+'"':'')+'>'+
+    '<ellipse cx="0" cy=".01" rx=".23" ry=".07" fill="#000" fill-opacity=".25"/>'+
+    '<path d="'+PAWN+'" fill="'+(col?"url(#gWc)":"url(#gMc)")+'" stroke="'+w.edge+'" stroke-width=".014" stroke-linejoin="round"/>'+
+    '<ellipse cx="-.03" cy="-.5" rx=".035" ry=".025" fill="#fff" fill-opacity="'+(col?.25:.5)+'"/></g>';
+}
+function stackSvg(cx,cy,st,hand,op){   // st: pieces (bottom first); hand: pieces floating above (being carried)
+  var all=st.concat(hand||[]),h=all.length,th=Math.min(.08,.5/Math.max(h,1)),y=cy+.3,o="",i,p;
+  for(i=0;i<h;i++){p=all[i];var fl=i>=st.length,lift=fl?.12:0,a=fl?.8:op;
+    if((p&3)===0)o+=flatSvg(cx,y-th*i-th-lift,p>>2,th,a);
+    else if((p&3)===1)o+=wallSvg(cx,y-th*i-lift,p>>2,a);
+    else o+=capSvg(cx,y-th*i-lift,p>>2,a)}
+  return o;
+}
+function pieceName(p){return GAME.sides[p>>2].name+" "+TNAME[p&3]}
+function selMoves(s){   // the legal moves still compatible with the stack move being built
+  if(!sel)return[];
+  return legal(s).filter(function(m){
+    if(m.t!==1||m.c!==sel.c)return false;
+    var n=0,k=sel.dr.length,i;m.dr.forEach(function(x){n+=x});if(n!==sel.n)return false;
+    if(!k)return true;if(m.d!==sel.d||m.dr.length<k)return false;
+    for(i=0;i<k-1;i++)if(m.dr[i]!==sel.dr[i])return false;
+    return m.dr[k-1]>=sel.dr[k-1]});
+}
+function nextClicks(s){   // square -> the selection after clicking it
+  var out={},k=sel.dr.length;
+  selMoves(s).forEach(function(m){var r=RAY[sel.c][m.d],d;
+    if(!k)out[r[0]]={c:sel.c,n:sel.n,d:m.d,dr:[1]};
+    else{if(m.dr[k-1]>sel.dr[k-1]){d=sel.dr.slice();d[k-1]++;out[r[k-1]]={c:sel.c,n:sel.n,d:sel.d,dr:d}}
+      if(m.dr[k-1]===sel.dr[k-1]&&m.dr.length>k)out[r[k]]={c:sel.c,n:sel.n,d:sel.d,dr:sel.dr.concat([1])}}});
+  return out;
+}
+function canCarry(s,c,n){var o=sel;sel={c:c,n:n,dr:[]};var r=selMoves(s).length>0;sel=o;return r}
+function previewBoard(s){   // the board with the drops made so far, and where the carried pieces are now
+  var b=s.b.slice(),src=b[sel.c],h=src.length,car=src.slice(h-sel.n),j=0,i,t,at=sel.c,r=RAY[sel.c][sel.d];
+  b[sel.c]=src.slice(0,h-sel.n);
+  for(i=0;i<sel.dr.length;i++){t=b[r[i]].slice();if(t.length&&(t[t.length-1]&3)===1)t[t.length-1]&=~3;
+    for(var q=0;q<sel.dr[i];q++)t.push(car[j++]);b[r[i]]=t;at=r[i]}
+  return{b:b,hand:car.slice(j),at:at};
+}
+function render(){
+  var br=browsing(),s=shown(),sd=GAME.sides,h=[],P=s.turn,i,c,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,mv=s.mv,M=.8,HL=$("showHL").checked;
+  over=s.w>=0;
+  var canAct=!br&&!over&&humanTurn()&&!busy&&!sim;
+  if(!canAct)sel=null;
+  var pv=sel?previewBoard(s):null,B=pv?pv.b:s.b,nx=sel?nextClicks(s):{};
+  h.push('<svg viewBox="'+(-M)+' '+(-M-.25)+' '+(N+2*M)+' '+(N+2*M+.25)+'" role="img" aria-label="Tak board">');
+  h.push('<defs>'+
+    '<linearGradient id="gCh" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#d9935a"/><stop offset=".5" stop-color="#c98149"/><stop offset="1" stop-color="#b56d3a"/></linearGradient>'+
+    '<linearGradient id="gMa" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fbf3de"/><stop offset=".6" stop-color="#eddcb5"/><stop offset="1" stop-color="#dcc497"/></linearGradient>'+
+    '<linearGradient id="gWa" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8a5236"/><stop offset=".6" stop-color="#6a3a24"/><stop offset="1" stop-color="#552d1b"/></linearGradient>'+
+    '<linearGradient id="gMc" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#cdb68a"/><stop offset=".35" stop-color="#fbf4e2"/><stop offset="1" stop-color="#bda274"/></linearGradient>'+
+    '<linearGradient id="gWc" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#3e2116"/><stop offset=".35" stop-color="#8a5a45"/><stop offset="1" stop-color="#341a10"/></linearGradient>'+
+    '<pattern id="gGr" width=".9" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(-38)"><path d="M.1 0V5M.55 0V5" stroke="#8a4a22" stroke-opacity=".08" stroke-width=".04"/></pattern>'+
+    '</defs>');
+  // the cherry board: frame, octagon grooves around every square, a small inlaid diamond at every corner
+  h.push('<rect x="-.42" y="-.42" width="'+(N+.84)+'" height="'+(N+.84)+'" rx=".1" fill="#9b5528"/>');
+  h.push('<rect x="-.36" y="-.36" width="'+(N+.72)+'" height="'+(N+.72)+'" rx=".07" fill="url(#gCh)"/>');
+  h.push('<rect x="-.36" y="-.36" width="'+(N+.72)+'" height="'+(N+.72)+'" rx=".07" fill="url(#gGr)"/>');
+  for(c=0;c<NN;c++){var x=c%N,y=(c/N)|0;
+    h.push('<polygon points="'+octPts(x,y,1,OCT)+'" fill="none" stroke="#7d3c1c" stroke-opacity=".7" stroke-width=".026"/>')}
+  h.push('<rect x="0" y="0" width="'+N+'" height="'+N+'" fill="none" stroke="#7d3c1c" stroke-opacity=".7" stroke-width=".026"/>');
+  for(var yy=0;yy<=N;yy++)for(var xx=0;xx<=N;xx++)h.push(dia(xx,yy,.115));
+  (function(){   // coordinates: letters = files (top and bottom), numbers = ranks (left and right), rank 1 at the bottom
+    var fs=Math.min(.32,.22+N*.01);
+    function lab(x,y,t){h.push('<text x="'+x+'" y="'+y+'" font-size="'+fs+'" text-anchor="middle" dominant-baseline="central" fill="var(--mute)" pointer-events="none">'+t+'</text>')}
+    for(var k=0;k<N;k++){var Lt=String.fromCharCode(97+k);lab(k+.5,-.62,Lt);lab(k+.5,N+.62,Lt);lab(-.62,k+.5,N-k);lab(N+.62,k+.5,N-k)}
+  })();
+  // markers under the pieces: last move (gold), selected stack (green)
+  if(HL&&mv&&!sel){var lm=mv.t===0?[mv.c]:[mv.c].concat(RAY[mv.c][mv.d].slice(0,mv.dr.length));
+    lm.forEach(function(q){h.push('<polygon points="'+octPts(q%N+.05,((q/N)|0)+.05,.9,OCT)+'" fill="'+GOLD+'" fill-opacity=".16" stroke="'+GOLD+'" stroke-width=".07" pointer-events="none"/>')})}
+  if(HL&&sel)h.push('<polygon points="'+octPts(sel.c%N+.05,((sel.c/N)|0)+.05,.9,OCT)+'" fill="'+GREEN+'" fill-opacity=".14" stroke="'+GREEN+'" stroke-width=".07" pointer-events="none"/>');
+  // pieces, back row first so nearer stacks overlap farther ones
+  for(c=0;c<NN;c++){var cx=c%N+.5,cy=((c/N)|0)+.5,st=B[c],hd=pv&&pv.at===c?pv.hand:null;
+    if(st.length||hd)h.push('<g pointer-events="none">'+stackSvg(cx,cy,st,hd)+'</g>')}
+  // stack heights, legal next squares
+  if(HL)for(c=0;c<NN;c++){var ht=B[c].length+(pv&&pv.at===c?pv.hand.length:0),bx=c%N,by=(c/N)|0;
+    if(ht>1)h.push('<g pointer-events="none"><circle cx="'+(bx+.83)+'" cy="'+(by+.83)+'" r=".13" fill="var(--panel)" stroke="var(--line)" stroke-width=".02"/><text x="'+(bx+.83)+'" y="'+(by+.835)+'" font-size=".17" font-weight="700" text-anchor="middle" dominant-baseline="central" fill="var(--ink)">'+ht+'</text></g>');
+    if(nx[c])h.push('<circle cx="'+(bx+.5)+'" cy="'+(by+.84)+'" r=".08" fill="'+GREEN+'" stroke="#fff" stroke-width=".02" pointer-events="none"/>')}
+  // click targets, with a hover preview of the piece to place on empty squares
+  var pk=s.ply<2?0:PK,pcol=s.ply<2?1-P:P;
+  for(c=0;c<NN;c++){var st2=s.b[c],tt=st2.map(pieceName).reverse().join(", ");
+    h.push('<g class="sl" data-i="'+c+'">'+(canAct&&!sel&&!st2.length?'<g class="pv" pointer-events="none">'+stackSvg(c%N+.5,((c/N)|0)+.5,[pcol<<2|pk])+'</g>':'')+
+      '<rect x="'+(c%N)+'" y="'+((c/N)|0)+'" width="1" height="1" fill="#000" fill-opacity="0">'+(st2.length?'<title>'+sq(c)+" (top first): "+tt+'</title>':'')+'</rect></g>')}
+  h.push('</svg>');
+  $("board").innerHTML=h.join("");
+  // piece buttons
+  var rs=s.res[P],kinds=[["tF","Flat",rs[0]],["tS","Wall",rs[0]],["tC","Capstone",rs[1]]];
+  if(PK===2&&!rs[1])PK=0;
+  kinds.forEach(function(q,k){var e=$(q[0]),col=s.ply<2?1-P:P,ic;
+    ic=k===0?flatSvg(0,-.22,col,.08):k===1?wallSvg(0,.05,col):capSvg(0,.08,col);
+    e.innerHTML='<svg viewBox="-.45 -.72 .9 .82" aria-hidden="true">'+ic+'</svg>'+q[1]+(SET[N][1]||k<2?" ("+q[2]+")":"");
+    e.setAttribute("aria-pressed",String((s.ply<2?0:PK)===k));
+    e.disabled=lock||over||br||(k>0&&s.ply<2)||!q[2]||(k===2&&!SET[N][1]);
+    e.style.display=k===2&&!SET[N][1]?"none":""});
+  var names=sd.map(function(x){return x.name}),stt;
+  for(i=0;i<2;i++){var t=GAME.stats(s,i);$("s"+i).textContent=t.big;$("d"+i).textContent=t.text;
+    $("p"+i).className="pl"+(!over&&s.turn===i?" on":"")}
+  if(br)stt="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)stt=s.w===2?"Game over: draw.":"Game over: "+names[s.w]+" wins"+(s.why==="road"?" with a road.":" on flats.");
+  else if(!humanTurn())stt=names[P]+" to move (computer thinking…)";
+  else if(sel){var left=sel.n;sel.dr.forEach(function(x){left-=x});
+    stt=names[P]+": carrying "+left+" piece"+(left>1?"s":"")+" from "+sq(sel.c)+(sel.dr.length?". Drop more here or go on to the next square.":(s.b[sel.c].length>1?" (click the stack again to carry fewer). Click a neighbouring square to start dropping.":". Click a neighbouring square to move there."))}
+  else if(s.ply<2)stt=names[P]+" to move: place one of "+names[1-P]+"’s flat stones on any empty square.";
+  else stt=names[P]+" to move: place a piece on an empty square or move a stack you control.";
+  $("status").textContent=stt;
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT;
+}
+function play(s,m){var ns=apply(s,m);ns.ev=narrate(s,ns);hist.push(ns);redo=[];note="";sel=null;render();maybeAI()}
+function click(i){
+  if(over||busy||sim||browsing()||!humanTurn())return;
+  var s=cur(),P=s.turn,st=s.b[i],ms=legal(s),m,k;note="";
+  if(sel){
+    var nx=nextClicks(s);
+    if(i===sel.c&&!sel.dr.length){   // carry one fewer (wrapping round to the most)
+      var mx=Math.min(N,st.length);k=sel.n;
+      do{k=k>1?k-1:mx}while(k!==sel.n&&!canCarry(s,i,k));
+      if(k===sel.n){sel=null;note="Move cancelled."}else sel.n=k;
+      render();return}
+    if(nx[i]){sel=nx[i];var n=0;sel.dr.forEach(function(x){n+=x});
+      if(n===sel.n){m=ms.filter(function(q){return q.t===1&&q.c===sel.c&&q.d===sel.d&&q.dr.join()===sel.dr.join()})[0];if(m){play(s,m);return}}
+      render();return}
+    if(i===sel.c){sel=null;note="Move cancelled.";render();return}
+    if(sel.dr.length){note="Drop on the square where your hand is, or on the next square in line.";render();return}
+    sel=null;
+  }
+  if(!st.length){k=s.ply<2?0:PK;m=ms.filter(function(q){return q.t===0&&q.c===i&&q.k===k})[0];
+    if(m){play(s,m);return}
+    note="You have no "+TNAME[k]+" left."}
+  else if(s.ply<2)note="On the first turn you place one of your opponent’s flat stones on an empty square.";
+  else if((st[st.length-1]>>2)!==P)note="That stack is controlled by "+GAME.sides[1-P].name+".";
+  else{var mx2=Math.min(N,st.length);for(k=mx2;k>0;k--)if(canCarry(s,i,k))break;
+    if(k>0)sel={c:i,n:k,dr:[]};else note="That stack has nowhere to go."}
+  render();
+}
+function maybeAI(){
+  if(over||sim||$("mode").value!=="ai"||cur().turn===+$("side").value)return;
+  busy=true;render();
+  setTimeout(function(){
+    var c=cur(),m=aiMove(c);busy=false;
+    if(m){var ns=apply(c,m);ns.ev=narrate(c,ns);hist.push(ns);redo=[]}else{c.w=2;c.ev="No legal move: the game is a draw."}
+    render();maybeAI();
+  },60);
+}
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+function li(x){return"<li>"+(typeof x==="string"?x:x.t+"<ul>"+x.sub.map(li).join("")+"</ul>")+"</li>"}
+$("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+$("side").innerHTML=GAME.sides.map(function(x,i){return'<option value="'+i+'">You are '+x.name+(i?"":" (first)")+'</option>'}).join("");
+for(var i=0;i<2;i++)$("n"+i).textContent=GAME.sides[i].name;
+$("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
+document.addEventListener("keydown",function(e){if(e.key==="Escape"&&sel){sel=null;note="Move cancelled.";render()}});
+["tF","tS","tC"].forEach(function(id,k){$(id).onclick=function(){PK=k;if(sel&&!sel.dr.length)sel=null;render()}});
+$("showHL").onchange=render;
+$("new").onclick=start;$("sim").onclick=runSim;
+$("mode").onchange=$("side").onchange=$("size").onchange=start;
+function aiSide(){return $("mode").value==="ai"&&cur().turn!==+$("side").value}
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  hist.push(redo.pop());
+  while(redo.length&&aiSide())hist.push(redo.pop());
+  note="";sel=null;render();
+};
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;note="";sel=null;render();maybeAI();
+};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+start();
+})();
+
+document.getElementById("hardT").onchange=function(){this.value=hardSecs()};
+</script>
+</body>
+</html>

@@ -28,6 +28,9 @@
   #tree { overflow:auto; max-height:120px; border:1px solid var(--line); border-radius:5px; background:#fcfcfc; margin:6px 0; }
   #tree svg { display:block; }
   #tree .tn { cursor:pointer; }
+  #gameInfo { display:grid; grid-template-columns:auto 1fr auto 1fr; gap:4px 8px; align-items:center; margin:6px 0; max-width:700px; }
+  #gameInfo label { color:var(--muted); font-size:13px; }
+  #gameInfo input { min-width:0; width:100%; box-sizing:border-box; font:inherit; font-size:13px; }
   #comment { width:100%; box-sizing:border-box; font:inherit; font-size:13px; resize:vertical; }
   .row.nav button { padding:4px 0; flex:1 1 0; min-width:0; white-space:nowrap; }
   .tools button { min-width:36px; font-family:"DejaVu Sans","Segoe UI Symbol","Noto Sans Symbols 2","Apple Symbols",sans-serif; }
@@ -38,6 +41,10 @@
   #status { min-height:1.4em; color:#a33; font-size:12px; }
   #rightCol { flex:1 1 500px; min-width:300px; display:flex; flex-direction:column; gap:12px; }
   #historyBox .row.nav { max-width:820px; flex-wrap:wrap; }
+  #historyToggle { cursor:pointer; user-select:none; }
+  #historyToggle .fold { display:inline-block; transition:transform .15s; }
+  #historyBox.collapsed > :not(legend) { display:none; }
+  #historyBox.collapsed #historyToggle .fold { transform:rotate(-90deg); }
   #historyBox .row.nav button { min-width:44px; }
   #historyBox .row.nav button.wide { flex-grow:1.8; min-width:96px; }
   #historyBox #comment { max-width:700px; }
@@ -81,6 +88,7 @@
       <div class="row"><label title="Each stone placed on an empty cell takes the colour after the previous move's colour"><input type="checkbox" id="autoCycle"> Automatic cycle</label>
         <span id="nextColor" class="hint"></span></div>
       <div class="row"><label title="A small dot on the stone placed by the move on screen"><input type="checkbox" id="lastMove"> Show last placed piece</label></div>
+      <div class="row"><label title="Each stone shows the number of the move that placed it (a mark on the stone takes its place)"><input type="checkbox" id="moveNums"> Show move numbers</label></div>
     </fieldset>
 
     <fieldset>
@@ -89,6 +97,7 @@
         <label><input type="radio" name="mode" value="stones" checked> Stones</label>
         <label><input type="radio" name="mode" value="marks"> Marks</label>
       </div>
+      <div class="row"><label title="Stones change the position on screen instead of being played as moves (saved as SGF AB / AW setup)"><input type="checkbox" id="setupMode"> Setup mode</label></div>
       <div class="row tools" id="tools"></div>
       <div class="row">
         <label class="lbl" for="numNext">Next number</label><input id="numNext" type="number" min="0" value="1">
@@ -136,7 +145,7 @@
   <div id="rightCol">
     <div id="boardWrap"><div id="board"></div></div>
       <fieldset id="historyBox">
-        <legend>History</legend>
+        <legend id="historyToggle" title="Show or hide the history" tabindex="0" role="button" aria-expanded="true"><span class="fold">▾</span> History</legend>
         <div class="row nav">
           <button id="histStart" title="Start (Home)">|◀</button>
           <button id="histBack10" title="Back 10 moves (Page Down)">−10</button>
@@ -149,6 +158,7 @@
           <button id="histDelete" class="wide" title="Delete this move and everything after it">Delete move</button>
         </div>
         <textarea id="comment" rows="3" placeholder="Comment on this position"></textarea>
+        <div id="gameInfo"></div>
         <div class="row"><span id="moveInfo">Move 0 / 0</span></div>
         <div id="tree" title="Move tree: click a move to go there"></div>
         <p class="hint">Keys: ← → one move, Page Down / Page Up ten moves, Home / End start and end, ↑ ↓ switch variation, Ctrl+Z / Ctrl+Y undo and redo. Placing a different stone while back in the history starts a new variation.</p>
@@ -197,7 +207,9 @@ const MARK_TOOLS = [
   { id: "rook",     label: "♜\uFE0E", title: "Rook (tower)" },
   { id: "queen",    label: "♛\uFE0E", title: "Queen" },
   { id: "king",     label: "♚\uFE0E", title: "King" },
-  { id: "erase",    label: "⌫", title: "Erase mark" },
+  { id: "arrow",    label: "↗", title: "Arrow: click the start cell, then the end cell" },
+  { id: "line",     label: "╱", title: "Line: click one end, then the other" },
+  { id: "erase",    label: "⌫", title: "Erase mark (and arrows or lines touching the cell)" },
 ];
 // Chess marks are drawn as text glyphs; \uFE0E asks for the plain (non-emoji) form.
 const CHESS = { pawn: "♟", knight: "♞", bishop: "♝", rook: "♜", queen: "♛", king: "♚" };
@@ -484,6 +496,41 @@ function lastPlaced() {
   const i = placed.length ? placed[placed.length - 1].i : null;
   return i !== null && pos.get(i) && pos.get(i).color ? { i, color: lastColor(pos.get(i).color) } : null;
 }
+// Move numbers: the move that put each stone now on the board where it is (setup stones have none)
+function moveNumbers(node) {
+  const nums = new Map();
+  nodePath(node).forEach((n, k) => { for (const ch of n.changes) if ("color" in ch) { if (ch.color && !ch.setup) nums.set(ch.i, k + 1); else nums.delete(ch.i); } });
+  return nums;
+}
+// What to draw on top of the pieces: each cell's mark, or its move number when that option is on
+// (a mark wins). The last move's number takes the last-move colour instead of getting a dot.
+function shownMarks() {
+  const node = lastNodeOverride || hist.node, last = lastPlaced();
+  const nums = $("moveNums").checked ? moveNumbers(node) : null;
+  const marks = [];
+  let dot = last;
+  for (const [i, st] of pos) {
+    if (st.mark) marks.push({ i, mark: st.mark, code: st.color });
+    else if (nums && st.color && nums.has(i)) {
+      const isLast = last && last.i === i;
+      marks.push({ i, mark: { type: "number", value: nums.get(i) }, code: st.color, color: isLast ? last.color : null });
+      if (isLast) dot = null;
+    }
+  }
+  return { marks, dot, lines: node.lines };
+}
+// An arrow or line between two cells: the shaft, and for an arrow its head
+const LINE_COLOR = "#b3261e", LINE_W = 0.07;
+function lineGeom(l) {
+  const a = board.cells[l.a], b = board.cells[l.b];
+  const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1, ux = dx / len, uy = dy / len;
+  const tip = l.arrow ? .14 : 0, head = .32, half = .15;
+  const x1 = a.x + ux * .14, y1 = a.y + uy * .14, tx = b.x - ux * tip, ty = b.y - uy * tip;
+  if (!l.arrow) return { x1, y1, x2: b.x - ux * .14, y2: b.y - uy * .14, head: null };
+  const bx = tx - ux * head, by = ty - uy * head;
+  return { x1, y1, x2: bx + ux * .05, y2: by + uy * .05, head: [[tx, ty], [bx - uy * half, by + ux * half], [bx + uy * half, by - ux * half]] };
+}
+
 // whichever of orange and blue stands out more against the stone (WCAG contrast ratio)
 function lastColor(code) {
   const lum = h => { const [r, g, b] = rgb(h).map(v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * g + .0722 * b; };
@@ -541,9 +588,9 @@ function pieceSVG(cell, code, style) {
   return `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${hex}" stroke="${mix(hex, "#000000", .4)}" stroke-width=".03"/>`;
 }
 
-function markSVG(cell, mark, code) {
+function markSVG(cell, mark, code, color) {
   const { x, y } = cell, s = PIECE_R * .55;
-  const col = code ? (isLight(COLORS[code].hex) ? "#111" : "#fff") : "#111";
+  const col = color || (code ? (isLight(COLORS[code].hex) ? "#111" : "#fff") : "#111");
   const st = `fill="none" stroke="${col}" stroke-width=".06" stroke-linejoin="round" stroke-linecap="round"`;
   switch (mark.type) {
     case "triangle": {
@@ -599,12 +646,17 @@ function renderSVG(opts) {
     const st = pos.get(i);
     if (st && st.color) s += pieceSVG(c, st.color, style);
   });
-  const last = lastPlaced();
-  if (last) s += `<circle cx="${f(cells[last.i].x)}" cy="${f(cells[last.i].y)}" r="${LAST_R}" fill="${last.color}"/>`;
-  cells.forEach((c, i) => {
-    const st = pos.get(i);
-    if (st && st.mark) s += markSVG(c, st.mark, st.color);
-  });
+  const shown = shownMarks();
+  if (shown.dot) s += `<circle cx="${f(cells[shown.dot.i].x)}" cy="${f(cells[shown.dot.i].y)}" r="${LAST_R}" fill="${shown.dot.color}"/>`;
+  for (const m of shown.marks) s += markSVG(cells[m.i], m.mark, m.code, m.color);
+  for (const l of shown.lines) {
+    const g = lineGeom(l);
+    s += `<line x1="${f(g.x1)}" y1="${f(g.y1)}" x2="${f(g.x2)}" y2="${f(g.y2)}" stroke="${LINE_COLOR}" stroke-width="${LINE_W}" stroke-linecap="round" opacity=".9"/>`;
+    if (g.head) s += `<polygon points="${g.head.map(([x, y]) => f(x) + "," + f(y)).join(" ")}" fill="${LINE_COLOR}" opacity=".9"/>`;
+  }
+  // first click of an arrow or line: ring the start cell
+  if (opts.interactive && lineStart !== null && cells[lineStart])
+    s += `<circle cx="${f(cells[lineStart].x)}" cy="${f(cells[lineStart].y)}" r=".42" fill="none" stroke="${LINE_COLOR}" stroke-width=".05" stroke-dasharray=".12 .08"/>`;
 
   // click targets
   if (opts.interactive) {
@@ -643,7 +695,14 @@ function tidy(i) { const st = pos.get(i); if (st && !st.color && !st.mark) pos.d
    adding another. A mark placed by hand belongs to the position where it
    was placed.
    ============================================================ */
-function newNode(parent, changes = [], stone = false) { return { parent, changes, stone, comment: "", children: [], sel: 0 }; }
+// lines: arrows and lines drawn on this position, [{ a, b, arrow }] (cell indices); like SGF AR / LN
+// they belong to this position only. The root also holds the game info (SGF header properties).
+function newNode(parent, changes = [], stone = false) {
+  const n = { parent, changes, stone, comment: "", lines: [], children: [], sel: 0 };
+  if (!parent) n.info = {};
+  return n;
+}
+const INFO_FIELDS = [["PB", "Black"], ["PW", "White"], ["GN", "Game"], ["EV", "Event"], ["RO", "Round"], ["DT", "Date"], ["PC", "Place"], ["RE", "Result"]];
 let hist = (() => { const root = newNode(null); return { root, node: root }; })();
 
 function clonePos(p) { return new Map([...p].map(([i, st]) => [i, { color: st.color, mark: st.mark }])); }
@@ -733,7 +792,11 @@ function deleteBranch() {
   goToNode(p);
 }
 // Start a fresh history whose start position is the current position
-function resetHistory() { const root = newNode(null, diffPositions(new Map(), pos)); hist = { root, node: root }; }
+function resetHistory() {
+  const info = hist.root.info, root = newNode(null, diffPositions(new Map(), pos));
+  root.info = info;   // the game info stays when the board is cleared
+  hist = { root, node: root };
+}
 
 function updateHistoryUI() {
   const el = $("moveInfo");
@@ -748,6 +811,8 @@ function updateHistoryUI() {
   $("varUp").disabled = $("varDown").disabled = !vars;
   const cm = $("comment");
   if (document.activeElement !== cm) cm.value = hist.node.comment;
+  for (const inp of $("gameInfo").querySelectorAll("input"))
+    if (document.activeElement !== inp) inp.value = hist.root.info[inp.dataset.key] || "";
   renderTree(lay);
 }
 
@@ -792,10 +857,12 @@ function recordClick(i, before, isStone) {
   if (!("color" in ch) && !("mark" in ch)) return;
   const n = hist.node;
   if (!isStone) {
-    // hand-placed mark: part of the start position, or of the move that led here
+    // hand-placed mark or setup stone: part of the start position, or of the move that led here
+    // (also used by setup mode for stones: they change this position instead of adding a move)
     if (!n.parent) { n.changes = diffPositions(new Map(), pos); return; }
+    if ("color" in ch) ch.setup = true;   // a setup stone: no move number
     const old = n.changes.find(c => c.i === i);
-    if (old) old.mark = ch.mark; else n.changes.push({ i, mark: ch.mark });
+    if (old) Object.assign(old, ch); else n.changes.push(ch);
     n.stone = false;
     return;
   }
@@ -822,13 +889,19 @@ function recordClick(i, before, isStone) {
 const undoStack = [], redoStack = [];
 let lastUndo = { kind: null, t: 0 };
 function serializeHist() {
-  const ser = n => ({ c: n.changes, s: n.stone, m: n.comment, l: n.sel, k: n.children.map(ser) });
+  const ser = n => ({ c: n.changes, s: n.stone, m: n.comment, l: n.sel, a: n.lines, i: n.info, k: n.children.map(ser) });
   const path = nodePath(hist.node).map(n => n.parent.children.indexOf(n));
   return JSON.stringify({ root: ser(hist.root), path });
 }
 function deserializeHist(json) {
   const { root, path } = JSON.parse(json);
-  const de = (o, parent) => { const n = newNode(parent, o.c, o.s); n.comment = o.m; n.sel = o.l; n.children = o.k.map(k => de(k, n)); return n; };
+  const de = (o, parent) => {
+    const n = newNode(parent, o.c, o.s);
+    n.comment = o.m; n.sel = o.l; n.lines = o.a || [];
+    if (!parent) n.info = o.i || {};
+    n.children = o.k.map(k => de(k, n));
+    return n;
+  };
   const r = de(root, null);
   let node = r;
   for (const k of path) node = node.children[k];
@@ -872,15 +945,16 @@ function redo() {
   setStatus("");
 }
 
-function clickStone(i) {
+// setup: placing stones of a position (setup mode), so no automatic cycle and no mark sequence
+function clickStone(i, setup) {
   const cyc = cycleCodes();
   if (!cyc.length) { setStatus("The colour cycle has no valid colour codes (use " + Object.keys(COLORS).join(" ") + ")."); return; }
   const st = cellState(i);
   const k = st.color ? cyc.indexOf(st.color) : -1;
   if (!st.color) {
-    st.color = $("autoCycle").checked ? nextAutoColor() : cyc[0];
+    st.color = $("autoCycle").checked && !setup ? nextAutoColor() : cyc[0];
     // Mark sequence: a new stone on a cell without a number gets the next number
-    if ($("markSeq").checked && !(st.mark && st.mark.type === "number")) {
+    if ($("markSeq").checked && !setup && !(st.mark && st.mark.type === "number")) {
       const n = parseInt($("numNext").value, 10) || 1;
       st.mark = { type: "number", value: n };
       $("numNext").value = n + 1;
@@ -889,7 +963,7 @@ function clickStone(i) {
     st.color = null;   // after the last colour: empty
     // Mark sequence: the stone is gone, so drop its number; if it was the latest
     // number, give it back so cycling through colours never uses up numbers
-    if ($("markSeq").checked && st.mark && st.mark.type === "number") {
+    if ($("markSeq").checked && !setup && st.mark && st.mark.type === "number") {
       if (st.mark.value === (parseInt($("numNext").value, 10) || 1) - 1) $("numNext").value = st.mark.value;
       st.mark = null;
     }
@@ -945,6 +1019,20 @@ function clickMark(i) {
   tidy(i);
 }
 
+// Arrows and lines: the first click picks the start, the second the end (the same cell cancels).
+// Drawing the same arrow or line again removes it.
+let lineStart = null;
+function clickLine(i) {
+  if (lineStart === null) { lineStart = i; setStatus(`Now click the cell where the ${tool} ends.`); return; }
+  const a = lineStart, arrow = tool === "arrow";
+  lineStart = null;
+  if (a === i) return;
+  pushUndo();
+  const list = hist.node.lines;
+  const k = list.findIndex(l => l.arrow === arrow && ((l.a === a && l.b === i) || (!arrow && l.a === i && l.b === a)));
+  if (k >= 0) list.splice(k, 1); else list.push({ a, b: i, arrow });
+}
+
 function onBoardClick(e, forceMark) {
   const t = e.target.closest(".hit");
   if (!t) return;
@@ -953,10 +1041,14 @@ function onBoardClick(e, forceMark) {
   setStatus("");
   const mode = document.querySelector("input[name=mode]:checked").value;
   const isMark = forceMark || e.shiftKey || mode === "marks";
+  if (isMark && (tool === "arrow" || tool === "line")) { clickLine(i); draw(); return; }
+  lineStart = null;
   pushUndo();
+  const setup = !isMark && $("setupMode").checked;
   const st = pos.get(i), before = { color: st ? st.color : null, mark: st ? st.mark : null };
-  if (isMark) clickMark(i); else clickStone(i);
-  recordClick(i, before, !isMark);
+  if (isMark) clickMark(i); else clickStone(i, setup);
+  recordClick(i, before, !isMark && !setup);
+  if (isMark && tool === "erase") hist.node.lines = hist.node.lines.filter(l => l.a !== i && l.b !== i);
   draw();
 }
 
@@ -1116,8 +1208,8 @@ function chessMask(type) {
   return (chessMaskCache[type] = { N, hex: hexStr.replace(/(.{120})/g, "$1\n") });
 }
 
-function psMark(c, mark, code) {
-  const { x, y } = c, col = psRGB(markColor(code));
+function psMark(c, mark, code, color) {
+  const { x, y } = c, col = psRGB(color || markColor(code));
   const shape = markShape(mark.type, x, y);
   const stroke = `${col} setrgbcolor .06 setlinewidth 1 setlinecap 1 setlinejoin stroke\n`;
   if (shape) {
@@ -1176,9 +1268,14 @@ async function toPostScript() {
   for (const c of board.coords)
     ps += `gsave ${psRGB(COORD_COLOR)} setrgbcolor /Helvetica-Bold findfont ${COORD_FS} scalefont setfont ${f(c.x)} ${f(c.y + COORD_FS * .36)} translate 1 -1 scale ${psString(c.text)} dup stringwidth pop -2 div 0 moveto show grestore\n`;
   cells.forEach((c, i) => { const st = pos.get(i); if (st && st.color) ps += psPiece(c, st.color, style); });
-  const last = lastPlaced();
-  if (last) ps += `${psCircle(cells[last.i].x, cells[last.i].y, LAST_R)} ${psRGB(last.color)} setrgbcolor fill\n`;
-  cells.forEach((c, i) => { const st = pos.get(i); if (st && st.mark) ps += psMark(c, st.mark, st.color); });
+  const shown = shownMarks();
+  if (shown.dot) ps += `${psCircle(cells[shown.dot.i].x, cells[shown.dot.i].y, LAST_R)} ${psRGB(shown.dot.color)} setrgbcolor fill\n`;
+  for (const m of shown.marks) ps += psMark(cells[m.i], m.mark, m.code, m.color);
+  for (const l of shown.lines) {
+    const g = lineGeom(l);
+    ps += `newpath ${f(g.x1)} ${f(g.y1)} moveto ${f(g.x2)} ${f(g.y2)} lineto ${psRGB(LINE_COLOR)} setrgbcolor ${LINE_W} setlinewidth 1 setlinecap stroke\n`;
+    if (g.head) ps += `newpath ${psPath(g.head)} fill\n`;
+  }
   return ps + "grestore\nshowpage\n%%EOF\n";
 }
 
@@ -1260,8 +1357,8 @@ async function toPDF() {
     return `${pdfCircle(x, y, r)} ${pdfRGB(hex)} rg ${pdfRGB(mix(hex, "#000000", .4))} RG .03 w B\n`;
   }
 
-  function mark(c, m, code) {
-    const { x, y } = c, col = pdfRGB(markColor(code));
+  function mark(c, m, code, color) {
+    const { x, y } = c, col = pdfRGB(color || markColor(code));
     const shape = markShape(m.type, x, y);
     const stroke = `${col} RG .06 w 1 J 1 j S\n`;
     if (shape) {
@@ -1315,9 +1412,14 @@ async function toPDF() {
   for (const c of board.coords)
     cs += `${pdfRGB(COORD_COLOR)} rg BT /F1 ${COORD_FS} Tf 1 0 0 -1 ${f(c.x - pdfTextWidth(c.text) * COORD_FS / 2)} ${f(c.y + COORD_FS * .36)} Tm ${pdfString(c.text)} Tj ET\n`;
   cells.forEach((c, i) => { const st = pos.get(i); if (st && st.color) cs += piece(c, st.color); });
-  const last = lastPlaced();
-  if (last) cs += `${pdfCircle(cells[last.i].x, cells[last.i].y, LAST_R)} ${pdfRGB(last.color)} rg f\n`;
-  cells.forEach((c, i) => { const st = pos.get(i); if (st && st.mark) cs += mark(c, st.mark, st.color); });
+  const shown = shownMarks();
+  if (shown.dot) cs += `${pdfCircle(cells[shown.dot.i].x, cells[shown.dot.i].y, LAST_R)} ${pdfRGB(shown.dot.color)} rg f\n`;
+  for (const m of shown.marks) cs += mark(cells[m.i], m.mark, m.code, m.color);
+  for (const l of shown.lines) {
+    const g = lineGeom(l);
+    cs += `${f(g.x1)} ${f(g.y1)} m ${f(g.x2)} ${f(g.y2)} l ${pdfRGB(LINE_COLOR)} RG ${LINE_W} w 1 J S\n`;
+    if (g.head) cs += `${pdfPath(g.head)} ${pdfRGB(LINE_COLOR)} rg f\n`;
+  }
 
   const font = addObj("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>");
   const content = addObj(stream("", cs));
@@ -1686,7 +1788,9 @@ function toSGF() {
 
   const header = `${board.type} ${board.p1}${board.p2 != null ? " " + board.p2 : ""}${board.checks && $("checkered").checked ? " checkered" : ""}${board.dual ? " dual" : ""}${board.rot ? " rotate:" + board.rot : ""}`;
   let s = `(;FF[4]CA[UTF-8]AP[Board Canvas:1]GM[${hexCells ? 11 : 1}]SZ[${cols === rows ? cols : cols + ":" + rows}]\n`;
-  s += `GN[${sgfText(baseName())}]BCB[${sgfText(header)}]BCS[${$("pieceStyle").value}]\n`;
+  s += `BCB[${sgfText(header)}]BCS[${$("pieceStyle").value}]\n`;
+  const info = INFO_FIELDS.filter(([k]) => (hist.root.info[k] || "").trim()).map(([k]) => `${k}[${sgfText(hist.root.info[k].trim())}]`).join("");
+  if (info) s += info + "\n";
 
   const lay = treeLayout();
   if (hist.root.children.length) s += `BCN[${nodeLabel(hist.node, lay)}]\n`;   // the move on screen when saved
@@ -1710,7 +1814,8 @@ function toSGF() {
     return list("AB", by.x || []) + list("AW", by.o || []) + list("AE", by["."] || []) +
       list("BCC", Object.keys(by).filter(k => !".xo".includes(k)).flatMap(k => by[k].map(q => k + ":" + q)));
   };
-  const comment = n => n.comment ? `C[${sgfText(n.comment)}]\n` : "";
+  const comment = n => (n.comment ? `C[${sgfText(n.comment)}]\n` : "") +
+    list("AR", n.lines.filter(l => l.arrow).map(l => pt(l.a) + ":" + pt(l.b))) + list("LN", n.lines.filter(l => !l.arrow).map(l => pt(l.a) + ":" + pt(l.b)));
   // Root: the start position
   const rootPos = positionOf(hist.root);
   s += setup([...rootPos].filter(([, st]) => st.color).map(([i, st]) => [i, st.color])) + marksOf(rootPos) + comment(hist.root);
@@ -1944,17 +2049,27 @@ function importSGF(text) {
       for (const [idx, code] of colors) p.set(idx, { color: code, mark: null });
       for (const [idx, m] of nodeMarks(node)) { const st = p.get(idx) || { color: null, mark: null }; st.mark = m; p.set(idx, st); }
       const text = (node.C || [])[0] || "";
+      const lines = [...(node.AR || []).map(v => [v, true]), ...(node.LN || []).map(v => [v, false])].map(([v, arrow]) => {
+        const [a, b] = v.split(":");
+        if (!b) throw new Error(`Can't read the arrow or line "${v}".`);
+        return { a: cellAt(a), b: cellAt(b), arrow };
+      });
       let tn;
-      if (!item.parent) { tn = treeRoot = newNode(null, diffPositions(new Map(), p)); tn.comment = text; }
+      if (!item.parent) { tn = treeRoot = newNode(null, diffPositions(new Map(), p)); tn.comment = text; tn.lines = lines; }
       else {
         const changes = diffPositions(item.ppos, p);
-        // a node that changes nothing (a pass, a resign...) is skipped, unless it has a comment
+        // a node that changes nothing (a pass, a resign...) is skipped, unless it has a comment or arrows
         // (Board Canvas files keep every node, so the saved current move BCN stays in step)
-        if (!changes.length && !text && !bcb) tn = item.parent;
-        else { tn = newNode(item.parent, changes); tn.comment = text; item.parent.children.push(tn); }
+        if (!changes.length && !text && !lines.length && !bcb) tn = item.parent;
+        else {
+          // a node with no B / W move only sets stones up: they get no move numbers
+          if (!moveOf(node)) for (const ch of changes) if ("color" in ch) ch.setup = true;
+          tn = newNode(item.parent, changes); tn.comment = text; tn.lines = lines; item.parent.children.push(tn);
+        }
       }
       for (let k = sn.kids.length - 1; k >= 0; k--) stack.push({ sn: sn.kids[k], colors: new Map(colors), parent: tn, ppos: p });
     }
+    for (const [k] of INFO_FIELDS) if (one(k)) treeRoot.info[k] = one(k);
     hist = { root: treeRoot, node: treeRoot };
     hist.node = (bcb && one("BCN") && nodeByLabel(one("BCN"))) || lineEnd(treeRoot);
     for (let c = hist.node; c.parent; c = c.parent) c.parent.sel = c.parent.children.indexOf(c);
@@ -2010,6 +2125,19 @@ function toAscii() {
       out += `${nodeLabel(n, lay)}.${from} ${n.changes.map(token).join(" ")}`.trimEnd() + "\n";
     }
   }
+  // Optional arrows and lines, per move: "a1>c3" an arrow, "a1-c3" a line
+  const withLines = nodes.filter(n => n.lines.length);
+  if (withLines.length) {
+    const cn = i => colName(cells[i].col) + (cells[i].row + 1);
+    out += `\nArrows and lines (move: from>to is an arrow, from-to a line):\n`;
+    for (const n of withLines) out += `${nodeLabel(n, lay)}: ${n.lines.map(l => cn(l.a) + (l.arrow ? ">" : "-") + cn(l.b)).join(" ")}\n`;
+  }
+  // Optional game info
+  const infoKeys = INFO_FIELDS.filter(([k]) => (hist.root.info[k] || "").trim());
+  if (infoKeys.length) {
+    out += `\nGame info:\n`;
+    for (const [k, label] of infoKeys) out += `${label}: ${hist.root.info[k].trim().replace(/\s*\n\s*/g, " ")}\n`;
+  }
   // Optional comments, one line each ("\n" inside a comment starts a new line)
   const commented = nodes.filter(n => n.comment);
   if (commented.length) {
@@ -2025,7 +2153,7 @@ function toAscii() {
 function colIndex(letters) { let n = 0; for (const ch of letters.toLowerCase()) n = n * 26 + (ch.charCodeAt(0) - 96); return n - 1; }
 
 function parseAscii(text) {
-  let header = null, inMarks = false, gridDone = false, history = null, comments = null, section = null;
+  let header = null, inMarks = false, gridDone = false, history = null, comments = null, section = null, lines = null, info = null;
   const grid = [], marks = [];
   for (const raw of text.replace(/\r/g, "").split("\n")) {
     const t = raw.trim();
@@ -2036,6 +2164,27 @@ function parseAscii(text) {
       continue;
     }
     if (/^comments\b/i.test(t)) { comments = []; inMarks = false; section = "comments"; continue; }
+    if (/^arrows\b/i.test(t)) { lines = []; inMarks = false; section = "lines"; continue; }
+    if (/^game info\b/i.test(t)) { info = {}; inMarks = false; section = "info"; continue; }
+    if (section === "lines") {
+      if (!t) continue;
+      const m = t.match(/^(\d+[a-z]*)\s*:\s*(.*)$/i);
+      if (!m) throw new Error(`Can't read the arrows line "${t}".`);
+      for (const tok of m[2].split(/\s+/).filter(Boolean)) {
+        const c = tok.match(/^([a-z]+)(\d+)([>-])([a-z]+)(\d+)$/i);
+        if (!c) throw new Error(`Can't read the arrow or line "${tok}".`);
+        lines.push({ label: m[1].toLowerCase(), a: { col: colIndex(c[1]), row: +c[2] - 1 }, b: { col: colIndex(c[4]), row: +c[5] - 1 }, arrow: c[3] === ">" });
+      }
+      continue;
+    }
+    if (section === "info") {
+      if (!t) continue;
+      const m = t.match(/^([^:]+):\s*(.*)$/);
+      const field = m && INFO_FIELDS.find(([k, label]) => label.toLowerCase() === m[1].trim().toLowerCase() || k === m[1].trim().toUpperCase());
+      if (!field) throw new Error(`Can't read the game info line "${t}".`);
+      info[field[0]] = m[2];
+      continue;
+    }
     if (section === "comments") {
       if (!t) continue;
       const m = raw.match(/^\s*(\d+[a-z]*)\s*:\s?(.*)$/i);
@@ -2083,7 +2232,7 @@ function parseAscii(text) {
   }
   if (!grid.length) throw new Error("No board found in the file.");
   const indent = Math.min(...grid.map(l => l.match(/^ */)[0].length));
-  return { header, grid: grid.map(l => l.slice(indent)), marks, history, comments };
+  return { header, grid: grid.map(l => l.slice(indent)), marks, history, comments, lines, info };
 }
 
 function findBoard(parsed) {
@@ -2176,6 +2325,21 @@ function importAscii(text) {
     pos = positionOf(hist.node);
     if (diffPositions(shown, pos).length) setTimeout(() => setStatus(`The board grid doesn't match move ${h.cur} of the history; showing the history's position.`));
   }
+  hist.root.info = parsed.info || {};
+  if (parsed.lines) {
+    const lay = treeLayout();
+    const byLabel = new Map([...lay.at.keys()].map(n => [nodeLabel(n, lay), n]));
+    const cellOf = c => {
+      const i = board.cells.findIndex(x => x.row === c.row && x.col === c.col);
+      if (i < 0) throw new Error(`Arrow or line at ${colName(c.col)}${c.row + 1}, outside the board.`);
+      return i;
+    };
+    for (const l of parsed.lines) {
+      const n = byLabel.get(l.label);
+      if (!n) throw new Error(`Arrows for move ${l.label}, which isn't in the history.`);
+      n.lines.push({ a: cellOf(l.a), b: cellOf(l.b), arrow: l.arrow });
+    }
+  }
   if (parsed.comments) {
     const lay = treeLayout();
     const byLabel = new Map([...lay.at.keys()].map(n => [nodeLabel(n, lay), n]));
@@ -2244,7 +2408,7 @@ function initUI() {
     b.textContent = t.label; b.title = t.title; b.dataset.tool = t.id;
     if (t.id === tool) b.classList.add("on");
     b.addEventListener("click", () => {
-      tool = t.id;
+      tool = t.id; lineStart = null;
       tools.querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b));
       document.querySelector("input[name=mode][value=marks]").checked = true;
     });
@@ -2256,7 +2420,7 @@ function initUI() {
     pushUndo();
     // marks go from every move of the history; moves left with nothing (and no comment) disappear
     const nodes = allNodes();
-    for (const n of nodes) n.changes = n.changes.filter(ch => { delete ch.mark; return "color" in ch; });
+    for (const n of nodes) { n.changes = n.changes.filter(ch => { delete ch.mark; return "color" in ch; }); n.lines = []; }
     let at = hist.node;
     for (const n of nodes.reverse()) {
       if (!n.parent || n.changes.length || n.comment) continue;
@@ -2281,6 +2445,24 @@ function initUI() {
     if (g) goToNode($("tree")._nodes[+g.dataset.n]);
   });
   $("comment").addEventListener("input", e => { hist.node.comment = e.target.value; renderTree(treeLayout()); });
+  // game info fields (saved in the SGF header and the text file)
+  for (const [k, label] of INFO_FIELDS) {
+    const id = "info" + k, l = document.createElement("label"), inp = document.createElement("input");
+    l.htmlFor = id; l.textContent = label;
+    inp.id = id; inp.type = "text"; inp.dataset.key = k;
+    inp.addEventListener("input", () => { hist.root.info[k] = inp.value; });
+    $("gameInfo").append(l, inp);
+  }
+  $("moveNums").addEventListener("change", draw);
+  // History section folds away (remembered by the browser); the keys keep working while it's folded
+  const fold = collapsed => {
+    $("historyBox").classList.toggle("collapsed", collapsed);
+    $("historyToggle").setAttribute("aria-expanded", String(!collapsed));
+    try { localStorage.setItem("boardCanvas.historyCollapsed", collapsed ? "1" : ""); } catch (e) { /* storage not available */ }
+  };
+  $("historyToggle").addEventListener("click", () => fold(!$("historyBox").classList.contains("collapsed")));
+  $("historyToggle").addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("historyToggle").click(); } });
+  try { if (localStorage.getItem("boardCanvas.historyCollapsed")) fold(true); } catch (e) { /* storage not available */ }
   const keys = { ArrowLeft: "histBack", ArrowRight: "histFwd", Home: "histStart", End: "histEnd", PageDown: "histBack10", PageUp: "histFwd10",
                  ArrowUp: "varUp", ArrowDown: "varDown" };
   const typing = t => t && (t.isContentEditable || /^(TEXTAREA|SELECT)$/.test(t.tagName) || (t.tagName === "INPUT" && !/^(checkbox|radio|button|file)$/.test(t.type)));
