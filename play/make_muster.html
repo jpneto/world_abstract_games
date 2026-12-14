@@ -1,0 +1,556 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Make Muster</title>
+<meta name="claude:search" content="Make Muster is an abstract strategy board game played in the browser against other people or the computer at Easy, Medium or Hard level. Click cells on the board to place or move discs; the page shows the rules, board coordinates, move history with undo and redo, and a computer-vs-computer simulation tool.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--cell:#dfe3cf;--edge:#b9bfa3;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1080px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:860px){.layout{grid-template-columns:minmax(0,600px) minmax(300px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:100%;max-width:600px;margin:0 auto;touch-action:manipulation}
+#board .sl{cursor:pointer}
+#board .sl .pv{opacity:0;transition:opacity .08s}
+#board .sl:hover .pv{opacity:.5}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend">While you can place, green dots mark the empty cells that touch none of your discs: click one to place a disc there (hovering shows it). When you cannot place, click one of your discs and then a green dot to move it. In Muster Up you always move: one step, or a jump over a straight unbroken line of discs to the first empty cell beyond. Lines join touching discs of the same colour, so you can see each group. The gold ring marks the disc that moved or was placed last, and the gold outline the cell it came from. Untick “Show highlights” to show only the board and the discs (moves are entered the same way).</p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="size" aria-label="Board size"><option value="R" selected>Regular board · 64 cells</option><option value="S">Small board · 33 cells</option></select>
+  <select id="vr" aria-label="Variant"><option value="0" selected>Make Muster</option><option value="1">Muster Up (variant)</option></select>
+</div>
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <label class="f" title="Maximum thinking time per move for the Hard level, 1 to 60 seconds">Hard time (s) <input id="hardT" type="number" min="1" max="60" step="1" value="5"></label>
+  <select id="side" aria-label="Your side"></select>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+  <label class="f"><input type="checkbox" id="showHL" checked> Show highlights</label>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="status" aria-live="polite"></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening moves <input id="simR" type="number" min="0" max="20" value="4"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+<details>
+<summary>How the computer plays</summary>
+<ul id="aiinfo"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+// the Hard level's thinking time comes from the "Hard time (s)" box: 1 to 60 seconds (an empty or invalid box means 5)
+function hardSecs(){var e=document.getElementById("hardT"),v=e?parseFloat(e.value):5;if(!isFinite(v))v=5;return Math.max(1,Math.min(60,v))}
+function hardMs(){return hardSecs()*1000-300}   // 0.3 s kept back for drawing the move
+var MEDMS=2700;   // Medium: at most about 3 seconds
+
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - Make Muster rules, board geometry, move generation, win tests
+   2. ENGINE           - alpha-beta computer opponent (iterative deepening, transposition table), simulations
+   3. INTERFACE        - SVG board, click handling, controls
+   Board: a square grid seen at an angle (turned 28 degrees), with ragged edges. Cells (x,y): x = column a.., y = row 1..
+   (row 1 at the bottom of the turned grid). Every cell touches up to 8 others (orthogonal and diagonal).
+   BOARDS rows are written top row first: '.' no cell, 't' empty cell, 'n' Navy disc, 'p' Pink disc (Muster Up setup).
+   Cell values: 0 empty, 1 Navy, 2 Pink. A move is an integer: placement = cell, step/jump = (from+1)*256 + to.
+   A state is {b:cells, turn (0 Navy, 1 Pink), hand:[discs left to place], w:winner (-1 none, 0, 1, 2 draw),
+               why:"cut"|"unite"|"rep"|"stuck", mv:{f:from (-1 placement), t:to, by}, h1,h2:position hash (includes turn)}.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var BOARDS={
+  R:{name:"Regular",rows:["...tp.....","..tntnt...","..ptptptp.",".ntntntntn",".tptptptpt","tntntntnt.","ptptptptp.",".ntntntn..","...tptpt..",".....nt..."]},
+  S:{name:"Small",rows:["..nt...",".ptptp.",".tntntn","tptptpt","ntntnt.",".ptptp.","...tn.."]}
+};
+var DIRS=[[1,0],[1,1],[0,1],[-1,1],[-1,0],[-1,-1],[0,-1],[1,-1]],HAND=30,REP=3,ANG=28*Math.PI/180;
+var SZ="R",VAR=0,NC,W,H,X,Y,IDX,NB,RAY,SETUP,Z1,Z2,ZT1,ZT2;
+var GAME={
+  title:"Make Muster",
+  subtitle:function(){return "Dale Walton’s unification game (2019). "+BOARDS[SZ].name+" board, "+NC+" cells"+(VAR?", Muster Up variant: the discs start on the board and only move.":". Deploy your discs, then muster them into one group without letting your opponent divide them.")},
+  sides:[{name:"Navy",top:"#0b0b58",side:"#000000",rim:"#000000",link:"#2b2bb0"},{name:"Pink",top:"#ff5cd8",side:"#9a3c8e",rim:"#6c2463",link:"#d63cb4"}],
+  rules:[
+  {h:"Board and discs",items:[
+    "The board is a square grid turned at an angle, with ragged edges: the small side has 33 cells, the regular side 64. Every cell touches up to eight others, vertically, horizontally and diagonally.",
+    "Each player has 30 discs, Navy or Pink. In Make Muster the board starts empty."]},
+  {h:"A turn",items:[
+    "Navy moves first; then the players alternate. Passing is not allowed.",
+    "A) Priority: place one of your discs on an empty cell that does not touch (vertically, horizontally or diagonally) any of your own discs. You must do this whenever it is possible.",
+    "B) Only if A is impossible: move one of your discs one step, vertically, horizontally or diagonally, to an empty cell. A step can open up room again, so a later turn may have to be a placement once more."]},
+  {h:"End of the game",items:[
+    "At the end of your turn you win if all your discs on the board form one connected group (touching in any of the eight directions) and there is no room left to place another of your discs.",
+    "You also win at the end of your turn if your discs, together with the board edge, split the opponent’s discs into two or more parts that can no longer reach each other: some of them are trapped against the edge or inside a loop of your discs. Here that means the opponent’s discs lie in separate areas of the cells not occupied by you, with connections counted in all eight directions.",
+    "If the same position, with the same player to move, occurs for the third time, the game is a draw (the rules say “repeated twice in a row”). If a player has no legal move at all (only possible when the board is full) the game is also a draw."]},
+  {h:"Variant: Muster Up",items:[
+    "There is no placing: the discs start on the predetermined cells shown in the rulebook (both board sizes), and Navy moves first.",
+    "On each turn move one of your discs to an adjacent empty cell in any of the eight directions, or jump in a straight line over an adjacent disc, or an unbroken row of discs of either colour, to the first empty cell beyond it. A jump cannot leave the board.",
+    "The goal is the same: unite all your discs into one group, or cut the opponent’s discs apart. Since there is no placing, “no room to place” is not needed."]}],
+  ai:[
+    "Hard searches for as long as the “Hard time (s)” box allows (5 seconds by default), looking one move deeper at a time and remembering positions it has already seen; Medium does the same for up to about 3 seconds and at most five moves ahead; Easy looks one move ahead and plays loosely.",
+    "Muster cost: for each player the computer measures how far apart its groups are (the shortest set of gaps that would join them all, counted in empty cells), how many separate groups it has, and how much room it still has for forced placements. The side with the cheaper muster is ahead.",
+    "Danger of being cut off: a group with only one or two empty cells around it, while the same player has other discs elsewhere, can be sealed off, so such groups count against their owner.",
+    "It knows the repetition rule: it avoids a third repetition when it is ahead and steers into one when it is behind."],
+  stats:function(s,i){var n=0,k;for(k=0;k<NC;k++)if(s.b[k]===i+1)n++;
+    return{big:groups(s.b,i+1),text:"· "+n+" on board"+(VAR?"":", "+s.hand[i]+" in hand")+" · groups:"}},
+  describe:function(s){return describe(s)}
+};
+function hash32(){return (Math.random()*4294967296)>>>0}
+function build(){
+  var rows=BOARDS[SZ].rows,x,y,c,d,ch,r,xx,yy,k;
+  H=rows.length;W=rows[0].length;X=[];Y=[];SETUP=[];IDX=new Int16Array(W*H).fill(-1);
+  for(y=0;y<H;y++)for(x=0;x<W;x++){ch=rows[H-1-y][x];if(ch!=="."){IDX[y*W+x]=X.length;X.push(x);Y.push(y);SETUP.push(ch==="n"?1:ch==="p"?2:0)}}
+  NC=X.length;NB=[];RAY=[];
+  function at(x,y){return x<0||y<0||x>=W||y>=H?-1:IDX[y*W+x]}
+  for(c=0;c<NC;c++){NB.push([]);RAY.push([]);
+    for(d=0;d<8;d++){k=at(X[c]+DIRS[d][0],Y[c]+DIRS[d][1]);if(k>=0)NB[c].push(k);
+      r=[];xx=X[c];yy=Y[c];while(true){xx+=DIRS[d][0];yy+=DIRS[d][1];k=at(xx,yy);if(k<0)break;r.push(k)}RAY[c].push(r)}}
+  Z1=new Uint32Array(NC*3);Z2=new Uint32Array(NC*3);for(k=0;k<NC*3;k++){Z1[k]=hash32();Z2[k]=hash32()}
+  ZT1=hash32();ZT2=hash32();
+  layoutLabels();
+}
+// board coordinates: a label beyond both ends of every column and row; where a column label and a row label
+// would overlap at a ragged corner, one of them is left out (every line keeps at least one label)
+var LABELS=[];
+function layoutLabels(){
+  var L=[],x,y,c,lo,hi,off=.85,pairs=[],i,j,keep,cnt={};
+  for(x=0;x<W;x++){lo=1e9;hi=-1e9;for(c=0;c<NC;c++)if(X[c]===x){lo=Math.min(lo,Y[c]);hi=Math.max(hi,Y[c])}
+    if(lo<1e9){L.push({x:x,y:lo-off,t:String.fromCharCode(97+x),g:"c"+x});L.push({x:x,y:hi+off,t:String.fromCharCode(97+x),g:"c"+x})}}
+  for(y=0;y<H;y++){lo=1e9;hi=-1e9;for(c=0;c<NC;c++)if(Y[c]===y){lo=Math.min(lo,X[c]);hi=Math.max(hi,X[c])}
+    if(lo<1e9){L.push({x:lo-off,y:y,t:y+1,g:"r"+y});L.push({x:hi+off,y:y,t:y+1,g:"r"+y})}}
+  for(i=0;i<L.length;i++)for(j=i+1;j<L.length;j++)if(Math.hypot(L[i].x-L[j].x,L[i].y-L[j].y)<.75)pairs.push([i,j]);
+  keep=L.map(function(){return true});L.forEach(function(l){cnt[l.g]=(cnt[l.g]||0)+1});
+  (function solve(k){   // drop one label of each overlapping pair, never the last label of a line
+    if(k===pairs.length)return true;
+    var a=pairs[k][0],b=pairs[k][1],o,t;
+    if(!keep[a]||!keep[b])return solve(k+1);
+    for(t=0;t<2;t++){o=t?a:b;if(cnt[L[o].g]>1){keep[o]=false;cnt[L[o].g]--;if(solve(k+1))return true;keep[o]=true;cnt[L[o].g]++}}
+    return false;
+  })(0);
+  LABELS=L.filter(function(l,i){return keep[i]});
+}
+function cn(c){return String.fromCharCode(97+X[c])+(Y[c]+1)}
+function nameOf(P){return GAME.sides[P].name}
+function canPlaceAt(b,c,p){if(b[c])return false;var a=NB[c],k;for(k=0;k<a.length;k++)if(b[a[k]]===p)return false;return true}
+function room(b,p){var n=0,c;for(c=0;c<NC;c++)if(canPlaceAt(b,c,p))n++;return n}
+function gen(s){   // legal moves of the player to move
+  var b=s.b,p=s.turn+1,out=[],c,k,a,d,r,i;
+  if(!VAR&&s.hand[s.turn]>0){for(c=0;c<NC;c++)if(canPlaceAt(b,c,p))out.push(c);if(out.length)return out}
+  for(c=0;c<NC;c++)if(b[c]===p){
+    if(!VAR){a=NB[c];for(k=0;k<a.length;k++)if(!b[a[k]])out.push((c+1)*256+a[k])}
+    else for(d=0;d<8;d++){r=RAY[c][d];for(i=0;i<r.length&&b[r[i]];i++);if(i<r.length)out.push((c+1)*256+r[i])}
+  }
+  return out;
+}
+var QB=new Int16Array(256),SEEN=new Uint8Array(256);
+// are all of player p's discs one group?
+function united(b,p){
+  var c,h,t=0,n=0,a,k,first=-1;SEEN.fill(0,0,NC);
+  for(c=0;c<NC;c++)if(b[c]===p){n++;if(first<0)first=c}
+  if(first<0)return false;
+  QB[0]=first;SEEN[first]=1;t=1;
+  for(h=0;h<t;h++){a=NB[QB[h]];for(k=0;k<a.length;k++)if(b[a[k]]===p&&!SEEN[a[k]]){SEEN[a[k]]=1;QB[t++]=a[k]}}
+  return t===n;
+}
+// does player p split the opponent's discs: do they lie in more than one area of the cells not held by p?
+function cutOff(b,p){
+  var q=3-p,c,h,t,n=0,first=-1,a,k,reach=0;SEEN.fill(0,0,NC);
+  for(c=0;c<NC;c++)if(b[c]===q){n++;if(first<0)first=c}
+  if(n<2)return false;
+  QB[0]=first;SEEN[first]=1;t=1;
+  for(h=0;h<t;h++){if(b[QB[h]]===q)reach++;a=NB[QB[h]];for(k=0;k<a.length;k++)if(b[a[k]]!==p&&!SEEN[a[k]]){SEEN[a[k]]=1;QB[t++]=a[k]}}
+  return reach<n;
+}
+function hashOf(b,turn){var h1=turn?ZT1:0,h2=turn?ZT2:0,c;for(c=0;c<NC;c++)if(b[c]){h1^=Z1[c*3+b[c]];h2^=Z2[c*3+b[c]]}return[h1>>>0,h2>>>0]}
+function newState(){
+  var b=new Int8Array(NC),c;if(VAR)for(c=0;c<NC;c++)b[c]=SETUP[c];
+  var hh=hashOf(b,0);return{b:b,turn:0,hand:VAR?[0,0]:[HAND,HAND],w:-1,why:"",mv:null,h1:hh[0],h2:hh[1]};
+}
+function apply(s,m){
+  var P=s.turn,p=P+1,b=s.b.slice(),hand=s.hand,f=(m>>8)-1,t=m&255,h1=s.h1^ZT1,h2=s.h2^ZT2,ns,c,e;
+  if(f>=0){b[f]=0;h1^=Z1[f*3+p];h2^=Z2[f*3+p]}else{hand=hand.slice();hand[P]--}
+  b[t]=p;h1^=Z1[t*3+p];h2^=Z2[t*3+p];
+  ns={b:b,turn:1-P,hand:hand,w:-1,why:"",mv:{f:f,t:t,by:P},h1:h1>>>0,h2:h2>>>0};
+  if(cutOff(b,p)){ns.w=P;ns.why="cut";return ns}
+  if(united(b,p)&&(VAR||hand[P]<=0||!room(b,p))){ns.w=P;ns.why="unite";return ns}
+  if(!VAR){for(e=0,c=0;c<NC;c++)if(!b[c])e++;
+    if((!e||hand[1-P]<=0)&&!gen(ns).length){ns.w=2;ns.why="stuck"}}
+  return ns;
+}
+function sameKey(a,b){return a.h1===b.h1&&a.h2===b.h2}
+function describe(s){
+  var m=s.mv,t="";if(!m)return VAR?"Muster Up: the discs start on the board.":"";
+  var P=m.by;
+  t=m.f<0?nameOf(P)+" placed a disc on "+cn(m.t)+".":nameOf(P)+(isJump(m.f,m.t)?" jumped ":" moved ")+cn(m.f)+"–"+cn(m.t)+".";
+  if(s.why==="cut")t+=" "+nameOf(P)+" has cut "+nameOf(1-P)+"’s discs apart: they can no longer unite. "+nameOf(P)+" wins!";
+  else if(s.why==="unite")t+=" All of "+nameOf(P)+"’s discs form one group"+(VAR?"":" and there is no room to place another")+": "+nameOf(P)+" wins!";
+  else if(s.why==="rep")t+=" The same position has occurred for the third time: the game is a draw.";
+  else if(s.why==="stuck")t+=" "+nameOf(s.turn)+" has no legal move: the game is a draw.";
+  return t;
+}
+function isJump(f,t){return Math.max(Math.abs(X[f]-X[t]),Math.abs(Y[f]-Y[t]))>1}
+function groups(b,p){   // number of separate groups of player p
+  var c,h,t,a,k,n=0;SEEN.fill(0,0,NC);
+  for(c=0;c<NC;c++)if(b[c]===p&&!SEEN[c]){n++;SEEN[c]=1;QB[0]=c;t=1;
+    for(h=0;h<t;h++){a=NB[QB[h]];for(k=0;k<a.length;k++)if(b[a[k]]===p&&!SEEN[a[k]]){SEEN[a[k]]=1;QB[t++]=a[k]}}}
+  return n;
+}
+
+/* ================================ 2. ENGINE ================================ */
+var AIW={MST:5,GRP:2,ROOM:.7,L1:6,L2:2,TEMPO:.5},WIN=100000;
+var LAB=new Int16Array(256),GD=new Float64Array(64*64),INT=new Uint8Array(64),KEY=new Float64Array(64),LIBM=new Int16Array(256);
+// muster cost of player p (lower is better)
+function cost(b,p,hand){
+  var c,h,t,a,k,n=0,G=0,pc=[],i,j,gi,gj,d,mst=0,v=0,sum=0;
+  LAB.fill(-1,0,NC);
+  for(c=0;c<NC;c++)if(b[c]===p&&LAB[c]<0){LAB[c]=G;QB[0]=c;t=1;
+    for(h=0;h<t;h++){a=NB[QB[h]];for(k=0;k<a.length;k++)if(b[a[k]]===p&&LAB[a[k]]<0){LAB[a[k]]=G;QB[t++]=a[k]}}G++}
+  if(!G)return 0;
+  if(G>1){
+    for(c=0;c<NC;c++)if(b[c]===p)pc.push(c);n=pc.length;
+    if(G>64)G=64;
+    for(i=0;i<G*G;i++)GD[i]=99;
+    for(i=0;i<n;i++)for(j=i+1;j<n;j++){gi=LAB[pc[i]];gj=LAB[pc[j]];if(gi===gj)continue;
+      d=Math.max(Math.abs(X[pc[i]]-X[pc[j]]),Math.abs(Y[pc[i]]-Y[pc[j]]))-1;
+      if(d<GD[gi*G+gj]){GD[gi*G+gj]=d;GD[gj*G+gi]=d}}
+    // Prim's minimum spanning tree over the groups
+    INT.fill(0,0,G);for(i=0;i<G;i++)KEY[i]=1e9;KEY[0]=0;
+    for(k=0;k<G;k++){gi=-1;for(i=0;i<G;i++)if(!INT[i]&&(gi<0||KEY[i]<KEY[gi]))gi=i;INT[gi]=1;mst+=KEY[gi];
+      for(i=0;i<G;i++)if(!INT[i]&&GD[gi*G+i]<KEY[i])KEY[i]=GD[gi*G+i]}
+    // groups with few empty cells around them can be sealed off
+    for(i=0;i<G;i++){LIBM.fill(0,0,NC);t=0;
+      for(c=0;c<NC;c++)if(b[c]===p&&LAB[c]===i){a=NB[c];for(k=0;k<a.length;k++)if(!b[a[k]]&&!LIBM[a[k]]){LIBM[a[k]]=1;t++}}
+      if(t<=1)v+=AIW.L1;else if(t===2)v+=AIW.L2}
+  }
+  sum=AIW.MST*mst+AIW.GRP*(G-1)+v;
+  if(!VAR&&hand>0)sum+=AIW.ROOM*room(b,p);
+  return sum;
+}
+function evalS(s){var P=s.turn;return cost(s.b,2-P,s.hand[1-P])-cost(s.b,P+1,s.hand[P])+AIW.TEMPO}
+var HDL=0,HTO={},NODES=0,TT=new Map(),REPC=new Map(),HH=new Float64Array(65536);
+function rkey(s){return s.h1+":"+s.h2}
+function tkey(s){return s.h1+(s.h2&0x1fffff)*4294967296}
+function term(s,ply){return s.w===2?0:s.w===s.turn?WIN-ply:-(WIN-ply)}
+function search(s,d,al,be,ply){
+  if((++NODES&511)===0&&HDL&&Date.now()>HDL)throw HTO;
+  if(s.w>=0)return term(s,ply);
+  if((REPC.get(rkey(s))||0)>=REP-1)return 0;   // reaching this position again would be its third occurrence
+  if(d<=0)return evalS(s);
+  var key=tkey(s),e=TT.get(key),a0=al,best=-1e9,bm=-1,ms,i,j,v,ns,tm=-1;
+  if(e){if(e.d>=d){if(e.f===0)return e.v;if(e.f===1&&e.v>=be)return e.v;if(e.f===2&&e.v<=al)return e.v}tm=e.m}
+  ms=gen(s);if(!ms.length)return 0;
+  var sc=ms.map(function(m){return m===tm?1e12:HH[m]});
+  for(i=0;i<ms.length;i++){
+    for(j=i+1;j<ms.length;j++)if(sc[j]>sc[i]){v=sc[i];sc[i]=sc[j];sc[j]=v;v=ms[i];ms[i]=ms[j];ms[j]=v}   // selection sort, best first
+    ns=apply(s,ms[i]);v=-search(ns,d-1,-be,-al,ply+1);
+    if(v>best){best=v;bm=ms[i]}
+    if(v>al)al=v;
+    if(al>=be){HH[ms[i]]+=d*d;break}
+  }
+  if(TT.size>400000)TT.clear();
+  TT.set(key,{d:d,v:best,m:bm,f:best<=a0?2:best>=be?1:0});
+  return best;
+}
+// chooses a move for s; keys: the position keys of the game so far (for the repetition rule)
+function aiMove(s,keys,lvOverride){
+  var lv=lvOverride||+$("level").value,ms=gen(s),P=s.turn,i,v,ns,best,pick=null,d,res,T0=Date.now(),lim,maxD;
+  if(!ms.length)return null;
+  REPC=new Map();keys.forEach(function(k){REPC.set(k,(REPC.get(k)||0)+1)});
+  var root=ms.map(function(m){var n=apply(s,m);return{m:m,ns:n,v:0}});
+  for(i=0;i<root.length;i++)if(root[i].ns.w===P)return root[i];   // a move that wins right now
+  for(i=root.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1)),t=root[i];root[i]=root[j];root[j]=t}   // random order breaks ties
+  if(lv===1){
+    best=-1e9;root.forEach(function(r){r.v=-search(r.ns,0,-1e9,1e9,1)+Math.random()*3;if(r.v>best){best=r.v;pick=r}});
+    return pick;
+  }
+  TT=new Map();HH.fill(0);NODES=0;
+  lim=lv===2?MEDMS:hardMs();maxD=lv===2?5:40;HDL=T0+lim;
+  pick=root[0];
+  try{
+    for(d=1;d<=maxD;d++){
+      var al=-1e9,bi=-1;
+      for(i=0;i<root.length;i++){
+        v=-search(root[i].ns,d-1,-1e9,-al,1);root[i].v=v;
+        if(v>al){al=v;bi=i}
+      }
+      pick=root[bi];
+      // best move first for the next iteration
+      root.sort(function(a,b){return b.v-a.v});
+      if(Math.abs(al)>WIN/2)break;   // a forced win or loss has been found
+      if(Date.now()-T0>lim*.45)break;   // the next depth would not finish in time
+    }
+  }catch(e){if(e!==HTO)throw e}
+  HDL=0;
+  return pick;
+}
+var sim=null,LOCK=["size","vr","mode","side","level","hardT","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast"];
+function runSim(){   // computer vs computer, to look for first/second-player advantage
+  if(sim){sim.stop=true;return}
+  var CAP=400,me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
+      done=0,w=[0,0,0],un=0,g=newState(),keys=[rkey(g)],plies=0,lvName=$("level").options[$("level").selectedIndex].text,nm=GAME.sides.map(function(x){return x.name}),why={cut:0,unite:0,rep:0,stuck:0};
+  LOCK.forEach(function(i){$(i).disabled=true});
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function finish(stopped){
+    sim=null;$("sim").textContent="Simulation";
+    ["size","vr","mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";
+    var mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games of "+(VAR?"Muster Up":"Make Muster")+" on the "+BOARDS[SZ].name.toLowerCase()+" board at "+lvName+" level (computer vs computer), first "+RND+" moves random.\n"+
+      "First player ("+nm[0]+") won "+pc(w[0])+" ("+w[0]+" games, margin ±"+mg+" points at 95% confidence). Second player ("+nm[1]+") won "+pc(w[1])+" ("+w[1]+" games)."+(w[2]?" Draws: "+w[2]+".":"")+(un?" Unfinished: "+un+".":"")+
+      "\nWins by uniting: "+why.unite+", by cutting off: "+why.cut+".";
+    render();
+  }
+  function stepSim(){
+    if(me.stop){finish(true);return}
+    var t0=Date.now(),m,ms;
+    while(Date.now()-t0<40){
+      if(g.w>=0||plies>=CAP){
+        if(g.w>=0){w[g.w]++;if(why[g.why]!==undefined)why[g.why]++}else un++;
+        done++;g=newState();keys=[rkey(g)];plies=0;
+        if(done>=TOTALG){finish(false);return}
+        continue;
+      }
+      if(plies<RND){ms=gen(g);m={ns:apply(g,ms[Math.floor(Math.random()*ms.length)])}}
+      else m=aiMove(g,keys);
+      if(!m){g.w=2;continue}
+      g=repCheck(m.ns,keys);keys.push(rkey(g));plies++;
+    }
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG;
+    setTimeout(stepSim,0);
+  }
+  stepSim();
+}
+// marks the third occurrence of a position as a draw (keys: positions before ns)
+function repCheck(ns,keys){
+  if(ns.w>=0)return ns;
+  var k=rkey(ns),n=0;keys.forEach(function(x){if(x===k)n++});
+  if(n>=REP-1){ns.w=2;ns.why="rep"}
+  return ns;
+}
+
+/* =============================== 3. INTERFACE =============================== */
+var hist,redo=[],view=null,over,busy,note="",sel=-1;   // view: null = live position, otherwise the index being reviewed
+var GREEN="#2e9e4f",GOLD="#e0a800",SQ=.74;
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}   // every position, including those that can still be redone
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";sel=-1;render();
+}
+// Undo/Redo while reviewing: leave review and play on from the reviewed position (in computer mode, from the nearest position where it is the human's turn)
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if($("mode").value==="ai"){
+    j=k;while(j>=0&&j<Ln.length&&Ln[j].w<0&&Ln[j].turn!==+$("side").value)j+=dir;
+    if(j>=0&&j<Ln.length)k=j;
+  }
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";sel=-1;over=false;render();maybeAI();
+}
+function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").value}
+function start(){
+  SZ=$("size").value;VAR=+$("vr").value;build();
+  $("gsub").textContent=GAME.subtitle();
+  hist=[newState()];redo=[];view=null;note="";sel=-1;$("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI();
+}
+// screen position of a grid point (x,y): the grid is turned 28 degrees anticlockwise, y grows upwards
+function px(x,y){return x*Math.cos(ANG)-y*Math.sin(ANG)}
+function py(x,y){return -(x*Math.sin(ANG)+y*Math.cos(ANG))}
+function f2(v){return Math.round(v*1000)/1000}
+function square(x,y,sz,attrs){var a=sz/2,p=[[-a,-a],[a,-a],[a,a],[-a,a]].map(function(q){return f2(px(x+q[0],y+q[1]))+","+f2(py(x+q[0],y+q[1]))}).join(" ");
+  return'<polygon points="'+p+'" '+attrs+'/>'}
+function disc(c,P,op){var x=f2(px(X[c],Y[c])),y=f2(py(X[c],Y[c])),sd=GAME.sides[P],r=.4,o=op?' opacity="'+op+'"':"";
+  return'<g pointer-events="none"'+o+'>'+(op?"":'<circle cx="'+(x+.05)+'" cy="'+(y+.12)+'" r="'+r+'" fill="#000" fill-opacity=".22"/>')+
+    '<circle cx="'+x+'" cy="'+(y+.035)+'" r="'+r+'" fill="'+sd.side+'" stroke="'+sd.rim+'" stroke-width=".025"/>'+
+    '<rect x="'+(x-r)+'" y="'+(y-.035)+'" width="'+(2*r)+'" height=".07" fill="'+sd.side+'"/>'+
+    '<circle cx="'+x+'" cy="'+(y-.035)+'" r="'+r+'" fill="'+sd.top+'" stroke="'+sd.rim+'" stroke-width=".025"/></g>'}
+function targetsOf(s,f){var out=[];gen(s).forEach(function(m){if((m>>8)-1===f)out.push(m&255)});return out}
+function render(){
+  var br=browsing(),s=shown(),sd=GAME.sides,h=[],P=s.turn,i,k,c,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,mv=s.mv,HL=$("showHL").checked;
+  over=s.w>=0;
+  // view box around the cells and the coordinate labels
+  var x0=1e9,x1=-1e9,y0=1e9,y1=-1e9,M=.35;
+  X.map(function(x,c){return[x,Y[c]]}).concat(LABELS.map(function(l){return[l.x,l.y]})).forEach(function(q){var a=px(q[0],q[1]),b=py(q[0],q[1]);x0=Math.min(x0,a);x1=Math.max(x1,a);y0=Math.min(y0,b);y1=Math.max(y1,b)});
+  x0-=.3;x1+=.3;y0-=.3;y1+=.3;
+  h.push('<svg viewBox="'+f2(x0-M)+' '+f2(y0-M)+' '+f2(x1-x0+2*M)+' '+f2(y1-y0+2*M)+'" role="img" aria-label="Make Muster board">');
+  h.push('<defs><filter id="bsh" x="-10%" y="-10%" width="120%" height="120%"><feDropShadow dx=".06" dy=".1" stdDeviation=".1" flood-opacity=".25"/></filter></defs>');
+  // coordinates: letters = columns, numbers = rows, written just beyond the ends of each line of cells
+  LABELS.forEach(function(l){h.push('<text x="'+f2(px(l.x,l.y))+'" y="'+f2(py(l.x,l.y))+'" font-size=".32" text-anchor="middle" dominant-baseline="central" fill="var(--mute)" pointer-events="none">'+l.t+'</text>')});
+  var small=SZ==="S",fillSq=small?"#f0e1e1":"#cfb9a9",lineSq=small?"#9a8a8a":"#7d6b5e";
+  // white base under the cells
+  h.push('<g filter="url(#bsh)">');for(c=0;c<NC;c++)h.push(square(X[c],Y[c],1.18,'fill="#fbfaf8" stroke="#fbfaf8" stroke-width=".12" stroke-linejoin="round"'));h.push('</g>');
+  // links between neighbouring cells (the board's connection lines)
+  for(c=0;c<NC;c++)NB[c].forEach(function(n){if(n>c)h.push('<line x1="'+f2(px(X[c],Y[c]))+'" y1="'+f2(py(X[c],Y[c]))+'" x2="'+f2(px(X[n],Y[n]))+'" y2="'+f2(py(X[n],Y[n]))+'" stroke="#3c3835" stroke-width=".025"/>')});
+  // cells, with the dashed star pattern of the printed board
+  for(c=0;c<NC;c++){
+    h.push(square(X[c],Y[c],SQ,'fill="'+fillSq+'" stroke="#3c3835" stroke-width=".03"'));
+    var cx=X[c],cy=Y[c],a=SQ/2,dd=[];
+    [[-a,-a],[a,-a],[a,a],[-a,a],[0,-a],[a,0],[0,a],[-a,0]].forEach(function(q){dd.push('M'+f2(px(cx,cy))+' '+f2(py(cx,cy))+'L'+f2(px(cx+q[0],cy+q[1]))+' '+f2(py(cx+q[0],cy+q[1])))});
+    h.push('<path d="'+dd.join("")+'" stroke="'+lineSq+'" stroke-width=".012" stroke-dasharray=".035 .03" fill="none" pointer-events="none"/>');
+  }
+  var canAct=!br&&!over&&humanTurn()&&!busy,ms=canAct?gen(s):[],placing=ms.length&&ms[0]<256,tg=[],pl={};
+  if(placing)ms.forEach(function(m){pl[m]=1});
+  if(canAct&&sel>=0)tg=targetsOf(s,sel);
+  // last move: gold outline on the cell it came from
+  if(HL&&mv&&mv.f>=0)h.push(square(X[mv.f],Y[mv.f],SQ+.08,'fill="none" stroke="'+GOLD+'" stroke-width=".06" stroke-dasharray=".12 .07"'));
+  // group links between touching discs of the same colour
+  if(HL)for(c=0;c<NC;c++)if(s.b[c])NB[c].forEach(function(n){if(n>c&&s.b[n]===s.b[c])h.push('<line x1="'+f2(px(X[c],Y[c]))+'" y1="'+f2(py(X[c],Y[c]))+'" x2="'+f2(px(X[n],Y[n]))+'" y2="'+f2(py(X[n],Y[n]))+'" stroke="'+sd[s.b[c]-1].link+'" stroke-width=".1" stroke-linecap="round"/>')});
+  // discs
+  for(c=0;c<NC;c++)if(s.b[c]){
+    if(HL&&mv&&mv.t===c)h.push('<circle cx="'+f2(px(X[c],Y[c]))+'" cy="'+f2(py(X[c],Y[c]))+'" r=".5" fill="none" stroke="'+GOLD+'" stroke-width=".08"/>');
+    h.push(disc(c,s.b[c]-1));
+    if(HL&&c===sel)h.push('<circle cx="'+f2(px(X[c],Y[c]))+'" cy="'+f2(py(X[c],Y[c])-.035)+'" r=".47" fill="none" stroke="'+GREEN+'" stroke-width=".08" pointer-events="none"/>');
+  }
+  // legal placements and destinations
+  if(HL){
+    if(placing)ms.forEach(function(m){h.push('<circle cx="'+f2(px(X[m],Y[m]))+'" cy="'+f2(py(X[m],Y[m]))+'" r=".11" fill="'+GREEN+'" fill-opacity=".7" pointer-events="none"/>')});
+    tg.forEach(function(t){h.push('<circle cx="'+f2(px(X[t],Y[t]))+'" cy="'+f2(py(X[t],Y[t]))+'" r=".13" fill="'+GREEN+'" fill-opacity=".8" pointer-events="none"/>')});
+  }
+  // click targets: one per cell, with a hover preview of a placement
+  for(c=0;c<NC;c++)h.push('<g class="sl" data-i="'+c+'">'+(pl[c]?'<g class="pv">'+disc(c,P,1)+'</g>':'')+square(X[c],Y[c],1,'fill="#000" fill-opacity="0"')+'</g>');
+  h.push('</svg>');
+  $("board").innerHTML=h.join("");
+  var names=sd.map(function(x){return x.name}),st;
+  for(i=0;i<2;i++){var t=GAME.stats(s,i);$("s"+i).textContent=t.big;$("d"+i).textContent=t.text;
+    $("p"+i).className="pl"+(!over&&s.turn===i?" on":"")}
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)st=s.w===2?"Game over: draw.":"Game over: "+names[s.w]+" wins.";
+  else if(!humanTurn())st=names[P]+" to move (computer thinking…)";
+  else if(placing)st=names[P]+" to move: place a disc on an empty cell that touches none of your discs.";
+  else if(sel>=0)st=names[P]+": choose where the disc on "+cn(sel)+" goes.";
+  else st=names[P]+" to move: "+(VAR?"move one of your discs (a step or a jump).":"no room to place, so move one of your discs one step.");
+  $("status").textContent=st;
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT;
+}
+function keysOf(){return hist.map(rkey)}
+function play(ns){ns=repCheck(ns,keysOf());hist.push(ns);redo=[];note="";sel=-1;render();maybeAI()}
+function click(i){
+  if(over||busy||browsing()||!humanTurn())return;
+  var s=cur(),p=s.turn+1,ms=gen(s);note="";
+  if(ms.length&&ms[0]<256){
+    if(ms.indexOf(i)>=0){play(apply(s,i));return}
+    note=s.b[i]?"That cell is taken. You must place a disc while you can.":"That cell touches one of your discs: place where no disc of yours is next to it.";
+  }else if(s.b[i]===p){
+    if(sel===i)sel=-1;
+    else if(targetsOf(s,i).length)sel=i;
+    else note="That disc has nowhere to go.";
+  }else if(sel>=0&&targetsOf(s,sel).indexOf(i)>=0){play(apply(s,(sel+1)*256+i));return}
+  else if(sel>=0)note=VAR?"That disc cannot go there: step to a neighbouring empty cell or jump over a straight line of discs.":"That disc cannot go there: move one step to a neighbouring empty cell.";
+  else note="Click one of your own discs first.";
+  render();
+}
+function maybeAI(){
+  if(over||$("mode").value!=="ai"||cur().turn===+$("side").value)return;
+  busy=true;render();
+  setTimeout(function(){
+    var c=cur(),m=aiMove(c,keysOf());busy=false;
+    if(m){hist.push(repCheck(m.ns,keysOf()));redo=[]}else{c.w=2;c.why="stuck"}
+    render();maybeAI();
+  },60);
+}
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+function li(x){return"<li>"+(typeof x==="string"?x:x.t+"<ul>"+x.sub.map(li).join("")+"</ul>")+"</li>"}
+$("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+$("aiinfo").innerHTML=GAME.ai.map(li).join("");
+$("side").innerHTML=GAME.sides.map(function(x,i){return'<option value="'+i+'">You are '+x.name+(i?"":" (first)")+'</option>'}).join("");
+for(var i=0;i<2;i++)$("n"+i).textContent=GAME.sides[i].name;
+$("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
+$("new").onclick=start;$("sim").onclick=runSim;$("showHL").onchange=render;
+$("mode").onchange=$("side").onchange=$("size").onchange=$("vr").onchange=start;
+function aiSide(){return $("mode").value==="ai"&&cur().turn!==+$("side").value}
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  hist.push(redo.pop());
+  while(redo.length&&aiSide())hist.push(redo.pop());
+  note="";sel=-1;render();
+};
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;note="";sel=-1;render();maybeAI();
+};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+start();
+})();
+
+document.getElementById("hardT").onchange=function(){this.value=hardSecs()};
+</script>
+</body>
+</html>

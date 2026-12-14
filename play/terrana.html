@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Terrana</title>
-<meta name="claude:search" content="Terrana is a two-player abstract tile-laying game on a square grid. Players take turns placing 2×4 tiles of deep green forest and golden grassland, trying to link as many tiles as possible through their own colour. Play against the computer at three levels or with a friend, with undo, history and a simulation tool.">
+<meta name="claude:search" content="Terrana is a two-player abstract tile-laying game on a square grid. Players take turns placing 2×4 tiles of deep green forest and golden grassland (or brick red and ivory), trying to link as many tiles as possible through their own colour. Play against the computer at three levels or with a friend, with undo, history and a simulation tool.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
 <style>
 :root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--cell:#dfe3cf;--edge:#b9bfa3;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
@@ -60,6 +60,7 @@ details li{margin:4px 0}
 <aside class="right">
 <div class="bar">
   <select id="size" aria-label="Board size"><option value="15">15×15 board</option><option value="17" selected>17×17 board</option><option value="19">19×19 board</option></select>
+  <select id="skin" aria-label="Tile colours"><option value="0" selected>Forest &amp; grassland tiles</option><option value="1">Brick &amp; ivory tiles</option></select>
   <label class="f"><input type="checkbox" id="shHint" checked> Show highlights</label>
 </div>
 <div class="bar">
@@ -131,8 +132,11 @@ var N=17,NC,CEN,PAT=[],ORI=[[],[]];
 (function(){for(var a=0;a<8;a++)for(var b=a+1;b<8;b++){var A=7-b,B=7-a;if(A<a||(A===a&&B<b))continue;PAT.push([a,b])}})();
 var GAME={
   title:"Terrana",
-  subtitle:function(){return "A two-player tile-laying game on a "+N+"×"+N+" board. Forest and Grassland each lay a stack of 16 tiles, trying to link as many tiles as possible through their own colour."},
-  sides:[{name:"Forest",color:"#24502e",line:"#3f7d46",hi:"#6aa868",dark:"#173a1f"},{name:"Grassland",color:"#e0b443",line:"#a87a14",dark:"#8a6410"}],
+  subtitle:function(){return "Based on the rules of Toscana by Niek Neuwahl (2001). A two-player tile-laying game on a "+N+"×"+N+" board. "+nameOf(0)+" and "+nameOf(1)+" each lay a stack of 16 tiles, trying to link as many tiles as possible through their own colour."},
+  skins:[   // tile colours: side names, colours, motif, and board colours that keep empty squares distinct from the tiles
+    {art:"wild",board:"#f4f1e8",grid:"#ddd6c4",sides:[{name:"Forest",color:"#24502e",line:"#3f7d46",hi:"#6aa868",dark:"#173a1f"},{name:"Grassland",color:"#e0b443",line:"#a87a14",dark:"#8a6410"}]},
+    {art:"brick",board:"#c3c8b8",grid:"#adb3a1",sides:[{name:"Brick",color:"#a8432f",line:"#cf6a52",dark:"#6e2a1d"},{name:"Ivory",color:"#f5eedb",line:"#c4b48a",dark:"#8f8160"}]}],
+  sides:null,
   rules:[
   {h:"Credit",items:["Terrana is an implementation of the rules of Toscana, a game designed by Niek Neuwahl (2001). This version uses its own name and artwork and is not affiliated with or endorsed by the designer or publisher."]},
   {h:"Material",items:[
@@ -140,7 +144,7 @@ var GAME={
     "Each player has 16 tiles of 2×4 squares. On a player’s tiles six squares show their own colour and two squares show the opponent’s colour; the 16 tiles cover every different way to place those two squares, so both sets are alike.",
     "Each player shuffles their tiles into a face-up stack, so both players can see the order of all the tiles still to come (shown under each player’s next tile, in order). Each player also has one veto."]},
   {h:"Play",items:[
-    "Forest plays first, then the players alternate. On your turn you place the top tile of your stack on the board, turned any way you like (it cannot be flipped), covering only empty squares.",
+    "{first} plays first, then the players alternate. On your turn you place the top tile of your stack on the board, turned any way you like (it cannot be flipped), covering only empty squares.",
     "The very first tile must cover the centre square.",
     "Every later tile must have at least one square of your colour lying side by side (not just corner to corner) with a square of your colour already on the board.",
     "If your top tile cannot be placed anywhere, it goes to the bottom of your stack and you miss the turn. This version does it for you."]},
@@ -169,6 +173,7 @@ function build(n){
   VIS=new Int32Array(NC);FS=new Int32Array(NC);QQ=new Int32Array(NC);TS=new Int32Array(80);vg=rg=0;
 }
 function cn(i){return String.fromCharCode(97+i%N)+(N-((i/N)|0))}
+var SKIN;
 function nameOf(P){return GAME.sides[P].name}
 function shuffle(){var a=[],i,j,t;for(i=0;i<16;i++)a.push(i);for(i=15;i>0;i--){j=Math.floor(Math.random()*(i+1));t=a[i];a[i]=a[j];a[j]=t}return a}
 function mk(b,tid,st,vt,turn,nt,mv,ev){return{b:b,tid:tid,st:st,vt:vt,turn:turn,nt:nt,w:-1,fin:null,mv:mv,ev:ev||""}}
@@ -364,7 +369,12 @@ function preview(s,cell){
   return{cells:cells,T:T,code:code,err:err};
 }
 function cellArt(x,y,col,op){
-  var sd=GAME.sides[col-1],o=op?' fill-opacity="'+op+'"':'',h='<rect x="'+x+'" y="'+y+'" width="1" height="1" fill="'+sd.color+'"'+o+' pointer-events="none"/>';
+  var sd=GAME.sides[col-1],o=op?' fill-opacity="'+op+'"':'',h='<rect x="'+x+'" y="'+y+'" width="1" height="1" fill="'+sd.color+'"'+o+' pointer-events="none"/>',so=op?' stroke-opacity="'+op+'"':'';
+  if(SKIN.art==="brick"){   // brick courses on red, a small lozenge on ivory
+    if(col===1)h+='<path d="M'+x+' '+(y+.5)+'h1M'+(x+.35)+' '+y+'v.5M'+(x+.7)+' '+(y+.5)+'v.5" stroke="'+sd.line+'" stroke-width=".06"'+so+' fill="none" pointer-events="none"/>';
+    else h+='<path d="M'+(x+.5)+' '+(y+.3)+'l.2 .2l-.2 .2l-.2 -.2z" stroke="'+sd.line+'" stroke-width=".06"'+so+' fill="none" pointer-events="none"/>';
+    return h;
+  }
   if(col===1)h+='<circle cx="'+(x+.5)+'" cy="'+(y+.5)+'" r=".31" fill="'+sd.line+'"'+o+' pointer-events="none"/><circle cx="'+(x+.42)+'" cy="'+(y+.42)+'" r=".12" fill="'+sd.hi+'"'+o+' pointer-events="none"/>';
   else h+='<path d="M'+(x+.3)+' '+(y+.72)+'l.06 -.26M'+(x+.47)+' '+(y+.74)+'v-.32M'+(x+.64)+' '+(y+.72)+'l-.06 -.26" stroke="'+sd.line+'" stroke-width=".06" stroke-linecap="round"'+(op?' stroke-opacity="'+op+'"':'')+' fill="none" pointer-events="none"/>';
   return h;
@@ -390,9 +400,9 @@ function render(){
   over=s.w>=0;if(!act)hov=-1;
   h.push('<svg viewBox="'+(-M)+' '+(-M)+' '+(N+2*M)+' '+(N+2*M)+'" role="img" aria-label="Terrana board">');
   h.push('<rect x="-.35" y="-.35" width="'+(N+.7)+'" height="'+(N+.7)+'" rx=".25" fill="#d9d3c4"/>');
-  h.push('<rect x="0" y="0" width="'+N+'" height="'+N+'" fill="#f4f1e8"/>');
+  h.push('<rect x="0" y="0" width="'+N+'" height="'+N+'" fill="'+SKIN.board+'"/>');
   var gl=[];for(i=1;i<N;i++)gl.push("M"+i+" 0v"+N+"M0 "+i+"h"+N);
-  h.push('<path d="'+gl.join("")+'" stroke="#ddd6c4" stroke-width=".04" fill="none"/>');
+  h.push('<path d="'+gl.join("")+'" stroke="'+SKIN.grid+'" stroke-width=".04" fill="none"/>');
   var cx=CEN%N,cy=(CEN/N)|0;
   if(hl&&!s.b[CEN])h.push('<circle cx="'+(cx+.5)+'" cy="'+(cy+.5)+'" r=".3" fill="none" stroke="#a89d80" stroke-width=".07" pointer-events="none"/>');
   for(i=0;i<NC;i++)if(s.b[i])h.push(cellArt(i%N,(i/N)|0,s.b[i]));
@@ -466,9 +476,17 @@ function maybeAI(){
 }
 document.title=GAME.title;$("gtitle").textContent=GAME.title;
 function li(x){return"<li>"+(typeof x==="string"?x:x.t+"<ul>"+x.sub.map(li).join("")+"</ul>")+"</li>"}
-$("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
-$("side").innerHTML=GAME.sides.map(function(x,i){return'<option value="'+i+'">You are '+x.name+(i?"":" (first)")+'</option>'}).join("");
-for(var ni=0;ni<2;ni++){$("n"+ni).textContent=GAME.sides[ni].name;$("m"+ni).innerHTML='<span class="mk" style="background:'+GAME.sides[ni].color+'"></span>'}
+// tile colours: names, labels and rules follow the chosen skin (moves already played keep their wording)
+function applySkin(){
+  SKIN=GAME.skins[+$("skin").value]||GAME.skins[0];GAME.sides=SKIN.sides;
+  var sv=$("side").value||"0";
+  $("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(function(x){return li(x).replace("{first}",GAME.sides[0].name)}).join("")+"</ul></li>"}).join("");
+  $("side").innerHTML=GAME.sides.map(function(x,i){return'<option value="'+i+'">You are '+x.name+(i?"":" (first)")+'</option>'}).join("");
+  $("side").value=sv;
+  for(var ni=0;ni<2;ni++){$("n"+ni).textContent=GAME.sides[ni].name;$("m"+ni).innerHTML='<span class="mk" style="background:'+GAME.sides[ni].color+'"></span>'}
+}
+applySkin();
+$("skin").onchange=function(){applySkin();if(hist){$("gsub").textContent=GAME.subtitle();render()}};
 var bd=$("board");
 bd.addEventListener("pointerdown",function(e){ptype=e.pointerType||"mouse"});
 bd.addEventListener("pointermove",function(e){if(e.pointerType!=="mouse")return;ptype="mouse";if(!canAct())return;var c=cellAt(e);if(c!==hov){hov=c;render()}});

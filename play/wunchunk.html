@@ -1,0 +1,601 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Wunchunk</title>
+<meta name="claude:search" content="Wunchunk is an abstract strategy board game for two to four players, played in the browser against other people or the computer at Easy, Medium or Hard level. Click cells on the board to place stones of any colour; the page shows the rules, board coordinates, move history with undo and redo, and a computer-vs-computer simulation tool.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--panel:#1f271c;--line:#37422f}
+[hidden]{display:none!important}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1140px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:880px){.layout{grid-template-columns:minmax(0,700px) minmax(300px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f,span.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:100%;max-width:700px;margin:0 auto;touch-action:manipulation}
+#board .sl{cursor:pointer}
+#board .sl .pv{opacity:0;transition:opacity .08s}
+#board .sl:hover .pv{opacity:.7}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+.ctl[aria-pressed="true"]{border-color:var(--hi);box-shadow:inset 0 0 0 1px var(--hi);font-weight:600}
+.dot{display:inline-block;width:.85em;height:.85em;border-radius:50%;vertical-align:-.08em;margin-right:5px;border:1px solid #777;box-sizing:border-box}
+.seats{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:6px 10px;margin:10px 0}
+.seats label{display:flex;align-items:center;gap:6px;color:var(--mute);font-size:.9rem;white-space:nowrap}
+.seats select{flex:1;min-width:0}
+</style>
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend">Choose a stone colour with the colour buttons (or the keys 1 to 4), then click an empty cell; hovering shows the stone. Each turn you may place as many stones as you have chunks; press End turn to stop early, or Pass to place none. Letters name the slanting columns (along the lower edges), numbers the horizontal rows (left edges). Gold dots mark the stones of the latest turn; red crosses mark cells where White may not play a white stone on White’s second turn, and green dots the cells allowed for the second stone of a pair in the Open Start. Untick “Show highlights” to show only the board and stones.</p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="np" aria-label="Players"><option value="2" selected>2 players</option><option value="2o">2 players · Open Start</option><option value="3">3 players</option><option value="4">4 players</option></select>
+  <select id="size" aria-label="Board size"></select>
+</div>
+<div class="seats" id="seats"></div>
+<div class="bar">
+  <label class="f" title="Maximum thinking time per stone for the Hard level, 1 to 60 seconds">Hard time (s) <input id="hardT" type="number" min="1" max="60" step="1" value="5"></label>
+  <label class="f"><input type="checkbox" id="showHL" checked> Show highlights</label>
+</div>
+<div class="bar">
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar" role="group" aria-label="Stone colour">
+  <span class="f">Stone colour</span>
+  <span id="pick" style="display:contents"></span>
+  <button class="ctl" id="end">Pass</button>
+</div>
+<div class="bar" id="choose" hidden>
+  <button class="ctl primary" id="chW"><span class="dot" style="background:#f4f4f4"></span>Take White (moves first)</button>
+  <button class="ctl primary" id="chB"><span class="dot" style="background:#1a1a1a"></span>Take Black</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+</div>
+<div class="score" id="score"></div>
+<div id="status" aria-live="polite"></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening stones <input id="simR" type="number" min="0" max="20" value="2"></label>
+  <select id="simL" aria-label="Simulation strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+// the Hard level's thinking time comes from the "Hard time (s)" box: 1 to 60 seconds (an empty or invalid box means 5)
+function hardSecs(){var e=typeof document!=="undefined"&&document.getElementById("hardT"),v=e?parseFloat(e.value):5;if(!isFinite(v))v=5;return Math.max(1,Math.min(60,v))}
+function hardMs(){return hardSecs()*1000-300}   // 0.3 s kept back for drawing the move
+var HDL=0,HT0=0,HTO={};   // deadline and start time of the extra, deeper search
+function deepen(L,f,d0,pick,dmax,T){   // after the normal search (depth d0), search one ply deeper at a time while time T (ms) allows
+  var d,i,v,b,bp;HDL=HT0+T;
+  try{for(d=d0+1;d<=dmax;d++){
+      if(Date.now()-HT0>T/3)break;   // the next depth would not finish in time
+      b=-1e9;bp=null;
+      for(i=0;i<L.length;i++){v=f(L[i],d);if(v>b){b=v;bp=L[i]}}
+      pick=bp}}
+  catch(e){if(e!==HTO)throw e}
+  HDL=0;return pick}
+
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - Wunchunk rules, hexhex geometry, chunks and crumbs, budgets, Open Start
+   2. ENGINE           - region / gap evaluation, beam search over single stones, simulations
+   3. INTERFACE        - SVG board (wood and Go stones), colour choice, seats, click handling, controls
+   Board: hexhex of side N (5 to 8) in axial coordinates (q,r), |q|,|r|,|q+r| <= N-1; cell c indexes Q[c],R[c].
+   Cells hold 0 empty or a colour value 1 White, 2 Black, 3 Red, 4 Blue; colour index P = value-1 is also the player.
+   A state is {b, ph: 'g' game / 'p' Open Start placing / 'c' Open Start choosing, turn: colour to move, bud: stones
+   allowed this turn, left: stones still allowed, tc: turn number (0 = White's first turn), ps: passes in a row,
+   n: stones on the board, w: -1 or 1 (game over), win: winning colour indexes, own: seat of each colour,
+   pl: Open Start placer seat, k: stones placed by the placer, pc0: colour of the placer's first pair,
+   mv: {to: cells of this turn, col: their colours, by}, ev}. Every stone, pass, end of turn and colour choice is one history step.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var N=6,M=5,NN,Q,R,NBL,IDX,NP=2,OPEN=false,GID,STK,RG,UF,EG,GS,DQ=[1,0,-1,-1,0,1],DR=[0,1,1,0,-1,-1];
+var COLS=[{name:"White",dot:"#f4f4f4"},{name:"Black",dot:"#1a1a1a"},{name:"Red",dot:"#d32f2f"},{name:"Blue",dot:"#1f5fd0"}];
+var SETUP={2:[[0,-1,1],[1,-1,1],[-1,1,2],[0,1,2]],
+           3:[[0,-1,2],[-1,0,2],[1,-1,3],[1,0,3],[-1,1,1],[0,1,1]],
+           4:[[0,-2,2],[-1,-1,2],[2,-2,1],[2,-1,1],[-2,1,3],[-2,2,3],[1,1,4],[0,2,4]]};
+var GAME={
+  title:"Wunchunk",
+  subtitle:function(){return "Craig Duncan’s unification game (2019). Hexhex-"+N+" board, "+NN+" cells, "+NP+" players"+(OPEN?", Open Start":"")+". The fewest chunks wins."},
+  sides:COLS,
+  rules:[
+  {h:"Board and set-up",items:[
+    "A hexagonal board of hexagonal cells, 6 cells per side (91 cells) by default; 5 per side (61 cells) is recommended for beginners and 7 per side (127 cells) for longer games. For three or four players the rules suggest 7 or 8 per side (8 is offered for those games only).",
+    "Two players: White and Black each start with two adjacent stones next to the empty centre cell, White above it and Black below it.",
+    "Three players: Black, Red and White each start with two adjacent stones in the ring around the empty centre. Four players: Black, White, Red and Blue each start with a pair two cells from the centre. Turn order is White, Black, Red, Blue."]},
+  {h:"Chunks and crumbs",items:[
+    "Two or more connected stones of one colour form a group called a chunk. A single stone with no friendly neighbour is a crumb, and is not a group."]},
+  {h:"Play",items:[
+    "White plays first. On your turn your budget is the number of chunks of your colour on the board at the start of the turn: one chunk, one stone; three chunks, three stones. You may place any number of stones from zero (a pass) up to your budget.",
+    "Every stone may be of any colour, including an opponent’s, in any mix. A stone goes on any empty cell; stones never move and are never removed.",
+    "Exception: on White’s second turn, White may not place a white stone that makes a new white chunk (one that touches a white crumb but no white chunk). This offsets the first-move advantage and does not apply to anyone else."]},
+  {h:"End and scoring",items:[
+    "The game ends when the board is full, or when every player passes in succession (a turn with no stone at all).",
+    "The player with the fewest chunks wins. Ties are broken by the fewest crumbs, then the fewest groups of exactly two stones, then of three stones, and so on up.",
+    "With three or four players, players who are still tied after every tie-break share the victory. In two-player games such a full tie can only follow premature passing, and counts as a draw here."]},
+  {h:"Variant: Open Start (two players)",items:[
+    "The board starts empty. One player, chosen at random, is the Placer; the other is the Chooser.",
+    "The Placer places two adjacent stones of one colour anywhere, then two adjacent stones of the other colour anywhere.",
+    "The Chooser then picks White or Black. White moves first whatever the choice, and every normal rule applies, including White’s second-turn restriction."]},
+  {h:"Strategy",items:[
+    "Separating your stones into extra chunks gives you more stones per turn, but every chunk that is still separate at the end counts against you. Split only where you can reconnect later.",
+    "Playing an opponent’s colour is as important as your own: wall off their chunks so they can never be joined, or create an opponent chunk in a sealed pocket. Joining an opponent’s chunks shrinks their budget, at the price of helping them unify."]}],
+  stats:function(s,i){var g=groups(s.b,i+1);return{big:g.C,text:"· "+g.C+" chunk"+(g.C===1?"":"s")+" · "+g.K+" crumb"+(g.K===1?"":"s")}},
+  describe:function(s){return s.ev||""}
+};
+function build(n,np,open){
+  N=n;M=n-1;NP=np;OPEN=!!open;Q=[];R=[];IDX={};var q,r,c,i,l,x;
+  for(r=-M;r<=M;r++)for(q=Math.max(-M,-M-r);q<=Math.min(M,M-r);q++){IDX[q+","+r]=Q.length;Q.push(q);R.push(r)}
+  NN=Q.length;NBL=[];
+  for(c=0;c<NN;c++){l=[];for(i=0;i<6;i++){x=id(Q[c]+DQ[i],R[c]+DR[i]);if(x>=0)l.push(x)}NBL[c]=l}
+  GID=new Int32Array(NN);STK=new Int32Array(NN);RG=new Int32Array(NN);UF=new Int32Array(NN);EG=new Int32Array(NN);GS=new Int32Array(NN)}
+function id(q,r){var v=IDX[q+","+r];return v===undefined?-1:v}
+function cn(c){return String.fromCharCode(97+Q[c]+M)+(M-R[c]+1)}
+function cname(v){return COLS[v-1].name.toLowerCase()}
+// chunk count C, crumb count K and H[size] = number of groups of that size, for colour value v
+function groups(b,v){
+  var C=0,K=0,H=[],c,h,t,x,L,i,y;GID.fill(-1);
+  for(c=0;c<NN;c++)if(b[c]===v&&GID[c]<0){STK[0]=c;GID[c]=c;t=1;
+    for(h=0;h<t;h++){x=STK[h];L=NBL[x];for(i=0;i<L.length;i++){y=L[i];if(b[y]===v&&GID[y]<0){GID[y]=c;STK[t++]=y}}}
+    if(t===1)K++;else{C++;H[t]=(H[t]||0)+1}}
+  return{C:C,K:K,H:H}}
+function scoreVec(b,v){var g=groups(b,v),o=[g.C,g.K],k;for(k=2;k<=NN;k++)o.push(g.H[k]||0);return o}
+function cmpVec(a,b){for(var i=0;i<a.length;i++)if(a[i]!==b[i])return a[i]-b[i];return 0}
+// would a stone of colour v on empty cell c make a new chunk? (it touches a crumb of v but no chunk of v)
+function makesChunk(b,c,v){
+  var L=NBL[c],cr=false,ch=false,i,j,y,Ly,nb;
+  for(i=0;i<L.length;i++){y=L[i];if(b[y]!==v)continue;nb=false;Ly=NBL[y];
+    for(j=0;j<Ly.length;j++)if(Ly[j]!==c&&b[Ly[j]]===v){nb=true;break}
+    if(nb)ch=true;else cr=true}
+  return cr&&!ch}
+function emptyNb(b,c){var L=NBL[c];for(var i=0;i<L.length;i++)if(!b[L[i]])return true;return false}
+function adj(a,c){return NBL[a].indexOf(c)>=0}
+function restricted(s){return s.ph==="g"&&s.tc===NP&&s.turn===0}   // White's second turn
+// colour the placer must use for its next stone in the Open Start (0 = free choice of white or black)
+function setupCol(s){return s.k===0?0:s.k===1?s.pc0:3-s.pc0}
+function legalStone(s,c,v){
+  if(s.w>=0||s.b[c]||v<1||v>NP)return false;
+  if(s.ph==="c")return false;
+  if(s.ph==="p"){
+    if(s.k===0)return v<=2&&emptyNb(s.b,c);
+    if(v!==setupCol(s))return false;
+    if(s.k===2)return emptyNb(s.b,c);
+    return adj(s.mv.to[s.k-1],c)}
+  return !(restricted(s)&&v===1&&makesChunk(s.b,c,1))}
+function actor(s){return s.ph==="p"?s.pl:s.ph==="c"?1-s.pl:s.own[s.turn]}
+function seatName(i){return OPEN?"Player "+(i+1):COLS[i].name}
+function sideName(P,s){return COLS[P].name+(OPEN&&s.ph==="g"?" ("+seatName(s.own[P])+")":"")}
+function finish(s,why){
+  var vs=[],P,best=null,win=[];
+  for(P=0;P<NP;P++){vs[P]=scoreVec(s.b,P+1);if(!best||cmpVec(vs[P],best)<0)best=vs[P]}
+  for(P=0;P<NP;P++)if(cmpVec(vs[P],best)===0)win.push(P);
+  s.w=1;s.win=win;s.left=0;
+  var txt=" "+why+" Chunks: "+vs.map(function(v,i){return COLS[i].name+" "+v[0]}).join(", ")+".";
+  if(win.length===NP&&NP===2)txt+=" A complete tie: the game is a draw.";
+  else txt+=" "+win.map(function(P){return sideName(P,s)}).join(" and ")+(win.length>1?" share the victory.":" wins.");
+  s.ev=(s.ev+txt).trim();return s}
+function turnState(s,P,tc){var bud=Math.min(groups(s.b,P+1).C,NN-s.n);return Object.assign({},s,{turn:P,tc:tc,bud:bud,left:bud})}
+function newState(){
+  var b=new Uint8Array(NN),s;
+  if(OPEN)return{b:b,ph:"p",pl:Math.floor(Math.random()*2),k:0,pc0:0,own:[0,1],turn:0,tc:0,bud:0,left:0,ps:0,n:0,w:-1,win:null,mv:null,ev:"",plan:null};
+  SETUP[NP].forEach(function(a){b[id(a[0],a[1])]=a[2]});
+  s={b:b,ph:"g",pl:0,k:0,pc0:0,own:[0,1,2,3].slice(0,NP),turn:0,tc:0,bud:0,left:0,ps:0,n:2*NP,w:-1,win:null,mv:null,ev:"",plan:null};
+  return turnState(s,0,0)}
+function stoneList(mv){return mv.to.map(function(x,i){return"a "+cname(mv.col[i])+" stone on "+cn(x)}).join(", ").replace(/, ([^,]*)$/," and $1")}
+function place(s,c,v){
+  var b=s.b.slice(),n=s.n+1,ns,mv,first;b[c]=v;
+  if(s.ph==="p"){
+    mv=s.k===0?{to:[c],col:[v],by:-1}:{to:s.mv.to.concat(c),col:s.mv.col.concat(v),by:-1};
+    ns=Object.assign({},s,{b:b,n:n,k:s.k+1,pc0:s.k===0?v:s.pc0,mv:mv});
+    ns.ev="The Placer ("+seatName(s.pl)+") placed "+stoneList(mv)+".";
+    if(ns.k===4){ns.ph="c";ns.ev+=" "+seatName(1-s.pl)+", the Chooser, now picks a colour."}
+    return ns}
+  first=s.left===s.bud;
+  mv=first?{to:[c],col:[v],by:s.turn}:{to:s.mv.to.concat(c),col:s.mv.col.concat(v),by:s.turn};
+  ns=Object.assign({},s,{b:b,n:n,left:s.left-1,mv:mv,ps:0});
+  ns.ev=sideName(s.turn,s)+" placed "+stoneList(mv)+(ns.left?"; "+ns.left+" more stone"+(ns.left>1?"s":"")+" allowed.":".");
+  if(n===NN)return finish(ns,"The board is full.");
+  if(!ns.left)return turnState(ns,(s.turn+1)%NP,s.tc+1);
+  return ns}
+// stop placing: a pass if no stone was placed this turn, otherwise the end of the turn
+function endTurn(s){
+  var ns,pass=s.left===s.bud,P=s.turn;
+  if(pass){
+    ns=Object.assign({},s,{mv:{to:[],col:[],by:P,pass:true},ps:s.ps+1});
+    ns.ev=sideName(P,s)+" passed.";
+    if(ns.ps>=NP)return finish(ns,NP===2?"Both players passed in succession.":"All players passed in succession.")}
+  else{ns=Object.assign({},s,{ps:0});ns.ev=sideName(P,s)+" ended the turn with "+s.left+" stone"+(s.left>1?"s":"")+" unused."}
+  return turnState(ns,(P+1)%NP,s.tc+1)}
+// Open Start: the Chooser takes colour ci (0 White, 1 Black); White then moves first
+function choose(s,ci){
+  var ch=1-s.pl,own=ci===0?[ch,s.pl]:[s.pl,ch],ns=Object.assign({},s,{ph:"g",own:own,ps:0,mv:{to:[],col:[],by:-1},plan:null});
+  ns.ev=seatName(ch)+" chose "+COLS[ci].name+"; "+seatName(s.pl)+" plays "+COLS[1-ci].name+". White moves first.";
+  return turnState(ns,0,0)}
+
+/* ================================ 2. ENGINE ================================ */
+/* The final score is the number of chunks, but chunks also give stones per turn, so the evaluation rewards extra
+   chunks early (weight falling with the square of the share of empty cells) and charges for the chunks a colour
+   is likely to end with:
+   R: regions of (own stones + empty cells) that hold one of its chunks; chunks in different regions can never join.
+   Links: an empty cell touching two chunks counts 1 between them, two adjacent empty cells joining them count 1/2.
+   L: extra clusters when chunks are joined through any link (loosely connected groups).
+   S: extra clusters when only links stronger than the opponents' next placement count are kept (links an opponent
+      can cut in one turn, since an opponent with many chunks places many stones).
+   D: sealed pockets (own stones + empty cells, two cells or more, with no chunk of that colour) where an opponent
+      can create a chunk that can never be joined. K: crumbs (tie-break).
+       value = -(wR R + wL L + wS S + wD D + wK K) + wB C (E/NN)^2     (E empty cells, C chunks now)
+   The mover's evaluation is its value minus the opponents' (two players) or minus the mean of the best and the
+   average opponent (three or four). Moves are single stones (any colour) or ending the turn; with two players a beam
+   negamax looks through both players' stones, with three or four players the search reads the mover's own stones.
+   Weights tuned by computer-vs-computer matches. */
+var W={R:1,L:.5,S:.3,D:.8,K:.1,B:.6,P:2},ST,CL,U2;
+function ufind(x){while(UF[x]!==x){UF[x]=UF[UF[x]];x=UF[x]}return x}
+function ujoin(a,b){a=ufind(a);b=ufind(b);if(a!==b)UF[b]=a}
+function ufind2(x){while(U2[x]!==x){U2[x]=U2[U2[x]];x=U2[x]}return x}
+function link(a,b,w,PL){var k=a<b?a*NN+b:b*NN+a;if(!ST[k])PL.push(k);ST[k]+=w}
+// value of colour v; T = how many stones an opponent can place before v moves again (its power to cut links)
+function value(b,v,E,T){
+  var c,h,t,x,L,i,j,y,ng=0,C=0,K=0,Rr=0,D=0,Gw=0,Gs=0,hc,g,f,A,B2,PL=[],a,k;
+  if(!ST||ST.length!==NN*NN){ST=new Float32Array(NN*NN);U2=new Int32Array(NN);CL=[]}
+  GID.fill(-1);
+  for(c=0;c<NN;c++)if(b[c]===v&&GID[c]<0){STK[0]=c;GID[c]=ng;t=1;
+    for(h=0;h<t;h++){x=STK[h];L=NBL[x];for(i=0;i<L.length;i++){y=L[i];if(b[y]===v&&GID[y]<0){GID[y]=ng;STK[t++]=y}}}
+    GS[ng]=t;UF[ng]=ng;U2[ng]=ng;if(t>1)C++;else K++;ng++}
+  RG.fill(-1);
+  for(c=0;c<NN;c++)if((b[c]===0||b[c]===v)&&RG[c]<0){STK[0]=c;RG[c]=1;t=1;hc=false;
+    for(h=0;h<t;h++){x=STK[h];if(b[x]===v&&GS[GID[x]]>1)hc=true;L=NBL[x];
+      for(i=0;i<L.length;i++){y=L[i];if(RG[y]<0&&(b[y]===0||b[y]===v)){RG[y]=1;STK[t++]=y}}}
+    if(hc)Rr++;else if(t>1)D++}
+  // links between chunks: an empty cell touching two chunks counts 1, two adjacent empty cells joining them count 1/2
+  for(c=0;c<NN;c++){A=CL[c]||(CL[c]=[]);A.length=0;if(b[c])continue;L=NBL[c];
+    for(i=0;i<L.length;i++){y=L[i];if(b[y]===v&&GS[GID[y]]>1&&A.indexOf(GID[y])<0)A.push(GID[y])}
+    for(i=0;i<A.length;i++)for(j=i+1;j<A.length;j++)link(A[i],A[j],1,PL)}
+  for(c=0;c<NN;c++){A=CL[c];if(!A.length)continue;L=NBL[c];
+    for(i=0;i<L.length;i++){f=L[i];if(f<c||b[f])continue;B2=CL[f];if(!B2.length)continue;
+      for(j=0;j<A.length;j++)for(k=0;k<B2.length;k++){a=A[j];g=B2[k];if(a!==g&&A.indexOf(g)<0&&B2.indexOf(a)<0)link(a,g,.5,PL)}}}
+  for(i=0;i<PL.length;i++){k=PL[i];a=Math.floor(k/NN);g=k%NN;ujoin(a,g);
+    if(ST[k]>T){a=ufind2(a);g=ufind2(g);if(a!==g)U2[g]=a}
+    ST[k]=0}
+  for(g=0;g<ng;g++)if(GS[g]>1){if(ufind(g)===g)Gw++;if(ufind2(g)===g)Gs++}
+  // estimated final chunks: regions, plus loosely linked clusters, plus links the opponents can cut in one turn
+  var F=W.R*Rr+W.L*Math.max(0,Gw-Rr)+W.S*(Gs-Gw);
+  return -(F+W.D*D+W.K*K)+W.B*C*Math.pow(E/NN,W.P)}
+function ev(s,P){
+  var E=NN-s.n,vs=[],Cs=[],i,o,T,mx=-1e9,sm=0;
+  for(i=0;i<NP;i++)Cs[i]=groups(s.b,i+1).C;
+  for(i=0;i<NP;i++){T=0;for(o=0;o<NP;o++)if(o!==i)T=Math.max(T,o===s.turn?s.left:Cs[o]);vs[i]=value(s.b,i+1,E,T)}
+  if(NP===2)return vs[P]-vs[1-P];
+  for(i=0;i<NP;i++)if(i!==P){sm+=vs[i];if(vs[i]>mx)mx=vs[i]}
+  return vs[P]-.5*mx-.5*sm/(NP-1)}
+function exact(ns,P){
+  var me=groups(ns.b,P+1).C,o=1e9,i,w=ns.win.indexOf(P)>=0;
+  for(i=0;i<NP;i++)if(i!==P)o=Math.min(o,groups(ns.b,i+1).C);
+  if(w&&ns.win.length===NP)return 0;
+  return(w?1e4/ns.win.length:-1e4)+(o-me)}
+function val1(ns,P){return ns.w>=0?exact(ns,P):ev(ns,P)}
+// candidate moves for the player to move, sorted best first, each {ns, v} (v from the mover's point of view).
+// Cells more than two steps from every stone are alike, so only a few of them are tried.
+function cands(s,k,nz){
+  var P=s.turn,out=[],c,v,ns,near=new Uint8Array(NN),far=[],L,i,j;
+  for(c=0;c<NN;c++)if(s.b[c]){L=NBL[c];near[c]=1;for(i=0;i<L.length;i++){near[L[i]]=1;var L2=NBL[L[i]];for(j=0;j<L2.length;j++)near[L2[j]]=1}}
+  for(c=0;c<NN;c++)if(!s.b[c]){
+    if(!near[c]){far.push(c);continue}
+    for(v=1;v<=NP;v++)if(legalStone(s,c,v)){ns=place(s,c,v);out.push({ns:ns,v:val1(ns,P)+(nz?Math.random()*nz:0)})}}
+  for(i=0;i<Math.min(4,far.length);i++){j=i+Math.floor(Math.random()*(far.length-i));c=far[j];far[j]=far[i];far[i]=c;
+    for(v=1;v<=NP;v++)if(legalStone(s,c,v)){ns=place(s,c,v);out.push({ns:ns,v:val1(ns,P)+(nz?Math.random()*nz:0)})}}
+  ns=endTurn(s);out.push({ns:ns,v:val1(ns,P)+(nz?Math.random()*nz:0)});
+  out.sort(function(a,b){return b.v-a.v});
+  return out.slice(0,k)}
+var MEDT=2700,BEAM=[0,6,7,7,8,8,8,9,9,10],NOISE=[0,.5,.06,.02];
+function rel(ns,d,al,be,P){   // value of child ns for player P, searched to depth d
+  if(ns.w>=0)return exact(ns,P)+(ns.win.indexOf(P)>=0?d:-d);
+  if(NP>2)return own(ns,d,P);
+  return ns.turn===P?nega(ns,d,al,be):-nega(ns,d,-be,-al)}
+function nega(s,d,al,be){
+  if(HDL&&Date.now()>HDL)throw HTO;
+  if(d===0)return ev(s,s.turn);
+  var ms=cands(s,BEAM[Math.min(d,BEAM.length-1)],0),best=-1e9,P=s.turn,i,v;
+  if(d===1)return ms[0].v;
+  for(i=0;i<ms.length;i++){v=rel(ms[i].ns,d-1,al,be,P);if(v>best)best=v;if(best>al)al=best;if(al>=be)break}
+  return best}
+function own(s,d,P){   // three or four players: read only P's own stones, then evaluate
+  if(HDL&&Date.now()>HDL)throw HTO;
+  if(s.turn!==P||d===0)return ev(s,P);
+  var ms=cands(s,BEAM[Math.min(d,BEAM.length-1)],0),best=-1e9,i,v;
+  if(d===1)return ms[0].v;
+  for(i=0;i<ms.length;i++){v=rel(ms[i].ns,d-1,0,0,P);if(v>best)best=v}
+  return best}
+// Open Start: the placer completes its four stones so that the position looks even (|value for White| smallest)
+function makePlan(s,lv){
+  var best=null,bv=1e9,t,st,plan,c,v,opts,i,lim=Math.max(1,M-2),tries=lv===1?10:lv===2?40:80,x;
+  for(t=0;t<tries;t++){st=s;plan=[];
+    while(st.ph==="p"){opts=[];
+      for(c=0;c<NN;c++){if(st.b[c])continue;
+        if((st.k===0||st.k===2)&&(Math.abs(Q[c])>lim||Math.abs(R[c])>lim||Math.abs(Q[c]+R[c])>lim))continue;
+        v=st.k===0?1+Math.floor(Math.random()*2):setupCol(st);
+        if(legalStone(st,c,v))opts.push([c,v])}
+      if(!opts.length)break;
+      x=opts[Math.floor(Math.random()*opts.length)];plan.push(x);st=place(st,x[0],x[1])}
+    if(st.ph!=="c")continue;
+    v=Math.abs(ev(choose(st,0),0))+Math.random()*NOISE[lv]*2;
+    if(v<bv){bv=v;best=plan}}
+  return best}
+// returns the next state chosen by the computer at level lv (1 Easy, 2 Medium, 3 Hard), or null
+function aiMove(s,lv){
+  HT0=Date.now();
+  var P=s.turn,ms,i,v,best=-1e9,pick=null,nz=NOISE[lv],ns,x;
+  if(s.w>=0)return null;
+  if(s.ph==="p"){
+    if(!s.plan||s.plan.length!==4||!s.plan[s.k]){x=makePlan(s,lv);if(!x)return null;s=Object.assign({},s,{plan:[].concat(new Array(s.k),x)})}
+    x=s.plan[s.k];
+    if(!legalStone(s,x[0],x[1])){s=Object.assign({},s,{plan:null});return aiMove(s,lv)}
+    ns=place(s,x[0],x[1]);ns.plan=s.plan;return ns}
+  if(s.ph==="c"){
+    var a=choose(s,0),va=lv===1?ev(a,0):nega(a,1,-1e9,1e9);
+    return choose(s,va+(Math.random()-.5)*nz*4>=0?0:1)}
+  ms=cands(s,lv===1?6:lv===2?10:14,nz);
+  if(ms.length===1||lv===1||ms[0].v>5e3)return ms[0].ns;
+  for(i=0;i<ms.length;i++){v=rel(ms[i].ns,1,-1e9,1e9,P)+Math.random()*nz;if(v>best){best=v;pick=ms[i]}}
+  pick=deepen(ms,function(m,d){return rel(m.ns,d,-1e9,1e9,P)+Math.random()*nz},1,pick,lv===2?4:9,lv===2?MEDT:hardMs());
+  return pick.ns}
+function randMove(s){
+  var o=[],c,v;
+  if(s.ph!=="g")return null;
+  for(c=0;c<NN;c++)if(!s.b[c])for(v=1;v<=NP;v++)if(legalStone(s,c,v))o.push([c,v]);
+  if(!o.length)return endTurn(s);
+  var x=o[Math.floor(Math.random()*o.length)];return place(s,x[0],x[1])}
+var sim=null,LOCK=["np","size","hardT","new","undo","redo","simN","simR","simL","nFirst","nPrev","nNext","nLast","end","chW","chB"];
+function runSim(){   // computer vs computer, to look for first-player (or seat) advantage
+  if(sim){sim.stop=true;return}
+  var me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?2:+$("simR").value)),
+      lv=+$("simL").value,done=0,w=[0,0,0,0],draws=0,shared=0,pw=0,ch=[0,0,0,0],g=newState(),stones=0,steps=0,CAP=NN*4+40,un=0,lvName=$("simL").options[$("simL").selectedIndex].text;
+  LOCK.forEach(function(i){$(i).disabled=true});
+  document.querySelectorAll("#seats select,#pick button").forEach(function(e){e.disabled=true});
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function finishSim(stopped){
+    sim=null;$("sim").textContent="Simulation";
+    LOCK.forEach(function(i){$(i).disabled=false});
+    document.querySelectorAll("#seats select").forEach(function(e){e.disabled=false});
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"},av=function(x){return done?(x/done).toFixed(1):"n/a"},
+        mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0",txt;
+    txt=(stopped?"Stopped after ":"")+done+" games on hexhex "+N+", "+NP+" players"+(OPEN?", Open Start":"")+" at "+lvName+" level (computer vs computer), first "+RND+" stones random.\n";
+    if(NP===2)txt+="First player (White) won "+pc(w[0])+" ("+w[0]+" games, margin ±"+mg+" points at 95% confidence). Black won "+pc(w[1])+" ("+w[1]+" games)."+(draws?" Draws: "+draws+".":"")+
+      (OPEN?"\nThe Placer won "+pc(pw)+" of the games.":"");
+    else txt+=COLS.slice(0,NP).map(function(x,i){return x.name+" won "+pc(w[i])}).join(", ")+"."+(shared?" Shared victories: "+shared+" (counted for each winner).":"");
+    txt+="\nAverage final chunks: "+COLS.slice(0,NP).map(function(x,i){return x.name+" "+av(ch[i])}).join(", ")+"."+(un?" Unfinished: "+un+".":"");
+    $("simout").textContent=txt;render()}
+  function stepSim(){
+    if(me.stop){finishSim(true);return}
+    var t0=Date.now(),ns,i;
+    while(Date.now()-t0<40){
+      if(g.w>=0||steps>=CAP){
+        if(g.w>=0){
+          if(NP===2&&g.win.length===2)draws++;
+          else{g.win.forEach(function(P){w[P]++});if(g.win.length>1)shared++;
+            if(OPEN&&g.win.length===1&&g.own[g.win[0]]===g.pl)pw++}
+          for(i=0;i<NP;i++)ch[i]+=groups(g.b,i+1).C}
+        else un++;
+        done++;g=newState();stones=0;steps=0;
+        if(done>=TOTALG){finishSim(false);return}
+        continue}
+      ns=g.ph==="g"&&stones<RND?randMove(g):aiMove(g,lv);
+      if(!ns){g=finish(Object.assign({},g),"No move.");continue}
+      if(ns.n>g.n&&ns.ph==="g")stones++;
+      g=ns;steps++}
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG;
+    setTimeout(stepSim,0)}
+  stepSim()}
+if(typeof document==="undefined"){globalThis.WUN={build:build,newState:newState,place:place,endTurn:endTurn,choose:choose,aiMove:aiMove,randMove:randMove,groups:groups,legalStone:legalStone,
+  makesChunk:makesChunk,ev:ev,W:W,NOISE:NOISE,setT:function(t){MEDT=t},id:id,cn:cn,nn:function(){return NN}};return}
+
+/* =============================== 3. INTERFACE =============================== */
+var GEN=0,hist,redo=[],view=null,over,busy,note="",PC=1,SEAT=["h","2","2","2"];   // view: null = live position, otherwise the index being reviewed; PC: colour to place; SEAT: h = human, 1/2/3 = computer level
+var GOLD="#e0a800",GREEN="#2e9e4f",XRED="#b3261e",GRID="#6b4a22",HH=Math.sqrt(3)/2,HR=1/Math.sqrt(3),SR=.47;
+var GRAD=["gW","gB","gR","gU"],EDGE=["#9aa0aa","#000","#4a0606","#0a2350"];
+var DEFS='<defs><radialGradient id="gB" cx=".35" cy=".3" r=".75"><stop offset="0" stop-color="#6a6a6a"/><stop offset=".35" stop-color="#2a2a2a"/><stop offset="1" stop-color="#0a0a0a"/></radialGradient>'+
+  '<radialGradient id="gW" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#ffffff"/><stop offset=".55" stop-color="#eef0f4"/><stop offset="1" stop-color="#b9bec8"/></radialGradient>'+
+  '<radialGradient id="gR" cx=".35" cy=".3" r=".75"><stop offset="0" stop-color="#ff9a8a"/><stop offset=".4" stop-color="#d32f2f"/><stop offset="1" stop-color="#6d0c0c"/></radialGradient>'+
+  '<radialGradient id="gU" cx=".35" cy=".3" r=".75"><stop offset="0" stop-color="#9cc2ff"/><stop offset=".4" stop-color="#1f5fd0"/><stop offset="1" stop-color="#0a2459"/></radialGradient>'+
+  '<linearGradient id="gWood" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#EDBE78"/><stop offset=".5" stop-color="#E6B26A"/><stop offset="1" stop-color="#DDA65C"/></linearGradient>'+
+  '<filter id="fGrain" x="0" y="0" width="1" height="1"><feTurbulence type="fractalNoise" baseFrequency=".9 .035" numOctaves="2" seed="7"/><feColorMatrix values="0 0 0 0 .45  0 0 0 0 .28  0 0 0 0 .1  0 0 0 .55 -.18"/><feComposite in2="SourceGraphic" operator="in"/></filter>'+
+  '<filter id="fSh" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx=".05" dy=".07" stdDeviation=".05" flood-color="#000" flood-opacity=".4"/></filter></defs>';
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}   // every position, including those that can still be redone
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function isHuman(s){return SEAT[actor(s)]==="h"}
+function anyHuman(){for(var i=0;i<NP;i++)if(SEAT[i]==="h")return true;return false}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";render()}
+// Undo/Redo while reviewing: leave review and play on from the reviewed position (with computer seats, from the nearest position where a human is to act)
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if(anyHuman()){j=k;while(j>=0&&j<Ln.length&&Ln[j].w<0&&!isHuman(Ln[j]))j+=dir;if(j>=0&&j<Ln.length)k=j}
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";over=false;resetPC();render();maybeAI()}
+function humanTurn(){return isHuman(cur())}
+function resetPC(){var s=cur();if(s.ph==="g"&&s.left===s.bud)PC=s.turn+1;if(PC>NP)PC=1}
+function sizes(){var v=$("np").value,big=v==="3"||v==="4",o=[5,6,7].concat(big?[8]:[]),d=big?7:6;
+  $("size").innerHTML=o.map(function(n){return'<option value="'+n+'"'+(n===d?" selected":"")+'>Hexhex '+n+' · '+(3*n*(n-1)+1)+' cells'+(n===d?" (default)":"")+'</option>'}).join("")}
+function seats(){
+  var O=[["h","Human"],["1","Computer · Easy"],["2","Computer · Medium"],["3","Computer · Hard"]];
+  $("seats").innerHTML=COLS.slice(0,NP).map(function(x,i){return'<label>'+(OPEN?"":'<span class="dot" style="background:'+x.dot+'"></span>')+seatName(i)+(i||OPEN?"":" (first)")+
+    ' <select id="sA'+i+'" aria-label="'+seatName(i)+' player">'+O.map(function(o){return'<option value="'+o[0]+'"'+(SEAT[i]===o[0]?" selected":"")+'>'+o[1]+'</option>'}).join("")+'</select></label>'}).join("");
+  COLS.slice(0,NP).forEach(function(x,i){$("sA"+i).onchange=function(){SEAT[i]=this.value;render();if(!busy)maybeAI()}});
+  $("pick").innerHTML=COLS.slice(0,NP).map(function(x,i){return'<button class="ctl" id="pc'+(i+1)+'" aria-pressed="false" title="Key '+(i+1)+'"><span class="dot" style="background:'+x.dot+'"></span>'+x.name+'</button>'}).join("");
+  COLS.slice(0,NP).forEach(function(x,i){$("pc"+(i+1)).onclick=function(){setPC(i+1)}});
+  $("score").innerHTML=COLS.slice(0,NP).map(function(x,i){return'<div class="pl" id="p'+i+'"><span><span class="dot" style="background:'+x.dot+'"></span><span id="n'+i+'"></span> <small id="d'+i+'"></small></span><b id="s'+i+'">0</b></div>'}).join("")}
+function start(){
+  var v=$("np").value;
+  GEN++;build(+$("size").value,v==="2o"?2:+v,v==="2o");
+  seats();
+  $("gsub").textContent=GAME.subtitle();
+  hist=[newState()];redo=[];view=null;note="";over=false;busy=false;PC=1;resetPC();
+  render();maybeAI()}
+function px(q,r){return q+r/2}
+function py(r){return r*HH}
+function X(c){return px(Q[c],R[c])}
+function Y(c){return py(R[c])}
+function f3(v){return Math.round(v*1000)/1000}
+function hexPts(x,y,r){var p=[],i,a;for(i=0;i<6;i++){a=Math.PI/180*(60*i-30);p.push(f3(x+r*Math.cos(a))+","+f3(y+r*Math.sin(a)))}return p.join(" ")}
+function stone(c,v,extra){return'<circle cx="'+f3(X(c))+'" cy="'+f3(Y(c))+'" r="'+SR+'" fill="url(#'+GRAD[v-1]+')" stroke="'+EDGE[v-1]+'" stroke-width=".02" filter="url(#fSh)" pointer-events="none"'+(extra||"")+'/>'}
+function pvCol(s){if(s.ph==="p"){var k=setupCol(s);return k||(PC<=2?PC:1)}return PC}
+function render(){
+  var br=browsing(),s=shown(),g=[],P=s.turn,c,i,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,mv=s.mv,HL=$("showHL").checked,
+      x0=-M-1.75,y0=-M*HH-1.3,W2=2*M+3.3,H2=2*M*HH+2.85,canAct,st,pv=pvCol(s);
+  over=s.w>=0;
+  canAct=!br&&!over&&humanTurn()&&!lock&&s.ph!=="c";
+  g.push('<svg viewBox="'+f3(x0)+' '+f3(y0)+' '+f3(W2)+' '+f3(H2)+'" role="img" aria-label="Wunchunk board" font-family="system-ui,sans-serif">'+DEFS);
+  g.push('<rect x="'+f3(x0)+'" y="'+f3(y0)+'" width="'+f3(W2)+'" height="'+f3(H2)+'" rx=".2" fill="url(#gWood)" pointer-events="none"/>');
+  g.push('<rect x="'+f3(x0)+'" y="'+f3(y0)+'" width="'+f3(W2)+'" height="'+f3(H2)+'" rx=".2" fill="#fff" filter="url(#fGrain)" pointer-events="none"/>');
+  var cells=[];for(c=0;c<NN;c++)cells.push('M'+hexPts(X(c),Y(c),HR).replace(/ /g,"L")+"Z");
+  g.push('<path d="'+cells.join("")+'" fill="none" stroke="'+GRID+'" stroke-width=".035" stroke-linejoin="round" pointer-events="none"/>');
+  // coordinates: letters at the lower end of each slanting column, numbers at the left end of each row
+  (function(){var tx=function(x,y,t){g.push('<text x="'+f3(x)+'" y="'+f3(y)+'" font-size=".34" text-anchor="middle" dominant-baseline="central" fill="'+GRID+'" pointer-events="none">'+t+'</text>')},q,r,o=1.15;
+    for(q=-M;q<=M;q++){r=Math.min(M,M-q);tx(px(q,r)+.5*o,py(r)+HH*o,String.fromCharCode(97+q+M))}
+    for(r=-M;r<=M;r++){q=Math.max(-M,-M-r);tx(px(q,r)-o,py(r),M-r+1)}})();
+  for(c=0;c<NN;c++)if(s.b[c])g.push(stone(c,s.b[c]));
+  if(HL){
+    if(mv)mv.to.forEach(function(c){g.push('<circle cx="'+f3(X(c))+'" cy="'+f3(Y(c))+'" r=".12" fill="'+GOLD+'" stroke="#5a4500" stroke-width=".02" pointer-events="none"/>')});
+    if(canAct&&restricted(s)&&pv===1)for(c=0;c<NN;c++)if(!s.b[c]&&makesChunk(s.b,c,1)){var x=X(c),y=Y(c),d=.13;
+      g.push('<path d="M'+f3(x-d)+' '+f3(y-d)+'L'+f3(x+d)+' '+f3(y+d)+'M'+f3(x-d)+' '+f3(y+d)+'L'+f3(x+d)+' '+f3(y-d)+'" stroke="'+XRED+'" stroke-width=".06" stroke-linecap="round" pointer-events="none"/>')}
+    if(canAct&&s.ph==="p"&&(s.k===1||s.k===3))for(c=0;c<NN;c++)if(legalStone(s,c,pv))g.push('<circle cx="'+f3(X(c))+'" cy="'+f3(Y(c))+'" r=".13" fill="'+GREEN+'" fill-opacity=".8" pointer-events="none"/>')}
+  // click targets (with a hover preview of the stone on legal cells)
+  for(c=0;c<NN;c++){
+    var ok=canAct&&legalStone(s,c,pv);
+    g.push('<g'+(ok?' class="sl"':'')+' data-i="'+c+'">'+(ok&&HL?'<circle class="pv" cx="'+f3(X(c))+'" cy="'+f3(Y(c))+'" r=".44" fill="url(#'+GRAD[pv-1]+')" fill-opacity=".7" stroke="#e0491b" stroke-width=".06" stroke-dasharray=".12 .08" pointer-events="none"/>':'')+
+      '<polygon points="'+hexPts(X(c),Y(c),HR)+'" fill="#000" fill-opacity="0"/></g>')}
+  g.push('</svg>');
+  $("board").innerHTML=g.join("");
+  for(i=0;i<NP;i++){var t=GAME.stats(s,i),sm=t.text;
+    if(!over&&s.ph==="g"&&s.turn===i)sm+=" · "+(s.left===s.bud?"plays "+s.bud:s.left+" of "+s.bud+" left");
+    $("s"+i).textContent=t.big;$("d"+i).textContent=sm;$("n"+i).textContent=s.ph==="g"?sideName(i,s):COLS[i].name;
+    $("p"+i).className="pl"+(!over&&s.ph==="g"&&s.turn===i?" on":"")+(over&&s.win.indexOf(i)>=0?" on":"")}
+  var who=s.ph==="g"?sideName(P,s):s.ph==="p"?"The Placer ("+seatName(s.pl)+")":"The Chooser ("+seatName(1-s.pl)+")";
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)st="Game over: "+(s.win.length===NP&&NP===2?"draw.":s.win.map(function(P){return sideName(P,s)}).join(" and ")+(s.win.length>1?" share the victory.":" wins."));
+  else if(!humanTurn())st=who+" to move (computer thinking…)";
+  else if(s.ph==="p")st=who+": "+(s.k===0?"place a stone of either colour (white or black), the first of a pair":s.k===1?"place the second "+cname(s.pc0)+" stone next to the first":s.k===2?"place the first "+cname(3-s.pc0)+" stone of the second pair":"place the second "+cname(3-s.pc0)+" stone next to it")+".";
+  else if(s.ph==="c")st=who+": choose your colour. White moves first.";
+  else st=who+" to move: "+(s.left===s.bud?"place up to "+s.bud+" stone"+(s.bud>1?"s":""):s.left+" more stone"+(s.left>1?"s":"")+" allowed")+" of any colour (now placing "+cname(PC)+")"+(restricted(s)?"; no new white chunk this turn":"")+".";
+  $("status").textContent=st;
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT;
+  var pickOn=canAct&&(s.ph==="g"||s.k===0);
+  for(i=1;i<=NP;i++){$("pc"+i).setAttribute("aria-pressed",pv===i);$("pc"+i).disabled=!!sim||!pickOn||(s.ph==="p"&&i>2)}
+  $("end").disabled=!canAct||s.ph!=="g";
+  $("end").textContent=s.ph==="g"&&!over&&s.left<s.bud?"End turn":"Pass";
+  $("choose").hidden=!(s.ph==="c"&&!br&&!over&&humanTurn()&&!lock)}
+function play(ns){hist.push(ns);redo=[];note="";resetPC();render();maybeAI()}
+function click(i){
+  if(over||busy||sim||browsing()||!humanTurn())return;
+  var s=cur(),pv=pvCol(s);note="";
+  if(s.ph==="c")note="Choose a colour with the buttons first.";
+  else if(s.b[i])note="That cell is already taken.";
+  else if(legalStone(s,i,pv)){play(place(s,i,pv));return}
+  else if(s.ph==="p")note=s.k===1||s.k===3?"The second stone of a pair must be next to the first.":"Choose a cell with at least one empty neighbour, so the pair can be completed.";
+  else if(restricted(s))note="On White’s second turn a white stone may not make a new white chunk.";
+  render()}
+function maybeAI(){
+  if(over||sim||browsing()||humanTurn())return;
+  busy=true;render();var gen=GEN;
+  setTimeout(function(){
+    if(gen!==GEN)return;   // a new game was started meanwhile
+    var c=cur();if(isHuman(c)){busy=false;render();return}
+    var ns=aiMove(c,+SEAT[actor(c)]);busy=false;
+    if(ns){hist.push(ns);redo=[]}
+    resetPC();render();maybeAI()},60)}
+function setPC(v){if(sim||v>NP)return;var s=cur();if(s.ph==="p"&&(s.k>0||v>2))return;PC=v;render()}
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+function li(x){return"<li>"+x+"</li>"}
+$("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+$("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
+$("end").onclick=function(){var s=cur();if(over||busy||sim||browsing()||!humanTurn()||s.ph!=="g")return;play(endTurn(s))};
+$("chW").onclick=function(){var s=cur();if(s.ph==="c"&&humanTurn()&&!busy&&!sim&&!browsing())play(choose(s,0))};
+$("chB").onclick=function(){var s=cur();if(s.ph==="c"&&humanTurn()&&!busy&&!sim&&!browsing())play(choose(s,1))};
+document.addEventListener("keydown",function(e){
+  if(e.ctrlKey||e.metaKey||e.altKey||/^(INPUT|SELECT|TEXTAREA)$/.test((e.target||{}).tagName||""))return;
+  var k=+e.key;if(k>=1&&k<=4)setPC(k)});
+$("new").onclick=start;$("sim").onclick=runSim;$("showHL").onchange=render;
+$("np").onchange=function(){sizes();start()};$("size").onchange=start;
+function aiSide(){return !isHuman(cur())}
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  hist.push(redo.pop());
+  while(redo.length&&aiSide()&&anyHuman())hist.push(redo.pop());
+  note="";resetPC();render()};
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide()&&anyHuman())redo.push(hist.pop());
+  over=false;note="";resetPC();render();maybeAI()};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+sizes();start();
+})();
+
+if(typeof document!=="undefined")document.getElementById("hardT").onchange=function(){this.value=hardSecs()};
+</script>
+</body>
+</html>
