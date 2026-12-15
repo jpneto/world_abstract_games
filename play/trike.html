@@ -1,0 +1,583 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Trike</title>
+<meta name="claude:search" content="Trike is an abstract strategy board game played in the browser against other people or the computer at Easy, Medium or Hard level. Click pieces or cells on the board to move; the page shows the rules, board coordinates, move history with undo and redo, and a computer-vs-computer simulation tool.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--cell:#dfe3cf;--edge:#b9bfa3;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1080px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:860px){.layout{grid-template-columns:minmax(0,600px) minmax(300px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:100%;max-width:600px;margin:0 auto;touch-action:manipulation}
+#board .tg{cursor:pointer}
+#board .tg .pv{opacity:0;transition:opacity .08s}
+#board .tg:hover .pv{opacity:.6}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend" id="legend"></p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="vr" aria-label="Variant"><option value="trike" selected>Trike</option><option value="treske">Treske · three pawns</option><option value="trinke">Trinke · last move wins</option><option value="triletas">Triletas · three pawns, groups</option></select>
+  <select id="size" aria-label="Board size"><option value="7">Size 7 · 28 cells</option><option value="11" selected>Size 11 · 66 cells</option><option value="13">Size 13 · 91 cells</option><option value="15">Size 15 · 120 cells</option><option value="19">Size 19 · 190 cells</option></select>
+  <label class="f"><input type="checkbox" id="showLast" checked> Show highlights</label>
+</div>
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <label class="f" title="Maximum thinking time per move for the Hard level, 1 to 60 seconds">Hard time (s) <input id="hardT" type="number" min="1" max="60" step="1" value="5"></label>
+  <select id="side" aria-label="Your side"></select>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar" id="choose">
+  <button class="ctl" id="takeW">Guest takes White</button>
+  <button class="ctl" id="takeB">Guest takes Blue</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="status" aria-live="polite"></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening moves <input id="simR" type="number" min="0" max="20" value="4"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+// the Hard level's thinking time comes from the "Hard time (s)" box: 1 to 60 seconds (an empty or invalid box means 5)
+function hardSecs(){var e=document.getElementById("hardT"),v=e?parseFloat(e.value):5;if(!isFinite(v))v=5;return Math.max(1,Math.min(60,v))}
+function hardMs(){return hardSecs()*1000-300}   // 0.3 s kept back for drawing the move
+
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - Trike and its variants Treske, Trinke and Triletas: triangular hex board, setup and colour
+                         choice, line moves, trapping, scoring
+   2. ENGINE           - Monte Carlo tree search (with a win/loss solver) computer opponent, simulations
+   3. INTERFACE        - SVG board, click handling, pawn selection, controls
+   Cells: row r = 0..N-1 from the top apex, row r holds cells c = 0..r. Neighbours of (r,c): (r,c±1), (r-1,c-1), (r-1,c),
+   (r+1,c), (r+1,c+1). Name: letter of c + row number counted from the bottom (N-r).
+   A state is {b:cells (0 empty, 1 White, 2 Blue), pw:pawn cells in order of placement, own:Triletas owner of each pawn
+   (-1 undecided), ph:phase (0 host places the first disc and pawn, 1 guest chooses a colour, 2 play), hc:host's colour
+   (-1 undecided, 0 White, 1 Blue), turn:colour to move in play, last:cell of the last disc, n:discs placed,
+   w:winning colour (-1 none), sc:[White, Blue] final score (Trike: discs at the pawn; three-pawn variants: pawns won), ev:text}.
+   A move is a number: k*NC+j moves pawn k onto a new disc at cell j; 3*NC+j places a disc with a new pawn on cell j.
+   Actors: 0 = host (Triletas: first player), 1 = guest (second player). Every step is one history step.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var N=11,NC,RW,CL,RAY,NB,VAR="trike",DR=[[0,-1],[0,1],[-1,-1],[-1,0],[1,0],[1,1]];
+function cells(n){return n*(n+1)/2}
+function multi(){return VAR==="treske"||VAR==="triletas"}
+var VARS={
+  trike:{name:"Trike",sub:"Alek Erickson’s pawn-trapping game (2020). Trap the neutral pawn among more of your discs than your opponent’s."},
+  treske:{name:"Treske",sub:"Luis Bolaños Mures’s three-pawn variant of Trike (2023). Claim at least two of the three pawns."},
+  trinke:{name:"Trinke",sub:"Luis Bolaños Mures’s variant of Trike (2023). Whoever makes the last move wins."},
+  triletas:{name:"Triletas",sub:"Alek Erickson’s three-pawn variant of Trike (2023). Win pawns with the largest group next to them; claim at least two."}};
+var GAME={
+  title:"Trike",
+  subtitle:function(){return VARS[VAR].sub+" Size "+N+" board, "+cells(N)+" cells."},
+  sides:[{name:"White",top:"#eceee8",hi:"#ffffff",side:"#a9aea8",rim:"#7e847e"},{name:"Blue",top:"#3f97d8",hi:"#74b8ea",side:"#22567f",rim:"#173f5e"}],
+  roles:function(){return VAR==="triletas"?["first player","second player"]:["host","guest"]},
+  rules:function(){return[
+  {h:"Board and pieces",items:[
+    "A triangular board of hexagonal cells, "+N+" cells on each side ("+cells(N)+" cells). Sizes 7, 11, 13, 15 and 19 are offered.",
+    "A neutral yellow pawn (three in Treske and Triletas), white discs and blue discs (as many as needed)."]},
+  {h:"Trike (Alek Erickson, 2020)",items:[
+    "Setup (pie rule): the host places a white disc on any cell and puts the pawn on top of it. The guest looks at the placement and chooses to play White or Blue; the host takes the other colour.",
+    "Blue moves first, then turns alternate. Passing is not allowed.",
+    "On your turn: 1) place a disc of your colour on an empty cell in a straight line (any of the six directions) from the pawn; the line stops at the first disc of either colour, so you cannot place beyond a disc. 2) Move the pawn onto the disc you just placed.",
+    "The game ends when every cell next to the pawn is filled, so the pawn cannot move. Each player scores one point for each of their discs next to the pawn, plus one for the disc under the pawn. The higher score wins.",
+    "There are no draws: the pawn and its neighbours always make an odd number of discs (3 in a corner, 5 on an edge, 7 inside)."]},
+  {h:"Variant: Treske (Luis Bolaños Mures, 2023)",items:[
+    "Setup and colour choice as in Trike; the host’s white disc and pawn are the first of three pawns.",
+    "On your turn, if there are fewer than three pawns on the board, place a disc of your colour on any empty cell and a new pawn on top of it. Otherwise make a Trike move with any pawn that can still move.",
+    "Discs and pawns block every line. A pawn is trapped when all cells next to it are filled; the game ends when all three pawns are trapped.",
+    "Each pawn is claimed by the player whose discs fill the majority of the cells next to it and under it. Whoever claims at least two pawns wins."]},
+  {h:"Variant: Trinke (Luis Bolaños Mures, 2023)",items:[
+    "Played exactly like Trike, but the player who makes the last move, trapping the pawn, wins. The discs around the pawn do not matter."]},
+  {h:"Variant: Triletas (Alek Erickson, 2023)",items:[
+    "Three pawns. The first player (White) places a white disc with a pawn on any empty cell; the second player (Blue) then places two blue discs, each with a pawn, on empty cells. There is no colour choice. Then White moves, and players alternate making a Trike move with any pawn that can still move.",
+    "A group is a set of same-coloured discs connected through neighbouring cells. When a pawn is trapped, it goes to the player with the largest group containing a disc next to the pawn or under it. If the largest groups are tied, the pawn stays undecided until one of them grows larger.",
+    "A decided pawn is never untied: it changes hands only when the opponent’s group next to it grows strictly larger than the owner’s.",
+    "When all three pawns are trapped, a pawn still undecided is scored as in Trike (majority of the discs next to and under it). Whoever wins at least two pawns wins."]}]},
+  stats:function(s,i){var n=0,k;for(k=0;k<NC;k++)if(s.b[k]===i+1)n++;
+    if(VAR==="trinke")return{big:n,text:"· discs:"};
+    if(multi()){var c=claims(s,s.w>=0),m=0;for(k=0;k<c.length;k++)if(c[k]===i)m++;return{big:m,text:"· "+n+" disc"+(n===1?"":"s")+" · pawns:"}}
+    var t=s.pw.length?around(s.b,s.pw[0]):[0,0];
+    return{big:s.w>=0?s.sc[i]:t[i],text:"· "+n+" placed · "+(s.w>=0?"final":"at pawn")+":"}},
+  describe:function(s){return s.ev||""}
+};
+function build(n){
+  N=n;NC=cells(n);RW=new Int16Array(NC);CL=new Int16Array(NC);RAY=[];NB=[];
+  var r,c,i=0,d,rr,cc;
+  for(r=0;r<n;r++)for(c=0;c<=r;c++){RW[i]=r;CL[i]=c;i++}
+  for(i=0;i<NC;i++){RAY[i]=[];NB[i]=[];
+    for(d=0;d<6;d++){var ray=[];rr=RW[i]+DR[d][0];cc=CL[i]+DR[d][1];
+      while(rr>=0&&rr<n&&cc>=0&&cc<=rr){ray.push(rr*(rr+1)/2+cc);rr+=DR[d][0];cc+=DR[d][1]}
+      RAY[i].push(ray);if(ray.length)NB[i].push(ray[0])}}
+}
+function cn(i){return String.fromCharCode(97+CL[i])+(N-RW[i])}
+// discs of each colour on a pawn's cell and around it
+function around(b,p){var t=[0,0],A=NB[p],k;if(b[p])t[b[p]-1]++;for(k=0;k<A.length;k++)if(b[A[k]])t[b[A[k]]-1]++;return t}
+function maj(b,p){var t=around(b,p);return t[0]>t[1]?0:1}
+function trapped(b,p){var A=NB[p];for(var k=0;k<A.length;k++)if(!b[A[k]])return false;return true}
+// empty cells in line with a pawn, up to the first disc
+function targets(b,p){var out=[],d,k,R;for(d=0;d<6;d++){R=RAY[p][d];for(k=0;k<R.length&&!b[R[k]];k++)out.push(R[k])}return out}
+function needPlace(s){return multi()&&s.pw.length<3}
+// Triletas: size of the largest White and Blue group with a disc next to or under each pawn
+function groups(b,pw){
+  var lab=new Int16Array(NC).fill(-1),sz=[],q,h,k,A,i,n=0,c;
+  for(i=0;i<NC;i++)if(b[i]&&lab[i]<0){c=b[i];lab[i]=n;q=[i];
+    for(h=0;h<q.length;h++){A=NB[q[h]];for(k=0;k<A.length;k++)if(b[A[k]]===c&&lab[A[k]]<0){lab[A[k]]=n;q.push(A[k])}}
+    sz.push(q.length);n++}
+  return pw.map(function(p){var g=[0,0],L=NB[p].concat([p]);L.forEach(function(x){if(b[x]&&sz[lab[x]]>g[b[x]-1])g[b[x]-1]=sz[lab[x]]});return g});
+}
+// Triletas: after every move, a trapped pawn goes to a colour whose group next to it is strictly larger
+function updOwn(s){var G=null;
+  for(var k=0;k<s.pw.length;k++)if(trapped(s.b,s.pw[k])){if(!G)G=groups(s.b,s.pw);
+    if(G[k][0]>G[k][1])s.own[k]=0;else if(G[k][1]>G[k][0])s.own[k]=1}}
+// owner of each pawn (-1: not trapped yet or undecided). At the end, an undecided Triletas pawn is scored as in Trike.
+function claims(s,fin){return s.pw.map(function(p,k){
+  if(!trapped(s.b,p))return -1;
+  if(VAR==="triletas")return s.own[k]>=0?s.own[k]:fin?maj(s.b,p):-1;
+  return maj(s.b,p)})}
+// moves into out (a typed array); returns their number
+function gen(s,out){var n=0,j,k,d,R,p,i;
+  if(needPlace(s)){for(j=0;j<NC;j++)if(!s.b[j])out[n++]=3*NC+j;return n}
+  for(k=0;k<s.pw.length;k++){p=s.pw[k];for(d=0;d<6;d++){R=RAY[p][d];for(i=0;i<R.length&&!s.b[R[i]];i++)out[n++]=k*NC+R[i]}}
+  return n}
+function doMove(s,m,track){var c=s.turn+1,j,k;
+  if(m>=3*NC){j=m-3*NC;s.b[j]=c;s.pw.push(j);if(!(VAR==="triletas"&&s.pw.length===2))s.turn^=1}   // Triletas: Blue places two pawns in a row
+  else{k=m/NC|0;j=m%NC;s.b[j]=c;s.pw[k]=j;s.turn^=1}
+  if(track&&VAR==="triletas")updOwn(s);
+  return j}
+function isOver(s){var k;if(!s.pw.length)return false;if(!multi())return trapped(s.b,s.pw[0]);
+  if(s.pw.length<3)return false;for(k=0;k<3;k++)if(!trapped(s.b,s.pw[k]))return false;return true}
+// winner of a finished game; mover = colour that made the last move. Triletas without tracking (playouts) judges
+// each pawn by its groups at the end, keeping the known owner on a tie.
+function winnerOf(s,mover){
+  if(VAR==="trinke")return mover;
+  if(!multi())return maj(s.b,s.pw[0]);
+  var t=[0,0],k,G=VAR==="triletas"?groups(s.b,s.pw):null,o;
+  for(k=0;k<3;k++){
+    if(G)o=G[k][0]>G[k][1]?0:G[k][1]>G[k][0]?1:s.own[k]>=0?s.own[k]:maj(s.b,s.pw[k]);
+    else o=maj(s.b,s.pw[k]);
+    t[o]++}
+  return t[0]>t[1]?0:1}
+function newState(){var s={b:new Uint8Array(NC),pw:[],own:[-1,-1,-1],ph:0,hc:-1,turn:0,last:-1,n:0,w:-1,sc:null,ev:""};
+  if(VAR==="triletas"){s.ph=2;s.hc=0}   // Triletas: no colour choice; the first player is White
+  return s}
+function clone(s){return{b:s.b.slice(),pw:s.pw.slice(),own:s.own.slice(),ph:s.ph,hc:s.hc,turn:s.turn,last:s.last,n:s.n,w:s.w,sc:s.sc,ev:""}}
+function actor(s){return s.ph===0?0:s.ph===1?1:(s.turn===s.hc?0:1)}   // who acts now: 0 host / first player, 1 guest / second player
+function who(s,col){return s.hc<0?"":GAME.roles()[col===s.hc?0:1]}
+function pn(k){return multi()?" "+(k+1):""}
+var MB=null;
+function legal(s){if(!MB||MB.length<4*NC)MB=new Int32Array(4*NC);var n=gen(s,MB);return Array.prototype.slice.call(MB,0,n)}
+// apply an action {t:"setup",j} | {t:"take",c} | {t:"move",m}; returns {ns} or {err}
+function apply(s,a){
+  var ns,sd=GAME.sides,q;
+  if(s.w>=0)return{err:"The game is over."};
+  if(a.t==="setup"){if(s.ph!==0)return{err:"The setup is done."};if(s.b[a.j])return{err:"That cell is taken."};
+    ns=clone(s);ns.b[a.j]=1;ns.pw=[a.j];ns.last=a.j;ns.n=1;ns.ph=1;
+    ns.ev="The host placed a white disc with the pawn"+pn(0)+" on "+cn(a.j)+".";return{ns:ns}}
+  if(a.t==="take"){if(s.ph!==1)return{err:"The guest chooses a colour only right after the setup."};
+    ns=clone(s);ns.ph=2;ns.hc=1-a.c;ns.turn=1;
+    ns.ev="The guest chose "+sd[a.c].name+"; the host plays "+sd[1-a.c].name+". Blue moves first.";return{ns:ns}}
+  if(s.ph!==2)return{err:s.ph===0?"The host must first place the white disc and the pawn.":"The guest must first choose a colour."};
+  if(legal(s).indexOf(a.m)<0)return{err:"That is not a legal move."};
+  ns=clone(s);var P=s.turn,before=claims(s,false),j=doMove(ns,a.m,true),k=a.m>=3*NC?ns.pw.length-1:a.m/NC|0;
+  ns.last=j;ns.n++;
+  ns.ev=sd[P].name+" ("+who(s,P)+") "+(a.m>=3*NC?"placed a disc with a new pawn"+pn(k)+" on "+cn(j)+".":"placed a disc on "+cn(j)+" and moved the pawn"+pn(k)+" there.");
+  if(multi()){var after=claims(ns,false);
+    for(q=0;q<after.length;q++){
+      var was=q<s.pw.length&&trapped(s.b,s.pw[q]);
+      if(after[q]!==(q<before.length?before[q]:-1)){
+        if(!was)ns.ev+=" Pawn "+(q+1)+" is trapped: "+sd[after[q]].name+" "+(VAR==="triletas"?"leads with the larger group":"claims it")+".";
+        else ns.ev+=" "+sd[after[q]].name+(before[q]<0?" breaks the tie on pawn "+(q+1)+" with a larger group.":" takes pawn "+(q+1)+" over with a larger group.")}
+      else if(!was&&after[q]<0&&trapped(ns.b,ns.pw[q]))ns.ev+=" Pawn "+(q+1)+" is trapped with tied groups: undecided for now."}}
+  if(isOver(ns)){
+    ns.w=winnerOf(ns,P);
+    if(VAR==="trinke"){ns.ev+=" The pawn is trapped: "+sd[P].name+" ("+who(s,P)+") made the last move and wins."}
+    else if(multi()){var c=claims(ns,true),t=[0,0];c.forEach(function(o){t[o]++});ns.sc=t;
+      ns.ev+=" All pawns are trapped"+(VAR==="triletas"&&ns.own.indexOf(-1)>=0?" (undecided pawns are scored as in Trike)":"")+". "+sd[ns.w].name+" ("+who(s,ns.w)+") wins "+t[ns.w]+" pawns to "+t[1-ns.w]+"."}
+    else{var a2=around(ns.b,j);ns.sc=a2;ns.ev+=" The pawn is trapped. White scores "+a2[0]+", Blue scores "+a2[1]+": "+sd[ns.w].name+" ("+who(s,ns.w)+") wins."}}
+  return{ns:ns};
+}
+
+/* ================================ 2. ENGINE ================================ */
+// Monte Carlo tree search. A node is reached by the colour `who`; `ct` is the colour to choose from it; res marks a proven
+// result for `who` (1 win, -1 loss). Trike playouts take an immediately winning move and avoid moves that lose at once;
+// Trinke playouts take a move that traps the pawn; the three-pawn variants play out at random.
+var PB=null,PS=null;
+function playTrike(b,p,turn){
+  var n,k,t,c,A,j,full,cnt,safe,R,d;
+  for(;;){
+    n=0;for(d=0;d<6;d++){R=RAY[p][d];for(k=0;k<R.length&&!b[R[k]];k++)PB[n++]=R[k]}
+    c=turn+1;safe=0;
+    for(k=0;k<n;k++){t=PB[k];A=NB[t];full=true;cnt=1;
+      for(j=0;j<A.length;j++){if(!b[A[j]]){full=false;break}if(b[A[j]]===c)cnt++}
+      if(!full){PS[safe++]=t;continue}
+      if(2*cnt>A.length+1)return turn}   // this move traps the pawn and wins
+    if(!safe)return 1-turn;               // every move traps the pawn and loses
+    t=PS[Math.random()*safe|0];b[t]=c;p=t;turn^=1;
+  }
+}
+function playTrinke(b,p,turn){
+  var n,k,d,R;
+  for(;;){
+    n=0;for(d=0;d<6;d++){R=RAY[p][d];for(k=0;k<R.length&&!b[R[k]];k++)PB[n++]=R[k]}
+    for(k=0;k<n;k++)if(trapped(b,PB[k]))return turn;   // trapping the pawn makes the last move
+    k=PB[Math.random()*n|0];b[k]=turn+1;p=k;turn^=1;
+  }
+}
+function playMulti(s){var n,mover=-1;
+  for(;;){if(isOver(s))return winnerOf(s,mover);
+    n=gen(s,PB);mover=s.turn;doMove(s,PB[Math.random()*n|0],false)}}
+function playout(s){
+  if(VAR==="trike")return playTrike(s.b,s.pw[0],s.turn);
+  if(VAR==="trinke")return playTrinke(s.b,s.pw[0],s.turn);
+  return playMulti(s);
+}
+function cl(s){return{b:s.b.slice(),pw:s.pw.slice(),own:s.own.slice(),turn:s.turn}}
+function mcts(s0,it,ms){
+  PB=new Int32Array(4*NC);PS=new Int32Array(4*NC);
+  var t0=Date.now(),root={who:1-s0.turn,ct:s0.turn,m:-1,n:0,w:0,res:0,mv:null,ch:[]},i,s,node,path,win,k,ch,best,bv,v,lg,ok,mover,tr=VAR==="triletas";
+  for(i=0;i<it;i++){
+    if((i&63)===0&&Date.now()-t0>ms)break;
+    if(root.res)break;
+    s=cl(s0);node=root;path=[root];
+    for(;;){
+      if(node.res)break;
+      if(!node.mv){var n=gen(s,PB);node.mv=Array.prototype.slice.call(PB,0,n);
+        for(k=n-1;k>0;k--){var r=Math.random()*(k+1)|0,x=node.mv[k];node.mv[k]=node.mv[r];node.mv[r]=x}}
+      if(node.ch.length<node.mv.length){
+        var mm=node.mv[node.ch.length];mover=s.turn;doMove(s,mm,tr);
+        ch={who:mover,ct:s.turn,m:mm,n:0,w:0,res:0,mv:null,ch:[]};
+        if(isOver(s))ch.res=winnerOf(s,mover)===mover?1:-1;
+        node.ch.push(ch);node=ch;path.push(ch);break;
+      }
+      best=null;bv=-1e9;lg=Math.log(node.n+1);
+      for(k=0;k<node.ch.length;k++){ch=node.ch[k];if(ch.res===-1)continue;
+        v=ch.w/(ch.n+1e-9)+.8*Math.sqrt(lg/(ch.n+1e-9));if(v>bv){bv=v;best=ch}}
+      if(!best)best=node.ch[0];
+      doMove(s,best.m,tr);node=best;path.push(best);
+    }
+    win=node.res?(node.res===1?node.who:1-node.who):playout(s);
+    for(k=path.length-1;k>=0;k--){node=path[k];node.n++;if(node.who===win)node.w++;
+      if(k<path.length-1&&!node.res){   // solver: a child that wins for the chooser proves this node; so do children that all lose
+        var same=node.ct===node.who;
+        if(path[k+1].res===1)node.res=same?1:-1;
+        else if(node.mv&&node.ch.length===node.mv.length){ok=true;for(var q=0;q<node.ch.length;q++)if(node.ch[q].res!==-1){ok=false;break}if(ok)node.res=same?-1:1}}}
+  }
+  best=null;bv=-1;
+  for(k=0;k<root.ch.length;k++){ch=root.ch[k];
+    v=ch.res===1?1e9:ch.res===-1?-1+ch.n*1e-9:ch.n;if(best===null||v>bv){bv=v;best=ch}}
+  if(!best){var L=legal(s0);return{mv:L[0],v:.5}}
+  return{mv:best.m,v:best.res===1?1:best.res===-1?0:best.w/Math.max(1,best.n),iters:i};
+}
+var LV={1:{it:1500,ms:300},2:{it:2000000,ms:2500},3:{it:1e8,ms:5000}};
+Object.defineProperty(LV[3],"ms",{get:hardMs});   // Hard: time from the "Hard time (s)" box
+var FAST={1:{it:150,ms:20},2:{it:3000,ms:80},3:{it:8000,ms:200}};
+function shuffle(a){for(var i=a.length-1;i>0;i--){var j=Math.random()*(i+1)|0,t=a[i];a[i]=a[j];a[j]=t}return a}
+function asPlay(s,col){var t=clone(s);t.ph=2;t.hc=1-col;t.turn=1;return t}   // the position after the guest's choice
+// host: among a few cells, the setup the search judges closest to even (Easy: any cell)
+function hostSetup(s,lv,o){
+  var C=[],i;for(i=0;i<NC;i++)C.push(i);shuffle(C);
+  if(lv===1)return C[0];
+  C=C.slice(0,8);var best=C[0],bd=9;
+  C.forEach(function(j){var t=apply(s,{t:"setup",j:j}).ns,d=Math.abs(mcts(asPlay(t,1),Math.max(40,o.it/8|0),o.ms/8).v-.5);if(d<bd){bd=d;best=j}});
+  return best;
+}
+function aiStep(s,lv,fast){
+  var o=(fast?FAST:LV)[lv];
+  if(s.ph===0)return apply(s,{t:"setup",j:hostSetup(s,lv,o)}).ns;
+  if(s.ph===1){var r=mcts(asPlay(s,1),o.it,o.ms);return apply(s,{t:"take",c:r.v>=.5?1:0}).ns}
+  return apply(s,{t:"move",m:mcts(s,o.it,o.ms).mv}).ns;
+}
+function randomStep(s){var L=legal(s);return apply(s,{t:"move",m:L[Math.random()*L.length|0]}).ns}
+var sim=null,LOCK=["vr","size","mode","side","level","hardT","new","undo","redo","takeW","takeB","simN","simR","nFirst","nPrev","nNext","nLast"];
+function runSim(){   // computer vs computer: host against guest, and Blue against White
+  if(sim){sim.stop=true;return}
+  var CAP=NC+5,me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
+      done=0,w=[0,0],hw=0,gW=0,un=0,len=0,g=newState(),plies=0,lv=+$("level").value,lvName=$("level").options[$("level").selectedIndex].text,R=GAME.roles();
+  LOCK.forEach(function(i){$(i).disabled=true});
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function finish(stopped){
+    sim=null;$("sim").textContent="Simulation";
+    ["vr","size","mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";
+    var fin=done-un,mg=fin?(196*Math.sqrt((hw/fin)*(1-hw/fin)/fin)).toFixed(1):"0";
+    var pc=function(n){return fin?(100*n/fin).toFixed(1)+"%":"n/a"},cap=function(x){return x.charAt(0).toUpperCase()+x.slice(1)};
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games of "+VARS[VAR].name+" on the size "+N+" board at "+lvName+" level (computer vs computer), first "+RND+" moves after the setup random.\n"+
+      cap(R[0])+" won "+pc(hw)+" ("+hw+" games, margin ±"+mg+" points at 95% confidence); "+R[1]+" won "+pc(fin-hw)+" ("+(fin-hw)+" games).\n"+
+      "Blue won "+pc(w[1])+"; White won "+pc(w[0])+"."+(VAR==="triletas"?"":" The guest chose White in "+gW+" games.")+(un?" Unfinished: "+un+".":"")+
+      (fin?"\nAverage game length: "+(len/fin).toFixed(1)+" discs.":"");
+    render();
+  }
+  function stepSim(){
+    if(me.stop){finish(true);return}
+    var t0=Date.now();
+    while(Date.now()-t0<40){
+      if(g.w>=0||plies>=CAP){
+        if(g.w>=0){w[g.w]++;if(g.w===g.hc)hw++;if(g.hc===1)gW++;len+=g.n}else un++;
+        done++;g=newState();plies=0;
+        if(done>=TOTALG){finish(false);return}
+        continue;
+      }
+      var mv=g.ph===2&&!needPlace(g);
+      g=mv&&plies<RND?randomStep(g):aiStep(g,lv,true);
+      if(mv)plies++;
+    }
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG;
+    setTimeout(stepSim,0);
+  }
+  stepSim();
+}
+
+/* =============================== 3. INTERFACE =============================== */
+var hist,redo=[],view=null,over,busy,note="",GEN=0,sel=-1;   // GEN: bumped by every new game, so a computer move still pending from an earlier game is dropped; sel: selected pawn
+var GOLD="#e0a800",GREEN="#2e9e4f",HR=1,W3=Math.sqrt(3),CELL="#8d9fb3",CELLHI="#dde4ec",PX,PY,VB,STATIC;
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}   // every position, including those that can still be redone
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";sel=-1;render();
+}
+// Undo/Redo while reviewing: leave review and play on from the reviewed position (in computer mode, from the nearest position where it is the human's turn)
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if($("mode").value==="ai"){
+    j=k;while(j>=0&&j<Ln.length&&Ln[j].w<0&&actor(Ln[j])!==+$("side").value)j+=dir;
+    if(j>=0&&j<Ln.length)k=j;
+  }
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";sel=-1;over=false;render();maybeAI();
+}
+function humanTurn(){return $("mode").value==="2p"||actor(cur())===+$("side").value}
+function hexPts(x,y,r){var p=[];for(var k=0;k<6;k++){var a=Math.PI/180*(60*k-90);p.push((x+r*Math.cos(a)).toFixed(3)+","+(y+r*Math.sin(a)).toFixed(3))}return p.join(" ")}
+function buildView(){
+  PX=[];PY=[];for(var i=0;i<NC;i++){PX[i]=(CL[i]-RW[i]/2)*W3*HR;PY[i]=RW[i]*1.5*HR}
+  // backdrop: the triangle through the corner cells, each side pushed out by m
+  var m=1.8,top=[0,0],bl=[PX[NC-N],PY[NC-N]],br=[PX[NC-1],PY[NC-1]],cx=0,cy=(bl[1])*2/3;
+  var C=[top,bl,br].map(function(q){var dx=q[0]-cx,dy=q[1]-cy,d=Math.hypot(dx,dy);return[q[0]+dx/d*2*m,q[1]+dy/d*2*m]});
+  var x0=C[1][0]-.6,x1=C[2][0]+.6,y0=C[0][1]-.6,y1=C[1][1]+.6;VB=[x0,y0,x1-x0,y1-y0].map(function(v){return v.toFixed(2)}).join(" ");
+  var h=[];
+  h.push('<defs><radialGradient id="gPw" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#fff3a8"/><stop offset=".45" stop-color="#f2c522"/><stop offset="1" stop-color="#b98a06"/></radialGradient>'+
+    GAME.sides.map(function(x,q){return'<radialGradient id="gD'+q+'" cx=".4" cy=".35" r=".75"><stop offset="0" stop-color="'+x.hi+'"/><stop offset="1" stop-color="'+x.top+'"/></radialGradient>'}).join("")+
+    '<filter id="fSh" x="-40%" y="-40%" width="180%" height="180%"><feDropShadow dx=".04" dy=".1" stdDeviation=".07" flood-color="#000" flood-opacity=".35"/></filter></defs>');
+  h.push('<polygon points="'+C.map(function(q){return q[0].toFixed(2)+","+q[1].toFixed(2)}).join(" ")+'" fill="#f3f5f7" stroke="#f3f5f7" stroke-width="1" stroke-linejoin="round"/>');
+  h.push('<polygon points="'+C.map(function(q){return q[0].toFixed(2)+","+q[1].toFixed(2)}).join(" ")+'" fill="none" stroke="#c9d1da" stroke-width=".08" stroke-linejoin="round"/>');
+  for(i=0;i<NC;i++)h.push('<polygon points="'+hexPts(PX[i],PY[i],HR*.95)+'" fill="'+CELL+'"/>');
+  // coordinates: row numbers at both ends of each row, letters under the bottom row
+  var fs=.5;
+  function lab(x,y,t){h.push('<text x="'+x.toFixed(2)+'" y="'+y.toFixed(2)+'" font-size="'+fs+'" text-anchor="middle" dominant-baseline="central" fill="#6b7787" pointer-events="none">'+t+'</text>')}
+  for(var r=0;r<N;r++){var a=r*(r+1)/2,e=a+r;lab(PX[a]-W3*.95,PY[a],N-r);lab(PX[e]+W3*.95,PY[e],N-r)}
+  for(i=NC-N;i<NC;i++)lab(PX[i],PY[i]+1.45,String.fromCharCode(97+CL[i]));
+  STATIC=h.join("");
+}
+function disc(x,y,q,op){var d=GAME.sides[q],r=.66,t=.16,y0=y-t/2;
+  return'<g'+(op?' class="pv"':' filter="url(#fSh)"')+' pointer-events="none">'+
+    '<circle cx="'+x.toFixed(3)+'" cy="'+(y0+t).toFixed(3)+'" r="'+r+'" fill="'+d.side+'" stroke="'+d.rim+'" stroke-width=".03"/>'+
+    '<rect x="'+(x-r).toFixed(3)+'" y="'+y0.toFixed(3)+'" width="'+(2*r)+'" height="'+t+'" fill="'+d.side+'"/>'+
+    '<circle cx="'+x.toFixed(3)+'" cy="'+y0.toFixed(3)+'" r="'+r+'" fill="url(#gD'+q+')" stroke="'+d.rim+'" stroke-opacity=".5" stroke-width=".025"/></g>'}
+// the pawn seen from the same steep angle as the discs: round faces stay circles and heights shrink to V of their size,
+// so the base is a circle on the disc, the body tapers up to the neck and the round head sits a little above
+function pawn(x,y,num){var V=.5,R1=.44,R2=.17,hn=.62,hh=1.08,RH=.29,c2=y-hn*V,d=y-c2,f=function(v){return v.toFixed(3)},
+    sn=Math.min(.999,(R1-R2)/d),cs=Math.sqrt(1-sn*sn),
+    P=function(cy,r,s){return f(x+s*r*cs)+" "+f(cy-r*sn)},hy=y-hh*V;
+  return'<g filter="url(#fSh)" pointer-events="none">'+
+    '<circle cx="'+f(x)+'" cy="'+f(y+.07)+'" r="'+R1+'" fill="#a87d05"/>'+   // rim of the base
+    '<path d="M'+P(y,R1,-1)+'L'+P(c2,R2,-1)+'A'+R2+' '+R2+' 0 1 1 '+P(c2,R2,1)+'L'+P(y,R1,1)+'A'+R1+' '+R1+' 0 1 1 '+P(y,R1,-1)+'Z" fill="url(#gPw)" stroke="#9a7404" stroke-width=".035"/>'+
+    '<circle cx="'+f(x)+'" cy="'+f(hy)+'" r="'+RH+'" fill="url(#gPw)" stroke="#9a7404" stroke-width=".035"/>'+
+    (num?'<text x="'+f(x)+'" y="'+f(hy+.01)+'" font-size=".32" font-weight="700" text-anchor="middle" dominant-baseline="central" fill="#6b4f00">'+num+'</text>':'')+'</g>'}
+var LEG={
+  pie:"To start, the host clicks any cell: a white disc goes there with the yellow pawn on top. The guest then presses “Guest takes White” or “Guest takes Blue”.",
+  one:" After that, click a pale cell to place your disc there; the pawn jumps onto it. Pale cells are the empty cells in a straight line from the pawn, up to the first disc in the way.",
+  three:" While there are fewer than three pawns, click any empty cell to place a disc with a new pawn. After that, click a pawn that can still move to select it (green ring), then a pale cell in line with it; clicking a pale cell that only one pawn can reach moves that pawn straight away. A coloured ring under a trapped pawn shows who holds it; a dashed ring means undecided.",
+  tril:"White clicks an empty cell for the first disc and pawn, then Blue places two. After that, click a pawn that can still move to select it (green ring), then a pale cell in line with it; clicking a pale cell that only one pawn can reach moves that pawn straight away. A coloured ring under a trapped pawn shows who holds it; a dashed ring means undecided.",
+  end:" The gold outline marks the last disc placed. Rows are numbered from the bottom; letters, printed under the bottom row, name the diagonals that run up to the right. Untick “Show highlights” to see only the board and pieces."};
+function start(){
+  VAR=$("vr").value;build(+$("size").value);buildView();
+  $("gsub").textContent=GAME.subtitle();
+  $("legend").textContent=(VAR==="triletas"?LEG.tril:LEG.pie+(multi()?LEG.three:LEG.one))+LEG.end;
+  var sv=$("side").value||"0";
+  $("side").innerHTML=VAR==="triletas"?'<option value="0">You are the first player (White)</option><option value="1">You are the second player (Blue)</option>':'<option value="0">You are the host</option><option value="1">You are the guest</option>';
+  $("side").value=sv;$("choose").style.display=VAR==="triletas"?"none":"";
+  $("rules").innerHTML=GAME.rules().map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+  GEN++;hist=[newState()];redo=[];view=null;note="";sel=-1;$("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI();
+}
+// which pawns can reach each cell
+function reach(s){var R={},k;if(s.ph!==2||needPlace(s))return R;
+  for(k=0;k<s.pw.length;k++)targets(s.b,s.pw[k]).forEach(function(j){(R[j]=R[j]||[]).push(k)});return R}
+function movable(s){var o=[];for(var k=0;k<s.pw.length;k++)if(!trapped(s.b,s.pw[k]))o.push(k);return o}
+function render(){
+  var br=browsing(),s=shown(),sd=GAME.sides,h=[],i,k,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,hl=$("showLast").checked;
+  over=s.w>=0;
+  var canAct=!br&&!over&&humanTurn()&&!busy&&!sim,T={},pc=s.ph===0?0:s.turn,place=s.ph===0||(s.ph===2&&needPlace(s)),mov=movable(s);
+  if(s.ph===2&&!needPlace(s)){if(mov.indexOf(sel)<0)sel=mov.length?mov[0]:-1}else sel=-1;
+  if(canAct&&place)for(i=0;i<NC;i++)if(!s.b[i])T[i]=1;
+  if(canAct&&sel>=0)targets(s.b,s.pw[sel]).forEach(function(j){T[j]=1});
+  if(canAct&&sel>=0&&mov.length>1)mov.forEach(function(q){T[s.pw[q]]=2});   // pawns that can be selected
+  h.push('<svg viewBox="'+VB+'" role="img" aria-label="Trike board">'+STATIC);
+  if(hl&&!place)for(i in T)if(T[i]===1)h.push('<polygon points="'+hexPts(PX[i],PY[i],HR*.95)+'" fill="'+CELLHI+'" pointer-events="none"/>');
+  if(hl&&s.last>=0)h.push('<polygon points="'+hexPts(PX[s.last],PY[s.last],HR*.9)+'" fill="none" stroke="'+GOLD+'" stroke-width=".13" stroke-linejoin="round" pointer-events="none"/>');
+  for(i=0;i<NC;i++)if(s.b[i])h.push(disc(PX[i],PY[i],s.b[i]-1));
+  // three-pawn variants: who holds each trapped pawn (dashed: undecided)
+  if(hl&&multi()){var C=claims(s,s.w>=0);
+    s.pw.forEach(function(p,q){if(!trapped(s.b,p))return;var o=C[q],x=PX[p].toFixed(3),y=(PY[p]-.08).toFixed(3);
+      h.push('<circle cx="'+x+'" cy="'+y+'" r=".9" fill="none" stroke="'+(o<0?"#55606e":sd[o].rim)+'" stroke-width=".2"'+(o<0?' stroke-dasharray=".25 .18"':'')+' pointer-events="none"/>'+
+        (o<0?'':'<circle cx="'+x+'" cy="'+y+'" r=".9" fill="none" stroke="'+sd[o].top+'" stroke-width=".11" pointer-events="none"/>'))})}
+  if(hl&&canAct&&sel>=0&&mov.length>1)h.push('<circle cx="'+PX[s.pw[sel]].toFixed(3)+'" cy="'+(PY[s.pw[sel]]-.08).toFixed(3)+'" r=".84" fill="none" stroke="'+GREEN+'" stroke-width=".14" pointer-events="none"/>');
+  // click targets, with a preview of the disc on hover
+  for(i=0;i<NC;i++){var on=!!T[i];
+    h.push('<g class="'+(on?"tg":"")+'" data-i="'+i+'">'+(T[i]===1&&hl?disc(PX[i],PY[i],pc,1):"")+'<polygon points="'+hexPts(PX[i],PY[i],HR)+'" fill="#000" fill-opacity="0"><title>'+cn(i)+'</title></polygon></g>')}
+  for(k=0;k<s.pw.length;k++)h.push(pawn(PX[s.pw[k]],PY[s.pw[k]]-.08,multi()&&hl?k+1:0));
+  h.push('</svg>');
+  $("board").innerHTML=h.join("");
+  var ai=$("mode").value==="ai",me=+$("side").value,st,R=GAME.roles();
+  for(i=0;i<2;i++){var t=GAME.stats(s,i),role=s.hc<0?-1:(s.hc===i?0:1);
+    $("s"+i).textContent=t.big;$("d"+i).textContent=t.text;
+    $("n"+i).textContent=sd[i].name+(role>=0?" ("+(VAR==="triletas"?(role?"second":"first"):R[role])+(ai?(me===role?", you":", computer"):"")+")":"");
+    $("p"+i).className="pl"+(!over&&s.ph===2&&s.turn===i?" on":"")}
+  var act=actor(s),nm=function(){return R[act].charAt(0).toUpperCase()+R[act].slice(1)+(ai?(act===me?" (you)":" (computer)"):"")},
+      cw=function(){return sd[s.turn].name+" ("+who(s,s.turn)+(ai&&act===me?", you":"")+")"};
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)st=VAR==="trinke"?"Game over: "+sd[s.w].name+" ("+who(s,s.w)+") made the last move and wins.":
+    multi()?"Game over: "+sd[s.w].name+" ("+who(s,s.w)+") wins "+s.sc[s.w]+" pawns to "+s.sc[1-s.w]+".":
+    "Game over: "+sd[s.w].name+" ("+who(s,s.w)+") wins "+s.sc[s.w]+"–"+s.sc[1-s.w]+".";
+  else if(!humanTurn())st=(s.ph===2?cw():nm())+" to move (computer thinking…)";
+  else if(s.ph===0)st=nm()+": click any cell to place the white disc and the pawn.";
+  else if(s.ph===1)st=nm()+": choose your colour with “Guest takes White” or “Guest takes Blue”. Blue moves first.";
+  else if(needPlace(s))st=cw()+" to move: click an empty cell to place a disc with pawn "+(s.pw.length+1)+".";
+  else if(mov.length>1)st=cw()+" to move: pawn "+(sel+1)+" is selected. Click a pale cell, or another pawn to select it.";
+  else st=cw()+" to move: place a disc in line with "+(multi()?"pawn "+(sel+1):"the pawn")+".";
+  $("status").textContent=st;
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT;
+  $("takeW").disabled=$("takeB").disabled=!canAct||s.ph!==1;
+}
+function play(ns){hist.push(ns);redo=[];note="";sel=-1;render();maybeAI()}
+function act(a){var r=apply(cur(),a);if(r.ns){play(r.ns);return}note=r.err;render()}
+function click(i){
+  if(over||busy||browsing()||!humanTurn()||sim)return;
+  var s=cur(),k,R;note="";
+  if(s.ph===0){act({t:"setup",j:i});return}
+  if(s.ph===1){note="The guest first chooses a colour with the buttons.";render();return}
+  if(needPlace(s)){if(s.b[i]){note="Place the new pawn on an empty cell.";render()}else act({t:"move",m:3*NC+i});return}
+  k=s.pw.indexOf(i);
+  if(k>=0){if(trapped(s.b,i))note="Pawn"+pn(k)+" is trapped and cannot move.";else sel=k;render();return}
+  R=reach(s)[i];
+  if(R&&R.indexOf(sel)>=0){act({t:"move",m:sel*NC+i});return}
+  if(R&&R.length===1){act({t:"move",m:R[0]*NC+i});return}
+  note=R?"Several pawns can reach that cell: click the pawn you want to move first.":s.b[i]?"That cell already holds a disc.":"Discs go on an empty cell in a straight line from "+(multi()?"a pawn":"the pawn")+", not beyond another disc.";
+  render();
+}
+function maybeAI(){
+  if(sim||over||cur().w>=0||$("mode").value!=="ai"||actor(cur())===+$("side").value)return;
+  busy=true;render();var gen=GEN;
+  setTimeout(function(){
+    if(gen!==GEN)return;
+    var c=cur();hist.push(aiStep(c,+$("level").value));redo=[];busy=false;
+    render();maybeAI();
+  },60);
+}
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+function li(x){return"<li>"+(typeof x==="string"?x:x.t+"<ul>"+x.sub.map(li).join("")+"</ul>")+"</li>"}
+$("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
+$("new").onclick=start;$("sim").onclick=runSim;
+$("mode").onchange=$("side").onchange=$("size").onchange=$("vr").onchange=start;
+$("showLast").onchange=function(){render()};
+$("takeW").onclick=function(){if(over||busy||browsing()||!humanTurn()||sim)return;note="";act({t:"take",c:0})};
+$("takeB").onclick=function(){if(over||busy||browsing()||!humanTurn()||sim)return;note="";act({t:"take",c:1})};
+function aiSide(){return $("mode").value==="ai"&&cur().w<0&&actor(cur())!==+$("side").value}
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  hist.push(redo.pop());
+  while(redo.length&&aiSide())hist.push(redo.pop());
+  note="";sel=-1;render();
+};
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;note="";sel=-1;render();maybeAI();
+};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+start();
+})();
+
+document.getElementById("hardT").onchange=function(){this.value=hardSecs()};
+</script>
+</body>
+</html>
