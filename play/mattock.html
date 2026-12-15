@@ -1,0 +1,576 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mattock</title>
+<meta name="claude:search" content="Mattock is an abstract strategy board game played in the browser against other people or the computer at Easy, Medium or Hard level. Click pieces or cells on the board to move; the page shows the rules, board coordinates, move history with undo and redo, and a computer-vs-computer simulation tool.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--cell:#dfe3cf;--edge:#b9bfa3;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1080px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:860px){.layout{grid-template-columns:minmax(0,600px) minmax(300px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:100%;max-width:600px;margin:0 auto;touch-action:manipulation}
+#board .hit{cursor:pointer}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend">A turn has up to three steps. First click an open space marked with a green dot to mine it (a tile is placed there; if you have a miner in hand it goes on that tile). Then either click one of your miners with a green ring and a green dot where it should go, or press “Don’t move”. Opponent miners that become isolated and touch two or more of your miners are removed automatically. Column letters run along the slanted lines, down to the right. Gold marks the last turn: a gold outline on the mined tile, a dashed circle where a miner left and a solid ring where it arrived, and a dashed gold cross where a miner was removed. Grey spaces are unmined rock; yellow tiles are the mined corridors. The bold line is the inner board used for the short game. Untick Show highlights to see only the board, tiles and miners.</p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="size" aria-label="Board"><option value="6" selected>Full board · 90 tiles, 6 miners each</option><option value="4">Short game · inner board, 45 tiles, 3 miners each</option></select>
+  <select id="setup" aria-label="Setup"><option value="fixed" selected>Fixed setup</option><option value="free">Freestyle setup</option></select>
+</div>
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <label class="f" title="Maximum thinking time per move for the Hard level, 1 to 60 seconds">Hard time (s) <input id="hardT" type="number" min="1" max="60" step="1" value="5"></label>
+  <select id="side" aria-label="Your side"></select>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+  <label class="f"><input type="checkbox" id="showHL" checked> Show highlights</label>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="status" aria-live="polite"></div>
+<div class="bar" id="stepbar" style="margin-top:0"><button class="ctl" id="skip">Don’t move (end turn)</button></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening moves <input id="simR" type="number" min="0" max="20" value="4"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+// the Hard level's thinking time comes from the "Hard time (s)" box: 1 to 60 seconds (an empty or invalid box means 5)
+function hardSecs(){var e=document.getElementById("hardT"),v=e?parseFloat(e.value):5;if(!isFinite(v))v=5;return Math.max(1,Math.min(60,v))}
+function hardMs(){return hardSecs()*1000-300}   // 0.3 s kept back for drawing the move
+var HDL=0,HT0=0,HTO={};   // Hard: deadline and start time of the extra, deeper search
+function hardDeepen(L,f,d0,pick,dmax){   // Hard: after the normal search (depth d0), search one ply deeper at a time while the "Hard time (s)" box allows
+  var T=hardMs(),d,i,v,b,bp;HDL=HT0+T;
+  try{for(d=d0+1;d<=(dmax||d0+12);d++){
+      if(Date.now()-HT0>T/3)break;   // the next depth would not finish in time
+      b=-1e9;bp=null;
+      for(i=0;i<L.length;i++){v=f(L[i],d);if(v>b){b=v;bp=L[i]}}
+      pick=bp}}
+  catch(e){if(e!==HTO)throw e}
+  HDL=0;return pick}
+
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - Mattock rules, hex board geometry, mining, miner moves, removals, move generation
+   2. ENGINE           - alpha-beta (beam-limited) computer opponent, simulations
+   3. INTERFACE        - SVG board, click handling, controls
+   Board: a hexagon of hexagonal spaces (side 7 = 127 spaces, or the inner side-5 board = 61 spaces for the
+   short game), pointy-top spaces in horizontal rows. Axial coordinates (q,r), r grows southwards; column letters
+   follow q (slanted columns), row numbers follow r (row 1 in the south).
+   A move is one whole turn: {m: space mined, f,t: miner moved from/to (or -1)}; in a Freestyle setup a move is
+   {s: space where a tile and a miner are placed}. Every move is one history step.
+   A state is {t: tiles (1 = tile), n: miners (0 none, 1 Red, 2 Blue), res:[miners in hand Red, Blue],
+               left: tiles left in the supply, setup: Freestyle placements still to make, turn,
+               w: winner (-1 none, 0 or 1), mv: last move, ev: text}.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var R=6,NC,CQ,CR,NBF,IDX,NM=6,TILES=90,FREE=false;
+var DQ=[1,1,0,-1,-1,0],DR=[0,-1,-1,0,1,1];   // E, NE, NW, W, SW, SE
+// the Fixed setup of the full board: [row from the north (0-12), position in the row from the west]
+var SETUP_FULL=[[[2,8],[3,4],[4,0],[7,8],[8,3],[12,4]],    // Red
+                [[0,2],[4,7],[5,3],[9,5],[8,10],[10,0]]];  // Blue
+var SETUP_SHORT=[[[3,4],[7,8],[8,3]],[[4,7],[5,3],[9,5]]];  // the six miners inside the inner board
+function build(r){
+  R=r;CQ=[];CR=[];IDX={};var q,rr,c,k;
+  for(rr=-R;rr<=R;rr++)for(q=Math.max(-R,-R-rr);q<=Math.min(R,R-rr);q++){IDX[q+","+rr]=CQ.length;CQ.push(q);CR.push(rr)}
+  NC=CQ.length;NBF=new Int16Array(NC*6).fill(-1);
+  for(c=0;c<NC;c++)for(k=0;k<6;k++){var n=IDX[(CQ[c]+DQ[k])+","+(CR[c]+DR[k])];if(n!==undefined)NBF[c*6+k]=n}
+  NM=R===6?6:3;TILES=R===6?90:45;
+  TL=new Uint8Array(NC);MN=new Uint8Array(NC);DG=new Uint8Array(NC);ST=new Int32Array(NC);ST2=new Int32Array(NC);
+  RA=new Int32Array(NC);RB=new Int32Array(NC);DA=new Int16Array(NC);DB=new Int16Array(NC);BQ=new Int16Array(NC);
+}
+function rc(row,i){var r=row-6;return IDX[(Math.max(-6,-6-r)+i)+","+r]}   // PDF row/position to cell
+function px(c){return CQ[c]+CR[c]/2}
+function py(c){return CR[c]*0.8660254}
+function cn(c){return String.fromCharCode(97+CQ[c]+R)+(R+1-CR[c])}
+function inner(c){return Math.max(Math.abs(CQ[c]),Math.abs(CR[c]),Math.abs(CQ[c]+CR[c]))<=4}
+var GAME={
+  title:"Mattock",
+  subtitle:function(){return "Drew Edwards’s mining game (2020). "+(R===6?"Full board, 90 tiles, 6 miners each":"Short game on the inner board, 45 tiles, 3 miners each")+", "+(FREE?"Freestyle":"Fixed")+" setup. Mine tiles next to your tunnels; trap your opponent so they have no space left to mine."},
+  sides:[{name:"Red",body:"#7a0000",mark:"#ff8383"},{name:"Blue",body:"#87aade",mark:"#000083"}],
+  rules:[
+  {h:"Equipment and setup",items:[
+    "A hexagonal board of 127 spaces, 90 hexagonal tiles and 12 miners, 6 Red and 6 Blue. Short game: only the inner board (61 spaces, inside the bold line), 45 tiles and 3 miners each.",
+    "Fixed setup: one tile with one miner on each of the marked spaces of the rulebook (on the short board, the six miners inside the inner board).",
+    "Freestyle setup: players take turns placing one tile with one of their miners on a single space, anywhere except next to an already placed tile. Blue places first, so Red places last; the player who places last takes the first turn.",
+    "Red takes the first turn. The setup tiles come out of the supply."]},
+  {h:"A turn: 1. Mine",items:[
+    "Place one tile on an open space connected to one of your miners by an unbroken series of tiles (the space touches a tile you can reach from a miner of yours). Opponent miners block connections; your own miners do not.",
+    {t:"So that the mine does not collapse, the new tile must not touch:",sub:["more than 3 other tiles;","a tile which already touches 3 other tiles."]},
+    "If you have any miners that were removed on earlier turns, place one of them on this new tile.",
+    "If you cannot mine (also when the tile supply is used up), you lose the game."]},
+  {h:"2. Move (optional)",items:[
+    "You may move any one of your miners to an empty tile connected to it by tiles. You may pass through your own miners, but opponent miners block the path. You do not have to move."]},
+  {h:"3. Remove",items:[
+    "Remove every opponent miner that is now both not connected to another opponent miner and connected to two or more of your miners. Your own miners are never removed on your turn.",
+    "Two miners are connected when a series of empty tiles (or no tile at all, if they are neighbours) joins their tiles; any miner standing in the way breaks the connection, as in the rulebook’s example where the last blue miner stays because it connects to only one red miner.",
+    "Removed miners go back to their owner, who puts one back on the board each time they mine."]},
+  {h:"Goal",items:[
+    "Trap your opponent so they run out of space to mine: the last player who can mine wins. There is no draw.",
+    "Strategy: when a tile touches exactly 3 others it forms a T-rex, a diamond or a whirligig, and it blocks the open spaces around it. Protect the open spaces in your own territory, usually around the edge of the board."]}],
+  stats:function(s,i){load(s);degs();var b=0,c;for(c=0;c<NC;c++)if(MN[c]===i+1)b++;
+    return{big:s.setup?b:mines(i,[]).length,text:"· "+b+" miners on board"+(s.res[i]?", "+s.res[i]+" in hand":"")+(s.setup?" · placed:":" · spaces to mine:")}},
+  describe:function(s){return s.ev||""}
+};
+// ---- mutable working board, shared by the move generator and the engine
+var TL,MN,DG,ST,ST2,SN=1,SN2=1,RA,RB,DA,DB,BQ,RES=[0,0],LEFT=0;
+function load(s){TL.set(s.t);MN.set(s.n);RES[0]=s.res[0];RES[1]=s.res[1];LEFT=s.left}
+function newState(){
+  var t=new Uint8Array(NC),n=new Uint8Array(NC),s={t:t,n:n,res:[0,0],left:TILES,setup:0,turn:0,w:-1,mv:null,ev:""};
+  if(FREE){s.setup=2*NM;s.turn=1;return s}
+  var S=R===6?SETUP_FULL:SETUP_SHORT;
+  for(var p=0;p<2;p++)S[p].forEach(function(a){var c=rc(a[0],a[1]);t[c]=1;n[c]=p+1;s.left--});
+  return s;
+}
+function degs(){for(var c=0;c<NC;c++){var d=0,b=c*6,k,x;for(k=0;k<6;k++){x=NBF[b+k];if(x>=0&&TL[x])d++}DG[c]=d}}
+// can a tile be mined at the empty space c (DG must be up to date)? It must touch 1 to 3 tiles, none of them with 3 neighbours already
+function safe(c){
+  if(TL[c]||DG[c]<1||DG[c]>3)return false;
+  for(var k=0,b=c*6,x;k<6;k++){x=NBF[b+k];if(x>=0&&TL[x]&&DG[x]>=3)return false}
+  return true;
+}
+// tiles player P reaches from its miners (opponent miners block); marks M[c]=stamp, returns the count
+function reach(P,M,stamp){
+  var o=2-P,t=0,h,c,k,x,b;
+  for(c=0;c<NC;c++)if(MN[c]===P+1){M[c]=stamp;BQ[t++]=c}
+  for(h=0;h<t;h++){b=BQ[h]*6;for(k=0;k<6;k++){x=NBF[b+k];if(x>=0&&TL[x]&&M[x]!==stamp&&MN[x]!==o){M[x]=stamp;BQ[t++]=x}}}
+  return t;
+}
+function mines(P,out){   // every space P may mine now (DG must be up to date)
+  if(LEFT<=0)return out;
+  SN++;var t=reach(P,ST,SN),h,k,x;SN2++;
+  for(h=0;h<t;h++){var b=BQ[h]*6;for(k=0;k<6;k++){x=NBF[b+k];if(x>=0&&!TL[x]&&ST2[x]!==SN2){ST2[x]=SN2;if(safe(x))out.push(x)}}}
+  return out;
+}
+function anyMine(P){
+  if(LEFT<=0)return false;
+  SN++;var t=reach(P,ST,SN),h,k,x;
+  for(h=0;h<t;h++){var b=BQ[h]*6;for(k=0;k<6;k++){x=NBF[b+k];if(x>=0&&!TL[x]&&safe(x))return true}}
+  return false;
+}
+function dests(f,P,out){   // empty tiles the miner on f can move to
+  var o=2-P,t=0,h,k,x,b;SN++;ST[f]=SN;BQ[t++]=f;
+  for(h=0;h<t;h++){b=BQ[h]*6;for(k=0;k<6;k++){x=NBF[b+k];if(x>=0&&TL[x]&&ST[x]!==SN&&MN[x]!==o){ST[x]=SN;BQ[t++]=x;if(!MN[x])out.push(x)}}}
+  return out;
+}
+function minersOf(P,out){for(var c=0;c<NC;c++)if(MN[c]===P+1)out.push(c);return out}
+// opponent miners that player P removes now: not connected to another opponent miner, connected to 2+ of P's miners
+function removals(P,out){
+  var o=2-P,p=P+1,c,t,h,k,x,b,mine,own;
+  for(c=0;c<NC;c++){if(MN[c]!==o)continue;
+    SN++;ST[c]=SN;t=0;BQ[t++]=c;mine=0;own=0;
+    for(h=0;h<t&&!own;h++){b=BQ[h]*6;for(k=0;k<6;k++){x=NBF[b+k];if(x<0||!TL[x]||ST[x]===SN)continue;ST[x]=SN;
+      if(!MN[x])BQ[t++]=x;else if(MN[x]===o){own=1;break}else mine++}}
+    if(!own&&mine>=2)out.push(c)}
+  return out;
+}
+function doTurn(P,m,f,t){   // on the working board; returns what undoTurn needs
+  TL[m]=1;LEFT--;var pl=RES[P]>0,rm,i;if(pl){MN[m]=P+1;RES[P]--}
+  if(f>=0){MN[f]=0;MN[t]=P+1}
+  rm=removals(P,[]);for(i=0;i<rm.length;i++){MN[rm[i]]=0;RES[1-P]++}
+  return{m:m,f:f,t:t,pl:pl,rm:rm};
+}
+function undoTurn(P,u){
+  for(var i=0;i<u.rm.length;i++){MN[u.rm[i]]=2-P;RES[1-P]--}
+  if(u.f>=0){MN[u.t]=0;MN[u.f]=P+1}
+  if(u.pl){MN[u.m]=0;RES[P]++}
+  TL[u.m]=0;LEFT++;
+}
+function setupSpots(out){   // Freestyle setup: empty spaces not next to a placed tile
+  for(var c=0;c<NC;c++){if(TL[c])continue;var ok=true;for(var k=0,b=c*6,x;k<6;k++){x=NBF[b+k];if(x>=0&&TL[x]){ok=false;break}}if(ok)out.push(c)}
+  return out;
+}
+// every whole turn of player P (no move, or one miner moved to any tile it can reach)
+function gen(P,s){
+  if(s&&s.setup)return setupSpots([]).map(function(c){return{s:c}});
+  degs();var ms=mines(P,[]),out=[],i,j,k,f,d,pl,my;
+  for(i=0;i<ms.length;i++){var m=ms[i];out.push({m:m,f:-1,t:-1});
+    TL[m]=1;pl=RES[P]>0;if(pl)MN[m]=P+1;
+    my=minersOf(P,[]);
+    for(j=0;j<my.length;j++){f=my[j];d=dests(f,P,[]);for(k=0;k<d.length;k++)out.push({m:m,f:f,t:d[k]})}
+    if(pl)MN[m]=0;TL[m]=0}
+  return out;
+}
+function snap(turn,mv,txt){return{t:TL.slice(),n:MN.slice(),res:RES.slice(),left:LEFT,setup:0,turn:turn,w:-1,mv:mv,ev:txt}}
+function nameOf(P){return GAME.sides[P].name}
+function apply(s,m){   // the state after move m
+  load(s);var P=s.turn,O=1-P,ns,txt;
+  if(m.s!==undefined){
+    TL[m.s]=1;MN[m.s]=P+1;LEFT--;
+    txt=nameOf(P)+" placed a tile and a miner at "+cn(m.s)+".";
+    ns=snap(s.setup>1?O:P,{s:m.s,by:P},txt);ns.setup=s.setup-1;
+    if(!ns.setup)ns.ev+=" Setup complete: "+nameOf(P)+" placed last and takes the first turn.";
+    return ns;
+  }
+  var u=doTurn(P,m.m,m.f,m.t);
+  txt=nameOf(P)+" mined "+cn(m.m)+(u.pl?" and put a miner back there":"")+(m.f>=0?", moved a miner "+cn(m.f)+"–"+cn(m.t):"")+
+    (u.rm.length?" and removed "+nameOf(O)+"’s miner"+(u.rm.length>1?"s":"")+" at "+u.rm.map(cn).join(", "):"")+".";
+  ns=snap(O,{m:m.m,f:m.f,t:m.t,rm:u.rm,by:P},txt);
+  degs();
+  if(!anyMine(O)){ns.w=P;ns.ev+=" "+nameOf(O)+(LEFT<=0?" finds the tile supply empty":" has no space left to mine")+": "+nameOf(P)+" wins!"}
+  return ns;
+}
+function legal(s){if(s.w>=0)return[];load(s);return gen(s.turn,s)}
+
+/* ================================ 2. ENGINE ================================ */
+var AIW={T:1,F:.6,MB:5,MH:1.5,EX:.5};   // territory, mining frontier, miners on board, miners in hand, exclusive frontier
+var WIN=10000;
+// distance (in future tiles) from each player's tunnels over open spaces that can still be mined
+function dist(M,stamp,D){
+  var t=0,h,c,k,x,b;
+  for(c=0;c<NC;c++)D[c]=99;
+  for(c=0;c<NC;c++)if(M[c]===stamp){b=c*6;for(k=0;k<6;k++){x=NBF[b+k];if(x>=0&&!TL[x]&&D[x]===99&&safe(x)){D[x]=1;BQ[t++]=x}}}
+  var f=t;
+  for(h=0;h<t;h++){c=BQ[h];b=c*6;for(k=0;k<6;k++){x=NBF[b+k];if(x>=0&&!TL[x]&&D[x]===99&&DG[x]<=3){D[x]=D[c]+1;BQ[t++]=x}}}
+  return f;
+}
+function evRaw(P){   // value for P (degs() up to date)
+  var O=1-P;SN++;var sa=SN;reach(P,RA,sa);SN++;var sb=SN;reach(O,RB,sb);
+  var fa=dist(RA,sa,DA),fb=dist(RB,sb,DB),ta=0,tb=0,ea=0,eb=0,c,ba=0,bb=0;
+  for(c=0;c<NC;c++){
+    if(!TL[c]){if(DA[c]<DB[c]){ta++;if(DA[c]===1)ea++}else if(DB[c]<DA[c]){tb++;if(DB[c]===1)eb++}}
+    else if(MN[c]===P+1)ba++;else if(MN[c]===O+1)bb++;
+  }
+  return AIW.T*(ta-tb)+AIW.F*(fa-fb)+AIW.EX*(ea-eb)+AIW.MB*(ba-bb)+AIW.MH*(RES[P]-RES[O]);
+}
+function ev(P){degs();if(!anyMine(P))return -WIN;return evRaw(P)}
+function score(P,ms){   // static value of each whole turn for P
+  for(var i=0;i<ms.length;i++){var m=ms[i],u=doTurn(P,m.m,m.f,m.t);m.v=-ev(1-P);if(m.v>=WIN)m.v=WIN+50;undoTurn(P,u)}
+}
+// a smaller set of turns for the inner nodes: every mine without a move, plus all moves after the KM best mines
+function genSmall(P,KM){
+  degs();var ms=mines(P,[]),base=[],i,j,k,f,d,pl,my,out;
+  for(i=0;i<ms.length;i++)base.push({m:ms[i],f:-1,t:-1});
+  score(P,base);base.sort(function(a,b){return b.v-a.v});out=base.slice();
+  for(i=0;i<Math.min(KM,base.length);i++){var m=base[i].m,ext=[];
+    TL[m]=1;pl=RES[P]>0;if(pl)MN[m]=P+1;my=minersOf(P,[]);
+    for(j=0;j<my.length;j++){f=my[j];d=dests(f,P,[]);for(k=0;k<d.length;k++)ext.push({m:m,f:f,t:d[k]})}
+    if(pl)MN[m]=0;TL[m]=0;
+    score(P,ext);for(j=0;j<ext.length;j++)out.push(ext[j])}
+  out.sort(function(a,b){return b.v-a.v});
+  return out;
+}
+var BEAM=[0,0,12,6,5],KMS=[0,0,4,3],WIDE=[0,0,[12,6,4,3],[40,14,14,8]],NOISE=[0,4,.6,.15],MEDMS=2700,MEDD=2;
+function nega(P,d,al,be){
+  if(HDL&&Date.now()>HDL)throw HTO;
+  if(d===0)return ev(P);
+  degs();if(!anyMine(P))return -WIN-d;
+  var ms=genSmall(P,d>1?KMS[3]:KMS[2]),best=-1e9,i,v,u,m,k;
+  if(!ms.length)return -WIN-d;
+  if(d===1||ms[0].v>=WIN)return ms[0].v>=WIN?WIN+d:ms[0].v;
+  k=d>2?BEAM[4]:BEAM[3];if(ms.length>k)ms.length=k;
+  for(i=0;i<ms.length;i++){m=ms[i];u=doTurn(P,m.m,m.f,m.t);v=-nega(1-P,d-1,-be,-al);undoTurn(P,u);
+    if(v>best)best=v;if(best>al)al=best;if(al>=be)break}
+  return best;
+}
+function rootVal(s,m,d){load(s);var P=s.turn,u=doTurn(P,m.m,m.f,m.t),v=-nega(1-P,d,-1e9,1e9);undoTurn(P,u);return v}
+function aiMove(s){
+  HT0=Date.now();
+  var ms=legal(s),lv=+$("level").value,P=s.turn,best=-1e9,pick=null,i,v;
+  if(!ms.length)return null;
+  load(s);
+  if(s.setup){   // Freestyle setup: the best-looking placement
+    for(i=0;i<ms.length;i++){TL[ms[i].s]=1;MN[ms[i].s]=P+1;degs();v=evRaw(P)+Math.random()*NOISE[lv]*2;TL[ms[i].s]=0;MN[ms[i].s]=0;if(v>best){best=v;pick=ms[i]}}
+    return pick;
+  }
+  score(P,ms);
+  for(i=0;i<ms.length;i++){if(ms[i].v>=WIN)return ms[i];ms[i].v+=Math.random()*NOISE[lv]}
+  ms.sort(function(a,b){return b.v-a.v});
+  if(lv===1)return ms[0];
+  var W=WIDE[lv];BEAM[3]=W[1];KMS[2]=W[2];KMS[3]=W[3];
+  ms=ms.slice(0,W[0]);pick=ms[0];
+  HDL=HT0+(lv===3?hardMs():MEDMS);
+  try{for(i=0;i<ms.length;i++){v=rootVal(s,ms[i],MEDD)+Math.random()*NOISE[lv];if(v>best){best=v;pick=ms[i]}}}
+  catch(e){if(e!==HTO)throw e}
+  HDL=0;
+  return pick;
+}
+var sim=null,LOCK=["size","setup","mode","side","level","hardT","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast","skip"];
+function runSim(){   // computer vs computer, to look for first/second-player advantage
+  if(sim){sim.stop=true;return}
+  var CAP=300,me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
+      done=0,w=[0,0,0],un=0,g=newState(),plies=0,lvName=$("level").options[$("level").selectedIndex].text,nm=GAME.sides.map(function(x){return x.name});
+  LOCK.forEach(function(i){$(i).disabled=true});
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function finish(stopped){
+    sim=null;$("sim").textContent="Simulation";
+    ["size","setup","mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";
+    var mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games ("+(R===6?"full board":"short game")+", "+(FREE?"Freestyle":"Fixed")+" setup) at "+lvName+" level (computer vs computer), first "+RND+" moves random.\n"+
+      "First player ("+nm[0]+") won "+pc(w[0])+" ("+w[0]+" games, margin ±"+mg+" points at 95% confidence). Second player ("+nm[1]+") won "+pc(w[1])+" ("+w[1]+" games)."+(un?" Unfinished after "+CAP+" moves: "+un+".":"");
+    render();
+  }
+  function stepSim(){
+    if(me.stop){finish(true);return}
+    var t0=Date.now(),m,ms;
+    while(Date.now()-t0<40){
+      if(g.w>=0||plies>=CAP){
+        if(g.w>=0)w[g.w]++;else un++;
+        done++;g=newState();plies=0;
+        if(done>=TOTALG){finish(false);return}
+        continue;
+      }
+      if(plies<RND){ms=legal(g);m=ms[Math.floor(Math.random()*ms.length)]}
+      else m=aiMove(g);
+      if(!m){g.w=1-g.turn;continue}
+      g=apply(g,m);plies++;
+    }
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG;
+    setTimeout(stepSim,0);
+  }
+  stepSim();
+}
+
+/* =============================== 3. INTERFACE =============================== */
+var hist,redo=[],view=null,over,busy,note="";   // view: null = live position, otherwise the index being reviewed
+var ui={mine:-1,sel:-1};   // this turn so far: space mined, miner selected
+var GREEN="#2e9e4f",GOLD="#e0a800",HS=.5774;
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}   // every position, including those that can still be redone
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function clearUI(){ui={mine:-1,sel:-1}}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";clearUI();render();
+}
+// Undo/Redo while reviewing: leave review and play on from the reviewed position (in computer mode, from the nearest position where it is the human's turn)
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if($("mode").value==="ai"){
+    j=k;while(j>=0&&j<Ln.length&&Ln[j].w<0&&Ln[j].turn!==+$("side").value)j+=dir;
+    if(j>=0&&j<Ln.length)k=j;
+  }
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";over=false;clearUI();render();maybeAI();
+}
+function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").value}
+function start(){
+  build(+$("size").value);FREE=$("setup").value==="free";
+  $("gsub").textContent=GAME.subtitle();
+  hist=[newState()];redo=[];view=null;note="";clearUI();$("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI();
+}
+// working board for the turn in progress (tile already mined); returns what the player may click
+function turnInfo(s){
+  load(s);var P=s.turn,r={P:P,place:[],mines:[],movers:[],dests:[]};
+  if(s.setup){r.place=setupSpots([]);return r}
+  if(ui.mine<0){degs();r.mines=mines(P,[]);return r}
+  TL[ui.mine]=1;LEFT--;if(RES[P]>0){MN[ui.mine]=P+1;RES[P]--}
+  minersOf(P,[]).forEach(function(c){if(dests(c,P,[]).length)r.movers.push(c)});
+  if(ui.sel>=0)r.dests=dests(ui.sel,P,[]);
+  return r;
+}
+function hexPts(x,y,rad){var p=[];for(var k=0;k<6;k++){var a=Math.PI/180*(60*k+30);p.push((x+rad*Math.cos(a)).toFixed(3)+","+(y+rad*Math.sin(a)).toFixed(3))}return p.join(" ")}
+function minerDef(q){var z=GAME.sides[q];
+  return '<g id="mk'+q+'"><circle r=".9" fill="'+z.body+'" stroke="'+z.mark+'" stroke-width=".1"/>'+
+    '<line x1="-.27" y1="-.24" x2=".5" y2=".48" stroke="'+z.mark+'" stroke-width=".17" stroke-linecap="round"/>'+
+    '<path d="M-.7 .17Q-.25 -.33 .36 -.7L.4 -.62Q-.12 -.2 -.56 .3Z" fill="'+z.mark+'" stroke="'+z.mark+'" stroke-width=".1" stroke-linejoin="round"/>'+
+    '<rect x="-.15" y="-.1" width=".3" height=".2" rx=".04" fill="'+z.mark+'" transform="translate(-.27 -.23) rotate(-40)"/></g>'}
+function render(){
+  var br=browsing(),s=shown(),sd=GAME.sides,h=[],P=s.turn,i,c,k,x,y,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,
+      HL=$("showHL").checked,canAct=!br&&s.w<0&&humanTurn()&&!busy&&!sim,mv=s.mv,inf=null;
+  over=s.w>=0;
+  if(canAct)inf=turnInfo(s);else load(s);
+  var W=R+.5+.6,fs=.36,HH=R*.8660254+.6;
+  h.push('<svg viewBox="'+(-W-.5)+' '+(-HH-.75)+' '+(2*W+1)+' '+(2*HH+1.5)+'" role="img" aria-label="Mattock board">');
+  h.push('<defs>'+minerDef(0)+minerDef(1)+'</defs>');
+  // coordinates: row numbers left and right, slanted column letters top and bottom
+  (function(){
+    function lab(x,y,t){h.push('<text x="'+x.toFixed(3)+'" y="'+y.toFixed(3)+'" font-size="'+fs+'" text-anchor="middle" dominant-baseline="central" fill="var(--mute)" pointer-events="none">'+t+'</text>')}
+    for(var r=-R;r<=R;r++){var yy=r*.8660254,q0=Math.max(-R,-R-r),q1=Math.min(R,R-r);lab(q0+r/2-.85,yy,R+1-r);lab(q1+r/2+.85,yy,R+1-r)}
+    for(var q=-R;q<=R;q++){var L=String.fromCharCode(97+q+R),rt=Math.max(-R,-R-q),rb=Math.min(R,R-q);
+      if(rt===-R)lab(q+(rt-1)/2,(rt-1)*.8660254+.05,L);if(rb===R)lab(q+(rb+1)/2,(rb+1)*.8660254-.05,L)}
+  })();
+  // spaces and tiles
+  for(c=0;c<NC;c++){x=px(c);y=py(c);
+    h.push('<polygon points="'+hexPts(x,y,HS)+'" fill="'+(TL[c]?"#ffeeaa":"#a9a9a6")+'" stroke="#3a3a38" stroke-width=".025" pointer-events="none"/>')}
+  // the inner board's outline (full board only)
+  if(R===6){var e=[];for(c=0;c<NC;c++)if(inner(c))for(k=0;k<6;k++){var n=NBF[c*6+k];if(n>=0&&!inner(n)){
+      var th=Math.atan2(DR[k]*.8660254,DQ[k]+DR[k]/2),x0=px(c),y0=py(c);
+      e.push('M'+(x0+HS*Math.cos(th-Math.PI/6)).toFixed(3)+' '+(y0+HS*Math.sin(th-Math.PI/6)).toFixed(3)+'L'+(x0+HS*Math.cos(th+Math.PI/6)).toFixed(3)+' '+(y0+HS*Math.sin(th+Math.PI/6)).toFixed(3))}}
+    h.push('<path d="'+e.join("")+'" stroke="#111" stroke-width=".085" stroke-linecap="round" fill="none" pointer-events="none"/>')}
+  function ring(c,r,col,w,dash){return '<circle cx="'+px(c).toFixed(3)+'" cy="'+py(c).toFixed(3)+'" r="'+r+'" fill="none" stroke="'+col+'" stroke-width="'+w+'"'+(dash?' stroke-dasharray="'+dash+'"':'')+' pointer-events="none"/>'}
+  function dot(c){return '<circle cx="'+px(c).toFixed(3)+'" cy="'+py(c).toFixed(3)+'" r=".13" fill="'+GREEN+'" stroke="#0b4f2a" stroke-width=".02" pointer-events="none"/>'}
+  var pend=canAct&&ui.mine>=0;
+  // last move (gold)
+  if(HL&&mv&&!pend){
+    if(mv.s!==undefined)h.push('<polygon points="'+hexPts(px(mv.s),py(mv.s),HS-.05)+'" fill="none" stroke="'+GOLD+'" stroke-width=".09" pointer-events="none"/>');
+    else{
+      h.push('<polygon points="'+hexPts(px(mv.m),py(mv.m),HS-.05)+'" fill="none" stroke="'+GOLD+'" stroke-width=".09" pointer-events="none"/>');
+      if(mv.f>=0)h.push(ring(mv.f,.36,GOLD,.06,".1 .07"));
+      mv.rm.forEach(function(c){var X=px(c),Y=py(c),a=.22;
+        h.push('<path d="M'+(X-a)+' '+(Y-a)+'L'+(X+a)+' '+(Y+a)+'M'+(X+a)+' '+(Y-a)+'L'+(X-a)+' '+(Y+a)+'" stroke="'+GOLD+'" stroke-width=".07" stroke-dasharray=".08 .05" pointer-events="none"/>')});
+    }
+  }
+  if(HL&&pend)h.push('<polygon points="'+hexPts(px(ui.mine),py(ui.mine),HS-.05)+'" fill="none" stroke="'+GREEN+'" stroke-width=".08" pointer-events="none"/>');
+  // miners
+  for(c=0;c<NC;c++)if(MN[c]){var q=MN[c]-1;
+    if(HL&&mv&&!pend&&mv.t===c)h.push(ring(c,.47,GOLD,.07));
+    if(HL&&inf&&inf.movers.indexOf(c)>=0)h.push(ring(c,.47,GREEN,ui.sel===c?.1:.05));
+    h.push('<use href="#mk'+q+'" transform="translate('+px(c).toFixed(3)+' '+py(c).toFixed(3)+') scale(.42)" pointer-events="none"/>')}
+  if(HL&&inf){inf.place.forEach(function(c){h.push(dot(c))});inf.mines.forEach(function(c){h.push(dot(c))});inf.dests.forEach(function(c){h.push(dot(c))})}
+  // click targets
+  if(canAct)for(c=0;c<NC;c++)h.push('<polygon class="hit" data-i="'+c+'" points="'+hexPts(px(c),py(c),HS)+'" fill="#000" fill-opacity="0"/>');
+  h.push('</svg>');
+  $("board").innerHTML=h.join("");
+  var names=sd.map(function(x){return x.name}),st;
+  for(i=0;i<2;i++){var t=GAME.stats(s,i);$("s"+i).textContent=t.big;$("d"+i).textContent=t.text;
+    $("p"+i).className="pl"+(!over&&s.turn===i?" on":"")}
+  var tl=" ("+s.left+" tile"+(s.left===1?"":"s")+" left)";
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)st="Game over: "+names[s.w]+" wins.";
+  else if(!humanTurn())st=names[P]+" to "+(s.setup?"place":"move")+" (computer thinking…)";
+  else if(s.setup)st=names[P]+": place a tile with a miner on a space not next to another tile ("+s.setup+" placements left).";
+  else if(ui.mine<0)st=names[P]+" to move: mine an open space connected to one of your miners"+tl+".";
+  else st=names[P]+": move one miner (click it, then where it goes), or press Don’t move.";
+  $("status").textContent=st;
+  $("stepbar").style.display=pend?"":"none";
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("undo").disabled=lock||!(br||hist.length>=2||ui.mine>=0);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT;
+}
+function play(ns){hist.push(ns);redo=[];note="";clearUI();render();maybeAI()}
+function click(c){
+  if(over||busy||browsing()||!humanTurn())return;
+  var s=cur(),inf=turnInfo(s),P=s.turn;note="";
+  if(s.setup){
+    if(inf.place.indexOf(c)>=0){play(apply(s,{s:c}));return}
+    note=TL[c]?"That space is taken.":"In the setup a tile may not go next to another tile.";
+  }else if(ui.mine<0){
+    if(inf.mines.indexOf(c)>=0){
+      ui.mine=c;inf=turnInfo(s);
+      if(!inf.movers.length){play(apply(s,{m:c,f:-1,t:-1}));return}
+    }
+    else if(TL[c])note="That space already has a tile: mine an open space.";
+    else{load(s);degs();
+      var touch=false;for(var k=0;k<6;k++){var x=NBF[c*6+k];if(x>=0&&TL[x])touch=true}
+      if(!touch)note="A new tile must touch a tile connected to one of your miners.";
+      else if(DG[c]>3)note="The mine would collapse: that space touches more than 3 tiles.";
+      else if(!safe(c))note="The mine would collapse: that space touches a tile which already touches 3 tiles.";
+      else if(s.left<=0)note="The tile supply is empty.";
+      else note="That space is not connected to any of your miners (opponent miners block connections).";
+    }
+  }else{
+    if(inf.movers.indexOf(c)>=0)ui.sel=ui.sel===c?-1:c;
+    else if(ui.sel>=0&&inf.dests.indexOf(c)>=0){play(apply(s,{m:ui.mine,f:ui.sel,t:c}));return}
+    else if(MN[c]===2-P)note="That is "+nameOf(1-P)+"’s miner.";
+    else if(ui.sel>=0)note="A miner moves along tiles to an empty tile; opponent miners block the way.";
+    else note="Click one of your miners with a green ring, or press Don’t move.";
+  }
+  render();
+}
+function maybeAI(){
+  if(over||$("mode").value!=="ai"||cur().turn===+$("side").value)return;
+  busy=true;render();
+  setTimeout(function(){
+    var c=cur(),m=aiMove(c);busy=false;
+    if(m){hist.push(apply(c,m));redo=[]}
+    render();maybeAI();
+  },60);
+}
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+function li(x){return"<li>"+(typeof x==="string"?x:x.t+"<ul>"+x.sub.map(li).join("")+"</ul>")+"</li>"}
+$("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+$("side").innerHTML=GAME.sides.map(function(x,i){return'<option value="'+i+'">You are '+x.name+(i?"":" (first)")+'</option>'}).join("");
+for(var i=0;i<2;i++)$("n"+i).textContent=GAME.sides[i].name;
+$("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
+$("new").onclick=start;$("sim").onclick=runSim;$("showHL").onchange=render;
+$("skip").onclick=function(){if(busy||sim||ui.mine<0||browsing())return;play(apply(cur(),{m:ui.mine,f:-1,t:-1}))};
+$("mode").onchange=$("side").onchange=$("size").onchange=$("setup").onchange=start;
+function aiSide(){return $("mode").value==="ai"&&cur().turn!==+$("side").value}
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  clearUI();hist.push(redo.pop());
+  while(redo.length&&aiSide())hist.push(redo.pop());
+  note="";render();
+};
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(ui.mine>=0){clearUI();note="";render();return}   // first take back the half-made turn
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;note="";clearUI();render();maybeAI();
+};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+start();
+})();
+
+document.getElementById("hardT").onchange=function(){this.value=hardSecs()};
+</script>
+</body>
+</html>
