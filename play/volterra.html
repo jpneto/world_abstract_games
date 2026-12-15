@@ -1,0 +1,525 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Volterra</title>
+<meta name="claude:search" content="Volterra is a two-player abstract stacking game on a 4 by 5 checkerboard made of light and dark wooden tower pieces, played in the browser against a friend or the computer at Easy, Medium or Hard level. Each turn you move your pawn and lift the top one or two pieces of a tower onto a neighbouring tower; the highest tower wins. Drawn in a tilted view with coordinates, undo, history and a simulation tool.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--cell:#dfe3cf;--edge:#b9bfa3;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1080px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:860px){.layout{grid-template-columns:minmax(0,600px) minmax(300px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:100%;max-width:600px;margin:0 auto;touch-action:manipulation}
+#board .hit{cursor:pointer}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend">A turn has two actions, in either order: move your pawn, and move the top piece or top two pieces of one of your towers. To move the pawn, click it (green ring) and then a green dot; a dot that is not also a movable tower can be clicked straight away. To move a tower, click one of your towers with a green outline, choose “Top piece” or “Top two pieces” (or click the tower again to switch), then click a green dot where the pieces go. The numbers on the towers give their heights; “Rotate 90°” turns the board a quarter turn clockwise to see behind tall towers. Gold marks the last turn: a dashed circle where the pawn left and a solid ring where it arrived, a dashed square where the pieces were taken from and a solid square where they landed, and gold crosses on forfeited towers. Untick Show highlights to see only the board and pieces.</p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <label class="f" title="Maximum thinking time per move for the Hard level, 1 to 60 seconds">Hard time (s) <input id="hardT" type="number" min="1" max="60" step="1" value="5"></label>
+  <select id="side" aria-label="Your side"></select>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+  <button class="ctl" id="rot" title="Turn the board a quarter turn clockwise">Rotate 90°</button>
+  <label class="f"><input type="checkbox" id="showHL" checked> Show highlights</label>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="status" aria-live="polite"></div>
+<div class="bar" id="stepbar" style="margin-top:0"><button class="ctl" id="cnt1">Top piece</button><button class="ctl" id="cnt2">Top two pieces</button></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening moves <input id="simR" type="number" min="0" max="20" value="2"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+// the Hard level's thinking time comes from the "Hard time (s)" box: 1 to 60 seconds (an empty or invalid box means 5)
+function hardSecs(){var e=document.getElementById("hardT"),v=e?parseFloat(e.value):5;if(!isFinite(v))v=5;return Math.max(1,Math.min(60,v))}
+function hardMs(){return hardSecs()*1000-300}   // 0.3 s kept back for drawing the move
+var HDL=0,HT0=0,HTO={};   // Hard: deadline and start time of the extra, deeper search
+
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - Volterra rules, 5×4 board, pawn and tower moves, field separation, game end
+   2. ENGINE           - alpha-beta (beam-limited, time-limited) computer opponent, simulations
+   3. INTERFACE        - SVG board in a tilted view, click handling, controls
+   Cells c = r*5+x, x = 0..4 (columns a..e), r = 0..3 (r = 0 is rank 4, the far row).
+   A tower is an array of piece colours, bottom first (0 Dark, 1 Light); the top piece names its owner.
+   A state is {st:20 towers, pw:[Dark pawn cell, Light pawn cell], turn, w:winner (-1 none, 0 Dark, 1 Light, 2 draw), mv, ev}.
+   A turn is {o:order (0 pawn first, 1 tower first), p:pawn's new cell, f:tower cell, n:pieces moved (1 or 2), t:cell they go to}.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var W=5,H=4,NC=20,N8=[],N4=[];
+(function(){for(var c=0;c<NC;c++){var x=c%W,r=(c-x)/W,a=[],b=[],dx,dy;
+  for(dy=-1;dy<=1;dy++)for(dx=-1;dx<=1;dx++){if(!dx&&!dy)continue;var X=x+dx,Y=r+dy;
+    if(X>=0&&X<W&&Y>=0&&Y<H){a.push(Y*W+X);if(!dx||!dy)b.push(Y*W+X)}}
+  N8.push(a);N4.push(b.length===4?b:b.concat(-1))}})();   // -1: a side on the edge of the field, always free
+var GAME={
+  title:"Volterra",
+  subtitle:function(){return "Julien Griffon’s stacking game (2020). 20 tower pieces on a 4 × 5 field; build the highest tower."},
+  sides:[{name:"Dark",top:"#9a6232",front:"#7a4720",sideR:"#5e3414",pawn:"#8b5226",pawnHi:"#c58a52",line:"#2e1a08"},
+         {name:"Light",top:"#ecd8bc",front:"#d4b993",sideR:"#b39570",pawn:"#efe0c8",pawnHi:"#fffaf0",line:"#6b5236"}],
+  rules:[
+  {h:"Material and setup",items:[
+    "10 light and 10 dark tower pieces, one light and one dark pawn. The pieces themselves form a 4 × 5 chessboard; there is no separate board.",
+    "The pawns start on the two central squares, each on a piece of its own colour: Dark on c3, Light on c2. Dark moves first."]},
+  {h:"Definitions",items:[
+    "A tower is a single piece or several pieces stacked on top of one another. The colour of its top piece shows who owns it.",
+    "The (up to) eight towers around the tower with your pawn on it are your pawn’s neighbouring towers."]},
+  {h:"A turn",items:[
+    "On your turn you carry out both of these actions, in either order:",
+    {t:"Move your pawn onto a neighbouring tower of your own colour.",sub:["Pawns move only to neighbouring towers (one step in any of the eight directions), never onto an empty square, a tower of the opponent’s colour or the other pawn."]},
+    {t:"Choose one of your own towers next to your pawn that has at least one free side, and move its top piece or its top two pieces onto a different neighbouring tower of your pawn.",sub:[
+      "A free side is a side (not a corner) that touches an empty square or the edge of the field.",
+      "The covered tower can be your own or your opponent’s. Pieces never go onto an empty square or onto a tower with a pawn on it, and never more than two pieces move at once.",
+      "Moving a whole single-piece tower (or the last two pieces of a tower) leaves an empty square."]},
+    "If you move the tower first, the pawn then moves from where it stands, and it may step onto the tower you just built."]},
+  {h:"Separating the field",items:[
+    "Towers that touch only at a corner are still connected.",
+    "If a move splits the field and both pawns are on the same part, the other part is forfeited: its towers leave the game and no longer count.",
+    "If the pawns end up on different parts, each player goes on playing on their own part. A pawn can never cross a gap, because it only moves to neighbouring towers. Parts without a pawn are forfeited."]},
+  {h:"End of the game",items:[
+    "The game ends as soon as the player to move cannot carry out both actions in one turn.",
+    "The player who owns the highest tower wins. If the highest towers are equal, the second highest are compared, and so on (a player who runs out of towers first loses the tie-break). If every height is equal, the game is a draw.",
+    "The free-pattern setup variant is not included."]}],
+  stats:function(s,i){var L=heights(s.st,i);return{big:L.length?L[0]:0,text:"· highest tower · "+L.length+" tower"+(L.length===1?"":"s")}},
+  describe:function(s){return s.ev||""}
+};
+function cn(c){var x=c%W;return String.fromCharCode(97+x)+(H-(c-x)/W)}
+function nameOf(P){return GAME.sides[P].name}
+function top(t){return t.length?t[t.length-1]:-1}
+function heights(st,P){var L=[];for(var c=0;c<NC;c++)if(st[c].length&&top(st[c])===P)L.push(st[c].length);return L.sort(function(a,b){return b-a})}
+function result(st){   // 0 Dark wins, 1 Light wins, 2 draw: highest tower, then second highest, ...
+  var A=heights(st,0),B=heights(st,1);
+  for(var i=0;i<Math.max(A.length,B.length);i++){var a=A[i]||0,b=B[i]||0;if(a!==b)return a>b?0:1}
+  return 2;
+}
+function newState(){
+  var st=[];for(var c=0;c<NC;c++){var x=c%W,rank=H-(c-x)/W;st.push([(x+rank)%2?0:1])}   // a1 dark
+  return{st:st,pw:[7,12],turn:0,w:-1,mv:null,ev:""};   // Dark on c3, Light on c2
+}
+function free(st,c){var a=N4[c];for(var k=0;k<a.length;k++)if(a[k]<0||!st[a[k]].length)return true;return false}
+function pawnDests(st,pw,P,q,out){var a=N8[q];for(var k=0;k<a.length;k++){var c=a[k];if(st[c].length&&top(st[c])===P&&c!==pw[1-P])out.push(c)}return out}
+// every tower move of P with the pawn on q: cb(f,n,t); a true return stops the loop
+function towerMoves(st,pw,P,q,cb){
+  var a=N8[q],i,j,n,f,t;
+  for(i=0;i<a.length;i++){f=a[i];var s=st[f];
+    if(!s.length||s[s.length-1]!==P||f===pw[0]||f===pw[1]||!free(st,f))continue;
+    for(n=1;n<=Math.min(2,s.length);n++)for(j=0;j<a.length;j++){t=a[j];
+      if(t===f||!st[t].length||t===pw[0]||t===pw[1])continue;
+      if(cb(f,n,t))return true}}
+  return false;
+}
+function moveTower(st,f,n,t){var ns=st.slice(),a=st[f];ns[f]=a.slice(0,a.length-n);ns[t]=st[t].concat(a.slice(a.length-n));return ns}
+// forfeit every part of the field without a pawn (both pawns on one part: only that part stays)
+function cleanup(st,pw){
+  var lab=new Int8Array(NC).fill(-1),q,h,k,c,n=0;
+  for(c=0;c<NC;c++)if(st[c].length&&lab[c]<0){lab[c]=n;q=[c];
+    for(h=0;h<q.length;h++){var a=N8[q[h]];for(k=0;k<a.length;k++)if(st[a[k]].length&&lab[a[k]]<0){lab[a[k]]=n;q.push(a[k])}}n++}
+  if(n<=1)return{st:st,rm:[]};
+  var rm=[],ns=st.slice();
+  for(c=0;c<NC;c++)if(st[c].length&&lab[c]!==lab[pw[0]]&&lab[c]!==lab[pw[1]]){ns[c]=[];rm.push(c)}
+  return{st:ns,rm:rm};
+}
+function key(st,pw){var s="";for(var c=0;c<NC;c++)s+=st[c].join("")+",";return s+pw[0]+","+pw[1]}
+// all turns of the player to move, each with its resulting board; uniq: keep one turn per resulting position
+function turns(s,uniq){
+  var st=s.st,pw=s.pw,P=s.turn,out=[],seen=uniq?{}:null;
+  function add(o,p,f,n,t,ns,pw2){
+    var rm=[];if(!ns[f].length){var cl=cleanup(ns,pw2);ns=cl.st;rm=cl.rm}
+    if(seen){var k=key(ns,pw2);if(seen[k])return;seen[k]=1}
+    out.push({o:o,p:p,f:f,n:n,t:t,st:ns,pw:pw2,rm:rm});
+  }
+  pawnDests(st,pw,P,pw[P],[]).forEach(function(p){var pw2=pw.slice();pw2[P]=p;
+    towerMoves(st,pw2,P,p,function(f,n,t){add(0,p,f,n,t,moveTower(st,f,n,t),pw2)})});
+  towerMoves(st,pw,P,pw[P],function(f,n,t){var ns=moveTower(st,f,n,t);
+    pawnDests(ns,pw,P,pw[P],[]).forEach(function(p){var pw2=pw.slice();pw2[P]=p;add(1,p,f,n,t,ns.slice(),pw2)})});
+  return out;
+}
+function hasTurn(st,pw,P){   // can P carry out both actions? (early exit)
+  var d=pawnDests(st,pw,P,pw[P],[]),i;
+  for(i=0;i<d.length;i++){var pw2=pw.slice();pw2[P]=d[i];if(towerMoves(st,pw2,P,d[i],function(){return true}))return true}
+  return towerMoves(st,pw,P,pw[P],function(f,n,t){return pawnDests(moveTower(st,f,n,t),pw,P,pw[P],[]).length>0});
+}
+function describeTurn(P,m,from){
+  var pa="moved the pawn "+cn(from)+"–"+cn(m.p),tw="moved the "+(m.n===2?"top two pieces":"top piece")+" from "+cn(m.f)+" onto "+cn(m.t);
+  return nameOf(P)+" "+(m.o?tw+", then "+pa:pa+", then "+tw)+"."+(m.rm.length?" The field split: "+m.rm.map(cn).join(", ")+" "+(m.rm.length>1?"are":"is")+" forfeited.":"");
+}
+function apply(s,m){
+  var P=s.turn,Q=1-P,ns={st:m.st,pw:m.pw,turn:Q,w:-1,mv:{o:m.o,p:m.p,f:m.f,n:m.n,t:m.t,from:s.pw[P],rm:m.rm,by:P},ev:describeTurn(P,m,s.pw[P])};
+  if(!hasTurn(ns.st,ns.pw,Q)){
+    ns.w=result(ns.st);var A=heights(ns.st,0),B=heights(ns.st,1);
+    ns.ev+=" "+nameOf(Q)+" cannot carry out both actions: the game ends. Dark’s towers: "+(A.join(" ")||"none")+"; Light’s towers: "+(B.join(" ")||"none")+". "+(ns.w===2?"It is a draw.":nameOf(ns.w)+" wins.");
+  }
+  return ns;
+}
+function legal(s){return s.w>=0?[]:turns(s,true)}
+
+/* ================================ 2. ENGINE ================================ */
+var AIW={T:1,M:1.2,K:2.5};   // towers (height cubed), pawn mobility, towers next to the pawn that can still be moved
+var WIN=100000;
+function towerVal(st,P){var v=0;for(var c=0;c<NC;c++){var h=st[c].length;if(h){var x=h*h*h;v+=top(st[c])===P?x:-x}}return v}
+function movable(st,pw,P){var a=N8[pw[P]],n=0;for(var k=0;k<a.length;k++){var c=a[k];if(st[c].length&&top(st[c])===P&&c!==pw[1-P]&&free(st,c))n++}return n}
+function ev(st,pw,P){   // value for P, P to move or not
+  var O=1-P;
+  return AIW.T*towerVal(st,P)+AIW.M*(pawnDests(st,pw,P,pw[P],[]).length-pawnDests(st,pw,O,pw[O],[]).length)+AIW.K*(Math.min(2,movable(st,pw,P))-Math.min(2,movable(st,pw,O)));
+}
+function termVal(st,P,d){var r=result(st);return r===2?0:(r===P?WIN+d:-WIN-d)}
+function score(P,ms,d){   // static value of each turn for P (a turn that leaves the opponent stuck ends the game)
+  for(var i=0;i<ms.length;i++){var m=ms[i];m.v=hasTurn(m.st,m.pw,1-P)?ev(m.st,m.pw,P):termVal(m.st,P,d)}
+  ms.sort(function(a,b){return b.v-a.v});
+}
+var BEAM=[0,0,16,8,40],NOISE=[0,30,2,.5],MEDMS=2700;
+function nega(st,pw,P,d,al,be){
+  if(HDL&&Date.now()>HDL)throw HTO;
+  if(d===0)return ev(st,pw,P);
+  var ms=turns({st:st,pw:pw,turn:P},true),best=-1e9,i,v,m;
+  if(!ms.length)return termVal(st,P,d);
+  score(P,ms,d);
+  if(d===1||ms[0].v>=WIN)return ms[0].v;
+  if(ms.length>BEAM[3])ms.length=BEAM[3];
+  for(i=0;i<ms.length;i++){m=ms[i];
+    v=m.v>=WIN||m.v<=-WIN?m.v:-nega(m.st,m.pw,1-P,d-1,-be,-al);
+    if(v>best)best=v;if(best>al)al=best;if(al>=be)break}
+  return best;
+}
+function aiMove(s){
+  HT0=Date.now();
+  var ms=legal(s),lv=+$("level").value,P=s.turn,i,v,best,pick;
+  if(!ms.length)return null;
+  score(P,ms,9);
+  if(ms[0].v>=WIN)return ms[0];
+  for(i=0;i<ms.length;i++)ms[i].v+=Math.random()*NOISE[lv];
+  ms.sort(function(a,b){return b.v-a.v});
+  if(lv===1)return ms[0];
+  ms=ms.slice(0,lv===3?BEAM[4]:BEAM[2]);pick=ms[0];
+  HDL=HT0+(lv===3?hardMs():MEDMS);
+  var dmax=lv===3?12:3;
+  try{for(var d=1;d<=dmax;d++){   // iterative deepening over whole turns; a depth that runs out of time is dropped
+      if(d>1&&Date.now()-HT0>(HDL-HT0)/3)break;
+      best=-1e9;var bp=null;
+      for(i=0;i<ms.length;i++){var m=ms[i];
+        v=m.v>=WIN?m.v:-nega(m.st,m.pw,1-P,d,-1e9,1e9);v+=Math.random()*NOISE[lv]*.3;m.sv=v;
+        if(v>best){best=v;bp=m}}
+      pick=bp;ms.sort(function(a,b){return b.sv-a.sv});
+      if(best>=WIN)break}}
+  catch(e){if(e!==HTO)throw e}
+  HDL=0;
+  return pick;
+}
+var sim=null,LOCK=["mode","side","level","hardT","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast","cnt1","cnt2"];
+function runSim(){   // computer vs computer, to look for first/second-player advantage
+  if(sim){sim.stop=true;return}
+  var CAP=200,me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?2:+$("simR").value)),
+      done=0,w=[0,0,0],un=0,len=0,g=newState(),plies=0,lvName=$("level").options[$("level").selectedIndex].text,nm=GAME.sides.map(function(x){return x.name});
+  LOCK.forEach(function(i){$(i).disabled=true});
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function finish(stopped){
+    sim=null;$("sim").textContent="Simulation";
+    ["mode","new","simN","simR","cnt1","cnt2"].forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";
+    var mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games at "+lvName+" level (computer vs computer), first "+RND+" turns random. Average length "+(done?(len/done).toFixed(1):0)+" turns.\n"+
+      "First player ("+nm[0]+") won "+pc(w[0])+" ("+w[0]+" games, margin ±"+mg+" points at 95% confidence). Second player ("+nm[1]+") won "+pc(w[1])+" ("+w[1]+" games)."+(w[2]?" Draws: "+w[2]+".":"")+(un?" Unfinished after "+CAP+" turns: "+un+".":"");
+    render();
+  }
+  function stepSim(){
+    if(me.stop){finish(true);return}
+    var t0=Date.now(),m,ms;
+    while(Date.now()-t0<40){
+      if(g.w>=0||plies>=CAP){
+        if(g.w>=0){w[g.w]++;len+=plies}else un++;
+        done++;g=newState();plies=0;
+        if(done>=TOTALG){finish(false);return}
+        continue;
+      }
+      if(plies<RND){ms=legal(g);m=ms[Math.floor(Math.random()*ms.length)]}
+      else m=aiMove(g);
+      if(!m){g.w=result(g.st);continue}
+      g=apply(g,m);plies++;
+    }
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG;
+    setTimeout(stepSim,0);
+  }
+  stepSim();
+}
+window.__volterra={newState:newState,turns:turns,legal:legal,apply:apply,aiMove:aiMove,hasTurn:hasTurn,result:result,cleanup:cleanup,AIW:AIW,ev:ev};
+
+/* =============================== 3. INTERFACE =============================== */
+var hist,redo=[],view=null,over,busy,note="";   // view: null = live position, otherwise the index being reviewed
+var ui;   // this turn so far: pawn moved to (p), tower move done (tw), pawn selected (ps), tower selected (sel) and pieces to move (n)
+var GREEN="#2e9e4f",GOLD="#e0a800";
+function clearUI(){ui={p:-1,tw:null,ps:false,sel:-1,n:1}}
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}   // every position, including those that can still be redone
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";clearUI();render();
+}
+// Undo/Redo while reviewing: leave review and play on from the reviewed position (in computer mode, from the nearest position where it is the human's turn)
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if($("mode").value==="ai"){
+    j=k;while(j>=0&&j<Ln.length&&Ln[j].w<0&&Ln[j].turn!==+$("side").value)j+=dir;
+    if(j>=0&&j<Ln.length)k=j;
+  }
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";over=false;clearUI();render();maybeAI();
+}
+function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").value}
+function start(){
+  hist=[newState()];redo=[];view=null;note="";clearUI();$("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  $("gsub").textContent=GAME.subtitle();
+  render();maybeAI();
+}
+// the turn in progress: board and pawns as far as played, and what may be clicked next
+function turnInfo(s){
+  var all=turns(s,false),P=s.turn,r={st:s.st,pw:s.pw,P:P,all:all,pd:[],src:[],cnt:{},dst:[]},seenP={},seenS={};
+  var fit=all.filter(function(m){
+    if(ui.p>=0)return m.o===0&&m.p===ui.p;
+    if(ui.tw)return m.o===1&&m.f===ui.tw.f&&m.n===ui.tw.n&&m.t===ui.tw.t;
+    return true});
+  if(ui.p>=0){r.pw=s.pw.slice();r.pw[P]=ui.p}
+  if(ui.tw)r.st=moveTower(s.st,ui.tw.f,ui.tw.n,ui.tw.t);
+  fit.forEach(function(m){
+    if(!ui.tw&&ui.p<0&&m.o===0&&!seenP[m.p]){seenP[m.p]=1;r.pd.push(m.p)}
+    if(ui.tw&&!seenP[m.p]){seenP[m.p]=1;r.pd.push(m.p)}
+    if(!ui.tw&&(ui.p>=0||m.o===1)){if(!seenS[m.f]){seenS[m.f]=1;r.src.push(m.f);r.cnt[m.f]={}}r.cnt[m.f][m.n]=1}
+  });
+  if(ui.sel>=0&&r.cnt[ui.sel]){var dd={};fit.forEach(function(m){if(m.f===ui.sel&&m.n===ui.n&&!(m.o===0)===(ui.p<0)&&!dd[m.t]){dd[m.t]=1;r.dst.push(m.t)}})}
+  r.fit=fit;return r;
+}
+// isometric view: board point (px,py) on the table, rotated ROT quarter turns clockwise, raised z
+var ROT=0,ZH=.3,CS=.866;
+function rp(px,py){var w=W,hh=H,t;for(var i=0;i<ROT;i++){t=px;px=hh-py;py=t;t=w;w=hh;hh=t}return[px,py]}
+function pj(u,v,z){return[(u-v)*CS,(u+v)*.5-z]}
+function cellUV(c){var x=c%W,r=(c-x)/W;return rp(x+.5,r+.5)}
+function pts(a){return a.map(function(p){return p[0].toFixed(3)+","+p[1].toFixed(3)}).join(" ")}
+function dia(c,z,ins){var q=cellUV(c),d=.5-ins;return[pj(q[0]-d,q[1]-d,z),pj(q[0]+d,q[1]-d,z),pj(q[0]+d,q[1]+d,z),pj(q[0]-d,q[1]+d,z)]}
+function pawnSVG(P,X,Y){var z=GAME.sides[P];
+  return '<g transform="translate('+X.toFixed(3)+' '+Y.toFixed(3)+') scale(1.05)" pointer-events="none" stroke="'+z.line+'" stroke-width=".022" fill="url(#pg'+P+')">'+
+    '<ellipse cx="0" cy=".02" rx=".27" ry=".1" fill="#000" fill-opacity=".25" stroke="none"/>'+
+    '<path d="M-.26 0Q-.27 -.09 -.17 -.15Q-.09 -.21 -.085 -.42L.085 -.42Q.09 -.21 .17 -.15Q.27 -.09 .26 0Q.13 .07 0 .07Q-.13 .07 -.26 0Z"/>'+
+    '<ellipse cx="0" cy="-.43" rx=".15" ry=".05"/><circle cx="0" cy="-.6" r=".14"/></g>'}
+function render(){
+  var br=browsing(),s=shown(),sd=GAME.sides,h=[],P=s.turn,i,c,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,
+      HL=$("showHL").checked,canAct=!br&&s.w<0&&humanTurn()&&!busy&&!sim,mv=s.mv,inf=canAct?turnInfo(s):null,
+      st=inf?inf.st:s.st,pw=inf?inf.pw:s.pw,pend=canAct&&(ui.p>=0||!!ui.tw);
+  over=s.w>=0;
+  // view box: the board's corners and every stack (at least 3 pieces high, plus a pawn)
+  var mh=3,x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;for(c=0;c<NC;c++)mh=Math.max(mh,st[c].length);
+  [[-.8,-.8],[W+.8,-.8],[W+.8,H+.8],[-.8,H+.8]].forEach(function(q){var u=rp(q[0],q[1]);[0,mh*ZH+.9].forEach(function(z){var p=pj(u[0],u[1],z);
+    x0=Math.min(x0,p[0]);x1=Math.max(x1,p[0]);y0=Math.min(y0,p[1]);y1=Math.max(y1,p[1])})});
+  (function(){var ys=[];[[0,0],[W,0],[W,H],[0,H]].forEach(function(q){var u=rp(q[0],q[1]);ys.push(pj(u[0],u[1],0)[1])});y0=Math.min.apply(null,ys)-mh*ZH-1;y1=Math.max.apply(null,ys)+.7})();
+  h.push('<svg viewBox="'+(x0-.1).toFixed(2)+' '+y0.toFixed(2)+' '+(x1-x0+.2).toFixed(2)+' '+(y1-y0).toFixed(2)+'" role="img" aria-label="Volterra board">');
+  h.push('<defs>'+[0,1].map(function(k){return'<radialGradient id="pg'+k+'" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="'+sd[k].pawnHi+'"/><stop offset="1" stop-color="'+sd[k].pawn+'"/></radialGradient>'}).join("")+'</defs>');
+  (function(){var a=[[-.15,-.15],[W+.15,-.15],[W+.15,H+.15],[-.15,H+.15]].map(function(q){var u=rp(q[0],q[1]);return pj(u[0],u[1],0)});
+    h.push('<polygon points="'+pts(a)+'" fill="var(--cell)" stroke="var(--edge)" stroke-width=".03" stroke-linejoin="round"/>')})();
+  (function(){   // coordinates on all four sides: letters for columns, numbers for ranks
+    function lab(bx,by,t){var u=rp(bx,by),p=pj(u[0],u[1],0);h.push('<text x="'+p[0].toFixed(3)+'" y="'+p[1].toFixed(3)+'" font-size=".3" text-anchor="middle" dominant-baseline="central" fill="var(--mute)" pointer-events="none">'+t+'</text>')}
+    for(var x=0;x<W;x++){var L=String.fromCharCode(97+x);lab(x+.5,H+.45,L);lab(x+.5,-.45,L)}
+    for(var r=0;r<H;r++){lab(-.45,r+.5,H-r);lab(W+.45,r+.5,H-r)}
+  })();
+  function face(c,z,stroke,w,dash){return '<polygon points="'+pts(dia(c,z,.1))+'" fill="none" stroke="'+stroke+'" stroke-width="'+w+'" stroke-linejoin="round"'+(dash?' stroke-dasharray="'+dash+'"':'')+' pointer-events="none"/>'}
+  function ell(c,z,rx,col,w,dash){var q=cellUV(c),p=pj(q[0],q[1],z);return '<ellipse cx="'+p[0].toFixed(3)+'" cy="'+(p[1]+.02).toFixed(3)+'" rx="'+rx+'" ry="'+(rx*.55).toFixed(3)+'" fill="none" stroke="'+col+'" stroke-width="'+w+'"'+(dash?' stroke-dasharray="'+dash+'"':'')+' pointer-events="none"/>'}
+  var tgt={},src={},showLast=HL&&mv&&!pend,order=[];
+  if(inf){inf.dst.forEach(function(c){tgt[c]=1});if(ui.ps||ui.tw)inf.pd.forEach(function(c){tgt[c]=1});inf.src.forEach(function(c){src[c]=1})}
+  for(c=0;c<NC;c++)order.push(c);
+  order.sort(function(a,b){var p=cellUV(a),q=cellUV(b);return p[0]+p[1]-q[0]-q[1]});   // back to front
+  order.forEach(function(c){var T=st[c],hh=T.length,zt=hh*ZH,q=cellUV(c),u0=q[0]-.5,u1=q[0]+.5,v0=q[1]-.5,v1=q[1]+.5;
+    if(!hh)h.push('<polygon points="'+pts(dia(c,0,.04))+'" fill="#000" fill-opacity=".07" pointer-events="none"/>');
+    for(var k=0;k<hh;k++){var z=sd[T[k]],za=k*ZH,zb=za+ZH;
+      h.push('<polygon points="'+pts([pj(u1,v0,zb),pj(u1,v1,zb),pj(u1,v1,za),pj(u1,v0,za)])+'" fill="'+z.sideR+'" stroke="#3a2412" stroke-width=".02" stroke-linejoin="round" pointer-events="none"/>');
+      h.push('<polygon points="'+pts([pj(u0,v1,zb),pj(u1,v1,zb),pj(u1,v1,za),pj(u0,v1,za)])+'" fill="'+z.front+'" stroke="#3a2412" stroke-width=".02" stroke-linejoin="round" pointer-events="none"/>');
+      h.push('<polygon points="'+pts([pj(u0,v0,zb),pj(u1,v0,zb),pj(u1,v1,zb),pj(u0,v1,zb)])+'" fill="'+z.top+'" stroke="#3a2412" stroke-width=".02" stroke-linejoin="round" pointer-events="none"/>')}
+    if(showLast){
+      if(c===mv.f)h.push(face(c,zt,GOLD,.06,".1 .07"));
+      if(c===mv.t)h.push(face(c,zt,GOLD,.07));
+      if(mv.rm.indexOf(c)>=0){var A=dia(c,0,.25);h.push('<path d="M'+A[0]+'L'+A[2]+'M'+A[1]+'L'+A[3]+'" stroke="'+GOLD+'" stroke-width=".07" stroke-dasharray=".08 .05" pointer-events="none"/>')}
+      if(c===mv.from&&pw[mv.by]!==c)h.push(ell(c,zt,.3,GOLD,.05,".08 .06"));
+    }
+    if(HL&&inf&&src[c])h.push(face(c,zt,GREEN,ui.sel===c?.09:.045));
+    if(HL&&inf&&ui.tw&&c===ui.tw.t)h.push(face(c,zt,GREEN,.06,".12 .06"));
+    if(HL&&hh>1){var B=pj(q[0]-.3,q[1]-.3,zt);h.push('<text x="'+B[0].toFixed(3)+'" y="'+B[1].toFixed(3)+'" font-size=".22" font-weight="700" text-anchor="middle" dominant-baseline="central" fill="'+(top(T)?"#5a3c1c":"#f4e6d0")+'" pointer-events="none">'+hh+'</text>')}
+    for(var Q=0;Q<2;Q++)if(pw[Q]===c){var pc=pj(q[0],q[1],zt);
+      if(showLast&&mv.by===Q&&mv.p===c)h.push(ell(c,zt,.34,GOLD,.07));
+      if(HL&&inf&&Q===P&&ui.p<0&&!ui.tw&&inf.pd.length)h.push(ell(c,zt,.34,GREEN,ui.ps?.09:.05));
+      h.push(pawnSVG(Q,pc[0],pc[1]+.02))}
+    if(HL&&tgt[c]){var on=pw[0]===c||pw[1]===c,D=pj(q[0],q[1],zt);h.push('<circle cx="'+D[0].toFixed(3)+'" cy="'+(D[1]-(on?.85:0)).toFixed(3)+'" r=".1" fill="'+GREEN+'" stroke="#0b4f2a" stroke-width=".02" pointer-events="none"/>')}
+    if(canAct)h.push('<polygon class="hit" data-i="'+c+'" points="'+pts(hh?[pj(u0,v0,zt),pj(u1,v0,zt),pj(u1,v0,0),pj(u1,v1,0),pj(u0,v1,0),pj(u0,v1,zt)]:dia(c,0,0))+'" fill="#000" fill-opacity="0"/>');
+  });
+  h.push('</svg>');
+  $("board").innerHTML=h.join("");
+  var names=sd.map(function(x){return x.name}),stx;
+  for(i=0;i<2;i++){var t=GAME.stats(s,i);$("s"+i).textContent=t.big;$("d"+i).textContent=t.text;
+    $("p"+i).className="pl"+(!over&&s.turn===i?" on":"")}
+  if(br)stx="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)stx=s.w===2?"Game over: draw.":"Game over: "+names[s.w]+" wins with the higher tower.";
+  else if(!humanTurn())stx=names[P]+" to move (computer thinking…)";
+  else if(ui.p>=0)stx=names[P]+": now move the top piece or top two pieces of one of your towers next to your pawn.";
+  else if(ui.tw)stx=names[P]+": now move your pawn onto a neighbouring tower of your colour.";
+  else stx=names[P]+" to move: move your pawn and one of your towers, in either order.";
+  $("status").textContent=stx;
+  var two=inf&&ui.sel>=0&&inf.cnt[ui.sel]&&inf.cnt[ui.sel][1]&&inf.cnt[ui.sel][2];
+  $("stepbar").style.display=two?"":"none";
+  if(two){$("cnt1").className="ctl"+(ui.n===1?" primary":"");$("cnt2").className="ctl"+(ui.n===2?" primary":"")}
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("undo").disabled=lock||!(br||hist.length>=2||pend||ui.sel>=0||ui.ps);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT;
+}
+function play(ns){hist.push(ns);redo=[];note="";clearUI();render();maybeAI()}
+function click(c){
+  if(over||busy||browsing()||!humanTurn())return;
+  var s=cur(),inf=turnInfo(s),P=s.turn,st=inf.st,pw=inf.pw,m;note="";
+  if(ui.tw){   // second action: the pawn
+    if(inf.pd.indexOf(c)>=0){m=inf.fit.filter(function(x){return x.p===c})[0];play(apply(s,m));return}
+    note=pw[P]===c?"Click a green dot to move your pawn.":!st[c].length?"Pawns cannot move onto an empty square.":c===pw[1-P]?"That square has the other pawn.":
+      N8[pw[P]].indexOf(c)<0?"The pawn moves only to a neighbouring tower.":"Your pawn can only move onto a tower of your own colour.";
+    render();return;
+  }
+  if(c===pw[P]&&ui.p<0){
+    if(inf.pd.length){ui.ps=!ui.ps;ui.sel=-1}else note="Your pawn has no move from here that still leaves a tower move.";
+    render();return;
+  }
+  if(ui.sel>=0&&inf.dst.indexOf(c)>=0){   // complete a tower move
+    if(ui.p>=0){m=inf.fit.filter(function(x){return x.f===ui.sel&&x.n===ui.n&&x.t===c})[0];play(apply(s,m));return}
+    ui.tw={f:ui.sel,n:ui.n,t:c};ui.sel=-1;ui.ps=false;
+    inf=turnInfo(s);
+    if(inf.pd.length===1){m=inf.fit.filter(function(x){return x.p===inf.pd[0]})[0];note="";play(apply(s,m));return}
+    render();return;
+  }
+  if(ui.ps&&inf.pd.indexOf(c)>=0||ui.p<0&&!ui.ps&&ui.sel<0&&inf.pd.indexOf(c)>=0&&!inf.cnt[c]){   // move the pawn first
+    ui.p=c;ui.ps=false;ui.sel=-1;render();return;
+  }
+  if(inf.cnt[c]){   // select (or switch) a tower
+    if(ui.sel===c){if(inf.cnt[c][1]&&inf.cnt[c][2])ui.n=3-ui.n}
+    else{ui.sel=c;ui.n=inf.cnt[c][1]?1:2}
+    ui.ps=false;render();return;
+  }
+  var T=st[c];
+  if(ui.sel>=0)note=!T.length?"Pieces cannot go onto an empty square.":c===pw[0]||c===pw[1]?"Pieces cannot go onto a tower with a pawn.":N8[pw[P]].indexOf(c)<0?"Pieces go only onto a neighbouring tower of your pawn.":"That move would leave you no pawn move to finish the turn.";
+  else if(ui.ps)note=!T.length?"Pawns cannot move onto an empty square.":N8[pw[P]].indexOf(c)<0?"The pawn moves only to a neighbouring tower.":top(T)!==P?"Your pawn can only move onto a tower of your own colour.":"That pawn move would leave you no tower move.";
+  else if(!T.length)note="That square is empty.";
+  else if(top(T)!==P)note="That tower belongs to "+nameOf(top(T))+".";
+  else if(N8[pw[P]].indexOf(c)<0)note=ui.p>=0?"Only towers next to your pawn can be moved.":"Only towers next to your pawn can be moved (or click your pawn to move it first).";
+  else if(!free(st,c))note="That tower has no free side: every side touches another tower.";
+  else note="Moving that tower leaves no way to finish the turn.";
+  render();
+}
+function maybeAI(){
+  if(over||$("mode").value!=="ai"||cur().turn===+$("side").value)return;
+  busy=true;render();
+  setTimeout(function(){
+    var c=cur(),m=aiMove(c);busy=false;
+    if(m){hist.push(apply(c,m));redo=[]}
+    render();maybeAI();
+  },60);
+}
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+function li(x){return"<li>"+(typeof x==="string"?x:x.t+"<ul>"+x.sub.map(li).join("")+"</ul>")+"</li>"}
+$("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+$("side").innerHTML=GAME.sides.map(function(x,i){return'<option value="'+i+'">You are '+x.name+(i?"":" (first)")+'</option>'}).join("");
+for(var i=0;i<2;i++)$("n"+i).textContent=GAME.sides[i].name;
+$("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
+$("new").onclick=start;$("sim").onclick=runSim;$("showHL").onchange=render;
+window.__volterra.cur=function(){return cur()};
+$("rot").onclick=function(){ROT=(ROT+1)%4;render()};
+$("cnt1").onclick=function(){if(ui.sel>=0){ui.n=1;render()}};
+$("cnt2").onclick=function(){if(ui.sel>=0){ui.n=2;render()}};
+$("mode").onchange=$("side").onchange=start;
+function aiSide(){return $("mode").value==="ai"&&cur().turn!==+$("side").value}
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  clearUI();hist.push(redo.pop());
+  while(redo.length&&aiSide())hist.push(redo.pop());
+  note="";render();
+};
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(ui.p>=0||ui.tw||ui.sel>=0||ui.ps){clearUI();note="";render();return}   // first take back the half-made turn
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;note="";clearUI();render();maybeAI();
+};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+start();
+})();
+
+document.getElementById("hardT").onchange=function(){this.value=hardSecs()};
+</script>
+</body>
+</html>
