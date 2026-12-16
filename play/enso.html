@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Enso</title>
+<meta name="claude:search" content="Enso is an abstract strategy board game for two players by Dieter Stein (2026), played in the browser against other people or the computer at Easy, Medium or Hard level. Move stones in straight lines on a 6×6 board; a stone next to an enemy must capture, a stone next only to friends must move next to an enemy or into the open, and the first player with a stone surrounded by eight empty squares wins. The page shows the rules, board coordinates, move history with undo and redo, and a computer-vs-computer simulation tool.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--cell:#dfe3cf;--edge:#b9bfa3;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1080px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:860px){.layout{grid-template-columns:minmax(0,600px) minmax(300px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:100%;max-width:600px;margin:0 auto;touch-action:manipulation}
+#board .sl{cursor:pointer}
+#board .sl .pv{opacity:0;transition:opacity .08s}
+#board .sl:hover .pv{opacity:.55}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend" id="legend"></p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <label class="f" title="Maximum thinking time per move for the Hard level, 1 to 60 seconds">Hard time (s) <input id="hardT" type="number" min="1" max="60" step="1" value="5"></label>
+  <select id="side" aria-label="Your side"></select>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+</div>
+<div class="bar">
+  <label class="f"><input type="checkbox" id="showHL" checked> Show highlights</label>
+  <label class="f"><input type="checkbox" id="showCO"> Show coordinates</label>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="status" aria-live="polite"></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening moves <input id="simR" type="number" min="0" max="20" value="4"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+// the Hard level's thinking time comes from the "Hard time (s)" box: 1 to 60 seconds (an empty or invalid box means 5)
+function hardSecs(){var e=typeof document!=="undefined"&&document.getElementById("hardT"),v=e?parseFloat(e.value):5;if(!isFinite(v))v=5;return Math.max(1,Math.min(60,v))}
+function hardMs(){return hardSecs()*1000-300}   // 0.3 s kept back for drawing the move
+
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - Enso rules: 6x6 board, straight-line moves, capture duty next to enemies, Enso stones
+   2. ENGINE           - alpha-beta with iterative deepening, transposition table and capture search, simulations
+   3. INTERFACE        - SVG board (green squares, flat disks), select-and-move clicks, orange move arrows, controls
+   Board: p = y*6 + x, y = 0 is the top row (row 6 on the labels). A square holds 0 when empty, 1 for a black stone,
+   2 for a white stone. Side index 0 is Black (colour 1) and moves first; side index 1 is White (colour 2).
+   A move is {f: from, t: to}; a capture when t holds an enemy stone.
+   A state is {b, turn (side index to move), n: moves played, mv, cap (a stone was captured), prev,
+   h1/h2: position hash, w: winner side index, 2 = draw, -1 = going on, ens: Enso squares at the end, evt: text}.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var N=6,NN=36,NB=[],RAYS=[],INT=new Uint8Array(NN),Z1=new Int32Array(2*NN),Z2=new Int32Array(2*NN),ZS1=0x2f6b3a91,ZS2=0x5c1e77d3;
+var SETUP=["BBBWWW","BBBWWW","BB..WW","WW..BB","WWWBBB","WWWBBB"];
+var GAME={
+  title:"Enso",
+  subtitle:"Dieter Stein’s game of capture and isolation (2026). 6×6 board, 16 stones each, Black moves first. Win by leaving one of your stones surrounded by eight empty squares. Official rules are spielstein.com.",
+  sides:[{name:"Black",fill:"#221816",stroke:"#221816"},{name:"White",fill:"#ffffff",stroke:"#221816"}],
+  rules:[
+  {h:"Board and stones",items:[
+    "A 6×6 board and 16 black and 16 white stones, set up as shown when the game starts: each player has a block of stones in two opposite corners, and the four centre squares are empty.",
+    "<b>Adjacent</b> always means next to in any of the eight directions: vertically, horizontally or diagonally."]},
+  {h:"Play",items:[
+    "Black moves first, then turns alternate. On your turn you must move one of your stones.",
+    "A stone moves any number of empty squares in a straight line, vertically, horizontally or diagonally. It cannot jump over other stones.",
+    "What a stone may do depends on its neighbours at the start of the turn:",
+    {t:"",sub:[
+      "<b>Adjacent to at least one enemy stone:</b> the stone must capture. It moves along a line to the square of the first enemy stone it meets and replaces it, as in chess. The captured stone may be farther away than the adjacent one.",
+      "<b>Adjacent only to friendly stones:</b> the stone may not capture. It must end its move on a square that is adjacent to an enemy stone, or on a square adjacent to no stone at all (the square it left does not count).",
+      "<b>Adjacent to no stone:</b> the stone cannot move."]}]},
+  {h:"End of the game",items:[
+    "An <b>Enso</b> stone is a stone surrounded by eight empty squares, so only a stone on the darker centre 4×4 area can be one. A player with an Enso stone wins at once, even if the opponent’s move created it.",
+    "If a move gives both players an Enso stone, the player who made the move wins.",
+    "A player who cannot move on their turn loses.",
+    "The rules have no draw. So that a game cannot go on for ever, this page calls a draw when the same position comes up for the third time with the same player to move."]}],
+  stats:function(s,i){var n=0;for(var p=0;p<NN;p++)if(s.b[p]===i+1)n++;return{big:n,text:"stones"}},
+  describe:function(s){return s.evt||""}
+};
+function build(){
+  var p,x,y,d,X,Y,R,DX=[1,1,0,-1,-1,-1,0,1],DY=[0,1,1,1,0,-1,-1,-1];
+  for(p=0;p<NN;p++){x=p%N;y=(p-x)/N;NB[p]=[];RAYS[p]=[];INT[p]=x>0&&y>0&&x<N-1&&y<N-1?1:0;
+    for(d=0;d<8;d++){X=x+DX[d];Y=y+DY[d];if(X>=0&&Y>=0&&X<N&&Y<N)NB[p].push(Y*N+X);
+      R=[];X=x+DX[d];Y=y+DY[d];while(X>=0&&Y>=0&&X<N&&Y<N){R.push(Y*N+X);X+=DX[d];Y+=DY[d]}
+      if(R.length)RAYS[p].push(R)}}
+  for(p=0;p<2*NN;p++){Z1[p]=(Math.random()*4294967296)|0;Z2[p]=(Math.random()*4294967296)|0}}
+function cn(p){var x=p%N;return String.fromCharCode(97+x)+(N-(p-x)/N)}
+// all moves of colour c on board b, written into out as f*36+t; returns how many
+function gen(b,c,out,capsOnly){
+  var o=3-c,n=0,p,i,q,L,adjO,adjF,d,R,k,t,M,j,u,hasO,hasA,RP;
+  for(p=0;p<NN;p++){
+    if(b[p]!==c)continue;
+    L=NB[p];adjO=false;adjF=false;
+    for(i=0;i<L.length;i++){q=b[L[i]];if(q===o){adjO=true;break}if(q===c)adjF=true}
+    RP=RAYS[p];
+    if(adjO){for(d=0;d<RP.length;d++){R=RP[d];for(k=0;k<R.length;k++){t=R[k];if(b[t]){if(b[t]===o)out[n++]=p*NN+t;break}}}}
+    else if(adjF&&!capsOnly){for(d=0;d<RP.length;d++){R=RP[d];
+      for(k=0;k<R.length;k++){t=R[k];if(b[t])break;
+        M=NB[t];hasO=false;hasA=false;
+        for(j=0;j<M.length;j++){u=M[j];if(u===p||!b[u])continue;hasA=true;if(b[u]===o){hasO=true;break}}
+        if(hasO||!hasA)out[n++]=p*NN+t}}}}
+  return n}
+function isEnso(b,q){if(!INT[q]||!b[q])return false;var L=NB[q];for(var i=0;i<8;i++)if(b[L[i]])return false;return true}
+// after colour c moved f -> t: 1 if c now has an Enso stone, -1 if only the opponent has one, 0 otherwise.
+// Only the moved stone and the neighbours of the vacated square can have become Enso stones.
+function ensoAfter(b,f,t,c){var r=0,L=NB[f],i,q;
+  if(isEnso(b,t))return 1;
+  for(i=0;i<L.length;i++){q=L[i];if(isEnso(b,q)){if(b[q]===c)return 1;r=-1}}
+  return r}
+function ensoList(b){var r=[];for(var p=0;p<NN;p++)if(isEnso(b,p))r.push(p);return r}
+var MV0=new Int32Array(512);
+function legal(s){var n=gen(s.b,s.turn+1,MV0),r=[],i;for(i=0;i<n;i++)r.push({f:(MV0[i]/NN)|0,t:MV0[i]%NN});return r}
+function hasMove(b,c){return gen(b,c,MV0)>0}
+function hash(s){var a=s.turn?ZS1:0,c=s.turn?ZS2:0,p;
+  for(p=0;p<NN;p++)if(s.b[p]){a^=Z1[2*p+s.b[p]-1];c^=Z2[2*p+s.b[p]-1]}
+  s.h1=a;s.h2=c}
+function sameBoard(a,b){for(var i=0;i<NN;i++)if(a[i]!==b[i])return false;return true}
+function newState(){var b=new Uint8Array(NN),p,ch;
+  for(p=0;p<NN;p++){ch=SETUP[(p/N)|0][p%N];b[p]=ch==="B"?1:ch==="W"?2:0}
+  var s={b:b,turn:0,n:0,mv:null,cap:false,prev:null,w:-1,ens:[],evt:""};hash(s);return s}
+// a move in the real game (must be legal): checks the end of the game and writes the description
+function doMove(s,m){
+  var b=s.b.slice(),c=s.turn+1,sd=GAME.sides,nm=sd[s.turn].name,on=sd[1-s.turn].name,cap=b[m.t]!==0,e,k,t,ns;
+  b[m.t]=c;b[m.f]=0;
+  ns={b:b,turn:1-s.turn,n:s.n+1,mv:{f:m.f,t:m.t},cap:cap,prev:s,w:-1,ens:[],evt:""};hash(ns);
+  ns.evt=nm+(cap?" captured on "+cn(m.t)+" with the stone from "+cn(m.f):" moved "+cn(m.f)+"–"+cn(m.t))+".";
+  e=ensoAfter(b,m.f,m.t,c);
+  if(e){ns.ens=ensoList(b);ns.w=e>0?s.turn:1-s.turn;
+    ns.evt+=e>0?" "+nm+" has an Enso stone ("+ns.ens.filter(function(q){return b[q]===c}).map(cn).join(", ")+") and wins!"
+               :" That leaves "+on+" with an Enso stone ("+ns.ens.map(cn).join(", ")+"), so "+on+" wins!";
+    return ns}
+  for(k=0,t=s;t;t=t.prev)if(t.turn===ns.turn&&t.h1===ns.h1&&t.h2===ns.h2&&sameBoard(t.b,b))k++;
+  if(k>=2){ns.w=2;ns.evt+=" This position has now come up three times with "+on+" to move: the game is a draw.";return ns}
+  if(!hasMove(b,3-c)){ns.w=s.turn;ns.evt+=" "+on+" cannot move, so "+nm+" wins!"}
+  return ns}
+
+/* ================================ 2. ENGINE ================================ */
+/* Negamax alpha-beta on one shared board with make/unmake, iterative deepening, a transposition table and a short
+   capture-only search at the leaves. The evaluation counts stones (100 each), mobility (4 per legal move) and
+   near-Enso stones on the centre 4×4 (a stone with only one or two occupied neighbours is close to becoming one). */
+var WIN=100000,INF=1e9,B=new Uint8Array(NN),H1=0,H2=0,NODES=0,DL=0,TO={},MAXP=64;
+var MVS=[],SCS=[];for(var _i=0;_i<MAXP+12;_i++){MVS.push(new Int32Array(400));SCS.push(new Float64Array(400))}
+var TB=18,TM=(1<<TB)-1,TK=new Int32Array(1<<TB),TC=new Int32Array(1<<TB),TD=new Int8Array(1<<TB),TF=new Int8Array(1<<TB),TS=new Int32Array(1<<TB),TBM=new Int32Array(1<<TB);
+var HIS=new Int32Array(NN*NN),EB=new Int32Array(400),EW=new Int32Array(400);
+function mkMove(f,t,c){var k=B[t];
+  if(k){H1^=Z1[2*t+k-1];H2^=Z2[2*t+k-1]}
+  H1^=Z1[2*f+c-1]^Z1[2*t+c-1]^ZS1;H2^=Z2[2*f+c-1]^Z2[2*t+c-1]^ZS2;
+  B[t]=c;B[f]=0;return k}
+function unMove(f,t,c,k){B[f]=c;B[t]=k;
+  H1^=Z1[2*f+c-1]^Z1[2*t+c-1]^ZS1;H2^=Z2[2*f+c-1]^Z2[2*t+c-1]^ZS2;
+  if(k){H1^=Z1[2*t+k-1];H2^=Z2[2*t+k-1]}}
+function evalB(c,ply){   // value for colour c, to move
+  var o=3-c,mc=gen(B,c,EB),mo,p,n=[0,0,0],th=[0,0,0],L,i,k;
+  if(!mc)return -WIN+ply;
+  mo=gen(B,o,EW);
+  for(p=0;p<NN;p++)if(B[p]){n[B[p]]++;
+    if(INT[p]){L=NB[p];k=0;for(i=0;i<8;i++)if(B[L[i]])k++;th[B[p]]+=k===1?30:k===2?10:k===3?3:0}}
+  return 100*(n[c]-n[o])+4*(mc-mo)+th[c]-th[o]+8}
+function qs(al,be,ply,c,qd){
+  if((++NODES&1023)===0&&DL&&Date.now()>DL)throw TO;
+  var sp=evalB(c,ply),n,i,m,f,t,k,e,v,mv;
+  if(sp<=-WIN+MAXP*2||qd<=0||ply>=MAXP)return sp;
+  if(sp>=be)return sp;if(sp>al)al=sp;
+  mv=MVS[ply];n=gen(B,c,mv,true);
+  for(i=0;i<n;i++){m=mv[i];f=(m/NN)|0;t=m%NN;
+    k=mkMove(f,t,c);e=ensoAfter(B,f,t,c);
+    try{v=e>0?WIN-ply-1:e<0?-(WIN-ply-1):-qs(-be,-al,ply+1,3-c,qd-1)}
+    finally{unMove(f,t,c,k)}
+    if(v>sp){sp=v;if(v>al)al=v;if(al>=be)break}}
+  return sp}
+function search(d,al,be,ply,c){
+  if((++NODES&1023)===0&&DL&&Date.now()>DL)throw TO;
+  if(d<=0||ply>=MAXP)return qs(al,be,ply,c,3);
+  var idx=H1&TM,tm=-1,a0=al,mv,sc,n,i,j,m,f,t,k,e,v,best=-INF,bm=-1,bi,tmp;
+  if(TK[idx]===H1&&TC[idx]===H2){tm=TBM[idx];
+    if(TD[idx]>=d){v=TS[idx];
+      if(TF[idx]===0)return v;if(TF[idx]===1&&v>=be)return v;if(TF[idx]===2&&v<=al)return v}}
+  mv=MVS[ply];sc=SCS[ply];n=gen(B,c,mv);
+  if(!n)return -WIN+ply;
+  for(i=0;i<n;i++){m=mv[i];sc[i]=m===tm?1e9:(B[m%NN]?1e6:0)+HIS[m]}
+  for(i=0;i<n;i++){
+    bi=i;for(j=i+1;j<n;j++)if(sc[j]>sc[bi])bi=j;
+    if(bi!==i){tmp=mv[i];mv[i]=mv[bi];mv[bi]=tmp;tmp=sc[i];sc[i]=sc[bi];sc[bi]=tmp}
+    m=mv[i];f=(m/NN)|0;t=m%NN;
+    k=mkMove(f,t,c);e=ensoAfter(B,f,t,c);
+    try{v=e>0?WIN-ply-1:e<0?-(WIN-ply-1):-search(d-1,-be,-al,ply+1,3-c)}
+    finally{unMove(f,t,c,k)}
+    if(v>best){best=v;bm=m;if(v>al)al=v;if(al>=be){if(!k)HIS[m]+=d*d;break}}}
+  TK[idx]=H1;TC[idx]=H2;TD[idx]=d;TS[idx]=best;TBM[idx]=bm;TF[idx]=best<=a0?2:best>=be?1:0;
+  return best}
+var NOISE=[0,90,12,1];
+// returns the move chosen by the computer, {f,t} (the game must not be over)
+function aiMove(s,lv){
+  var T0=Date.now(),c=s.turn+1,L=legal(s),R,i,d,v,al,best,pick,dmax,T,nz=NOISE[lv],k,e;
+  if(!L.length)return null;
+  if(L.length===1)return L[0];
+  B.set(s.b);H1=s.h1;H2=s.h2;NODES=0;HIS.fill(0);
+  R=L.map(function(m){return{m:m,v:0,r:Math.random()*nz}});
+  dmax=lv===1?2:lv===2?5:40;T=lv===1?1000:lv===2?2700:hardMs();
+  DL=T0+T;pick=R[0];
+  try{for(d=1;d<=dmax;d++){
+      al=-INF;best=null;
+      for(i=0;i<R.length;i++){
+        k=mkMove(R[i].m.f,R[i].m.t,c);e=ensoAfter(B,R[i].m.f,R[i].m.t,c);
+        try{v=e>0?WIN-1:e<0?-(WIN-1):lv<3?-search(d-1,-INF,INF,1,3-c):-search(d-1,-INF,-al+(nz||0),1,3-c)}
+        finally{unMove(R[i].m.f,R[i].m.t,c,k)}
+        R[i].v=v+R[i].r;
+        if(!best||R[i].v>best.v){best=R[i];if(v>al)al=v}}
+      pick=best;
+      R.sort(function(a,z){return z.v-a.v});
+      if(Math.abs(best.v)>=WIN-MAXP*2)break;   // a forced win or loss has been found
+      if(Date.now()-T0>T/3)break}}            // the next depth would not finish in time
+  catch(x){if(x!==TO)throw x}
+  DL=0;return pick.m}
+function randMove(s){var L=legal(s);return L[Math.floor(Math.random()*L.length)]}
+var sim=null,LOCK=["mode","side","level","hardT","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast"];
+function runSim(){   // computer vs computer, to look for first/second-player advantage
+  if(sim){sim.stop=true;return}
+  var CAP=300,me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
+      lv=+$("level").value,done=0,w=[0,0,0],un=0,len=0,g=newState(),plies=0,lvName=$("level").options[$("level").selectedIndex].text,nm=GAME.sides.map(function(x){return x.name});
+  LOCK.forEach(function(i){$(i).disabled=true});
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function finish(stopped){
+    sim=null;$("sim").textContent="Simulation";
+    ["mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";
+    var mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games at "+lvName+" level (computer vs computer), first "+RND+" moves random.\n"+
+      "First player ("+nm[0]+") won "+pc(w[0])+" ("+w[0]+" games, margin ±"+mg+" points at 95% confidence). Second player ("+nm[1]+") won "+pc(w[1])+" ("+w[1]+" games)."+(w[2]?" Draws: "+w[2]+".":"")+(un?" Unfinished after "+CAP+" moves: "+un+".":"")+
+      "\nAverage length: "+(done?(len/done).toFixed(1):"n/a")+" moves.";
+    render()}
+  function stepSim(){
+    if(me.stop){finish(true);return}
+    var t0=Date.now(),m;
+    while(Date.now()-t0<40){
+      if(g.w>=0||plies>=CAP){
+        if(g.w>=0)w[g.w]++;else un++;
+        len+=plies;done++;g=newState();plies=0;
+        if(done>=TOTALG){finish(false);return}
+        continue}
+      m=plies<RND?randMove(g):aiMove(g,lv);
+      if(!m){g.w=1-g.turn;continue}
+      g=doMove(g,m);plies++}
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG;
+    setTimeout(stepSim,0)}
+  stepSim()}
+if(typeof document==="undefined"){build();globalThis.EN={newState:newState,doMove:doMove,legal:legal,aiMove:aiMove,randMove:randMove,cn:cn,ensoList:ensoList,gen:gen};return}
+
+/* =============================== 3. INTERFACE =============================== */
+var hist,redo=[],view=null,over,busy,note="",sel=-1;   // view: null = live position, otherwise the index being reviewed
+var GOLD="#e0a800",ARW="#E87524",ENS="#d7262e",SR=.42;
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}   // every position, including those that can still be redone
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";sel=-1;render()}
+// Undo/Redo while reviewing: leave review and play on from the reviewed position (in computer mode, from the nearest position where it is the human's turn)
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if($("mode").value==="ai"){
+    j=k;while(j>=0&&j<Ln.length&&Ln[j].w<0&&Ln[j].turn!==+$("side").value)j+=dir;
+    if(j>=0&&j<Ln.length)k=j}
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";sel=-1;over=false;render();maybeAI()}
+function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").value}
+function start(){
+  hist=[newState()];redo=[];view=null;note="";sel=-1;$("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI()}
+function XX(p){return p%N}
+function YY(p){return(p-p%N)/N}
+function arrow(f,t,op,cls){   // straight arrow from the centre of f to the edge of the stone on t
+  var x1=XX(f)+.5,y1=YY(f)+.5,x2=XX(t)+.5,y2=YY(t)+.5,dx=x2-x1,dy=y2-y1,l=Math.sqrt(dx*dx+dy*dy),ux=dx/l,uy=dy/l,
+      ex=x2-ux*(SR-.02),ey=y2-uy*(SR-.02),hl=.3,hw=.17,bx=ex-ux*hl,by=ey-uy*hl,sx=x1+ux*.08,sy=y1+uy*.08;
+  return'<g'+(cls?' class="'+cls+'"':'')+' pointer-events="none" opacity="'+op+'"><line x1="'+sx+'" y1="'+sy+'" x2="'+bx+'" y2="'+by+'" stroke="'+ARW+'" stroke-width=".11" stroke-linecap="round"/>'+
+    '<polygon points="'+ex+','+ey+' '+(bx-uy*hw)+','+(by+ux*hw)+' '+(bx+uy*hw)+','+(by-ux*hw)+'" fill="'+ARW+'"/>'+
+    '<circle cx="'+x1+'" cy="'+y1+'" r=".09" fill="'+ARW+'"/></g>'}
+function disk(p,c){var sd=GAME.sides[c-1];
+  return'<circle cx="'+(XX(p)+.5)+'" cy="'+(YY(p)+.5)+'" r="'+SR+'" fill="'+sd.fill+'" stroke="'+sd.stroke+'" stroke-width="'+(c===2?.045:.02)+'" pointer-events="none"/>'}
+function render(){
+  var br=browsing(),s=shown(),sd=GAME.sides,h=[],P=s.turn,p,i,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,
+      HL=$("showHL").checked,CO=$("showCO").checked,M=CO?.85:.35,W=N+2*M,b=s.b,mv=s.mv,canAct,L,dest={},movable={},st;
+  over=s.w>=0;
+  canAct=!br&&!over&&humanTurn()&&!lock;
+  L=canAct?legal(s):[];
+  L.forEach(function(m){movable[m.f]=1;if(m.f===sel)dest[m.t]=1});
+  if(sel>=0&&!movable[sel])sel=-1;
+  h.push('<svg viewBox="'+(-M)+' '+(-M)+' '+W+' '+W+'" role="img" aria-label="Enso board" font-family="system-ui,sans-serif">');
+  // frame, squares (light outer ring, darker centre 4×4) and white grid lines, as on the printed board
+  h.push('<rect x="-.22" y="-.22" width="'+(N+.44)+'" height="'+(N+.44)+'" rx=".1" fill="#F3EEE6" stroke="#e2dccf" stroke-width=".02" pointer-events="none"/>');
+  for(p=0;p<NN;p++)h.push('<rect x="'+XX(p)+'" y="'+YY(p)+'" width="1" height="1" fill="'+(INT[p]?"#92BD97":"#CBDCCC")+'" pointer-events="none"/>');
+  for(i=0;i<=N;i++){h.push('<line x1="0" y1="'+i+'" x2="'+N+'" y2="'+i+'" stroke="#fff" stroke-width=".05" pointer-events="none"/>');
+    h.push('<line x1="'+i+'" y1="0" x2="'+i+'" y2="'+N+'" stroke="#fff" stroke-width=".05" pointer-events="none"/>')}
+  if(CO)(function(){   // letters = columns (top and bottom), numbers = rows (left and right), row 1 at the bottom
+    function lab(x,y,t){h.push('<text x="'+x+'" y="'+y+'" font-size=".3" text-anchor="middle" dominant-baseline="central" fill="var(--mute)" pointer-events="none">'+t+'</text>')}
+    for(var k=0;k<N;k++){var Lt=String.fromCharCode(97+k);lab(k+.5,-.52,Lt);lab(k+.5,N+.52,Lt);lab(-.52,k+.5,N-k);lab(N+.52,k+.5,N-k)}})();
+  // last move: gold ring round the moved stone (under it)
+  if(HL&&mv)h.push('<circle cx="'+(XX(mv.t)+.5)+'" cy="'+(YY(mv.t)+.5)+'" r="'+(SR+.06)+'" fill="none" stroke="'+GOLD+'" stroke-width=".08" pointer-events="none"/>');
+  if(HL&&sel>=0)h.push('<circle cx="'+(XX(sel)+.5)+'" cy="'+(YY(sel)+.5)+'" r="'+(SR+.06)+'" fill="none" stroke="'+ARW+'" stroke-width=".09" pointer-events="none"/>');
+  for(p=0;p<NN;p++)if(b[p])h.push(disk(p,b[p]));
+  if(HL&&mv)h.push(arrow(mv.f,mv.t,.95));
+  if(HL)s.ens.forEach(function(q){h.push('<circle cx="'+(XX(q)+.5)+'" cy="'+(YY(q)+.5)+'" r=".11" fill="'+ENS+'" pointer-events="none"/>')});
+  if(HL&&canAct&&sel<0)for(p in movable)h.push('<circle cx="'+(XX(+p)+.5)+'" cy="'+(YY(+p)+.5)+'" r=".07" fill="'+ARW+'" fill-opacity=".8" pointer-events="none"/>');
+  if(HL)for(p in dest){p=+p;
+    if(b[p])h.push('<circle cx="'+(XX(p)+.5)+'" cy="'+(YY(p)+.5)+'" r="'+(SR-.05)+'" fill="none" stroke="'+ARW+'" stroke-width=".07" stroke-dasharray=".14 .09" pointer-events="none"/>');
+    else h.push('<circle cx="'+(XX(p)+.5)+'" cy="'+(YY(p)+.5)+'" r=".12" fill="'+ARW+'" fill-opacity=".75" pointer-events="none"/>')}
+  // click targets: one square per cell; a legal destination previews the move arrow on hover
+  for(p=0;p<NN;p++)h.push('<g class="sl" data-i="'+p+'">'+(HL&&dest[p]?arrow(sel,p,1,"pv"):"")+'<rect x="'+XX(p)+'" y="'+YY(p)+'" width="1" height="1" fill="#000" fill-opacity="0"/></g>');
+  h.push('</svg>');
+  $("board").innerHTML=h.join("");
+  var names=sd.map(function(x){return x.name});
+  for(i=0;i<2;i++){var t=GAME.stats(s,i);$("s"+i).textContent=t.big;$("d"+i).textContent=t.text;
+    $("p"+i).className="pl"+(!over&&s.turn===i?" on":"")}
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)st=s.w===2?"Game over: draw.":"Game over: "+names[s.w]+" wins.";
+  else if(!humanTurn())st=names[P]+" to move (computer thinking…)";
+  else if(sel>=0)st=names[P]+": choose where the stone on "+cn(sel)+" goes"+(mustCap(b,sel)?" (it must capture)":"")+", or click it again to drop it.";
+  else st=names[P]+" to move: pick one of your stones.";
+  $("status").textContent=st;
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT}
+function mustCap(b,p){var o=3-b[p],L=NB[p];for(var i=0;i<L.length;i++)if(b[L[i]]===o)return true;return false}
+function play(ns){hist.push(ns);redo=[];note="";sel=-1;render();maybeAI()}
+function click(p){
+  if(over||busy||sim||browsing()||!humanTurn())return;
+  var s=cur(),c=s.turn+1,L=legal(s),i,a=false,L2;note="";
+  if(sel>=0){for(i=0;i<L.length;i++)if(L[i].f===sel&&L[i].t===p){play(doMove(s,L[i]));return}
+    if(p===sel){sel=-1;render();return}}
+  if(s.b[p]===c){
+    L2=L.filter(function(m){return m.f===p});
+    if(L2.length)sel=p;
+    else{sel=-1;
+      for(i=0;i<NB[p].length;i++)if(s.b[NB[p][i]])a=true;
+      note=a?"That stone has no legal move: it touches only friendly stones, and no square along its lines is next to an enemy stone or free of all stones.":"That stone touches no other stone, so it cannot move."}}
+  else if(sel>=0)note=s.b[p]===3-c&&!mustCap(s.b,sel)?"That stone touches only friendly stones, so it cannot capture.":
+    s.b[p]===3-c||!mustCap(s.b,sel)?"The stone on "+cn(sel)+" cannot go there.":"The stone on "+cn(sel)+" touches an enemy stone, so it must capture.";
+  render()}
+function maybeAI(){
+  if(over||$("mode").value!=="ai"||cur().turn===+$("side").value)return;
+  busy=true;render();
+  setTimeout(function(){
+    var c=cur(),m=aiMove(c,+$("level").value);busy=false;
+    if(m){hist.push(doMove(c,m));redo=[]}
+    render();maybeAI()},60)}
+build();
+document.title=GAME.title;$("gtitle").textContent=GAME.title;$("gsub").textContent=GAME.subtitle;
+$("legend").textContent="Click one of your stones, then a square to move it to. Orange dots mark the stones you can move and, once a stone is picked, its destinations (dashed orange rings mark stones it can capture); hovering a destination previews the move. The orange arrow and the gold ring show the last move, and a red dot marks a winning Enso stone. The darker centre 4×4 is where Enso stones can form. Untick “Show highlights” to see only the board and stones; tick “Show coordinates” for square names.";
+function li(x){return"<li>"+(typeof x==="string"?x:x.t+"<ul>"+x.sub.map(li).join("")+"</ul>")+"</li>"}
+$("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+$("side").innerHTML=GAME.sides.map(function(x,i){return'<option value="'+i+'">You are '+x.name+(i?"":" (first)")+'</option>'}).join("");
+for(var i=0;i<2;i++)$("n"+i).textContent=GAME.sides[i].name;
+$("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
+$("new").onclick=start;$("sim").onclick=runSim;
+$("showHL").onchange=$("showCO").onchange=render;
+$("mode").onchange=$("side").onchange=start;
+function aiSide(){return $("mode").value==="ai"&&cur().turn!==+$("side").value}
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  hist.push(redo.pop());
+  while(redo.length&&aiSide())hist.push(redo.pop());
+  note="";sel=-1;render()};
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;note="";sel=-1;render();maybeAI()};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+start();
+})();
+
+if(typeof document!=="undefined")document.getElementById("hardT").onchange=function(){this.value=hardSecs()};
+</script>
+</body>
+</html>

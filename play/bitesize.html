@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Bitesize</title>
+<meta name="claude:search" content="Bitesize is an abstract strategy board game played in the browser against other people or the computer at Easy, Medium or Hard level. Click cells on the board to place pieces; the page shows the rules, board coordinates, move history with undo and redo, and a computer-vs-computer simulation tool.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eaf0f5;--ink:#18232e;--mute:#566574;--panel:#fff;--line:#c3ced8;--hi:#e0803a;--bd:#e3b985;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#121a22;--ink:#e3eaf0;--mute:#93a3b2;--panel:#1b2530;--line:#33424f}}
+:root[data-theme="dark"]{--bg:#121a22;--ink:#e3eaf0;--mute:#93a3b2;--panel:#1b2530;--line:#33424f}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1180px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:900px){.layout{grid-template-columns:minmax(0,640px) minmax(300px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif;white-space:nowrap}
+.pl small{color:var(--mute)}
+.st{display:inline-block;width:1em;height:.88em;vertical-align:-.1em;margin-right:5px;clip-path:polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%)}
+.st.w{background:#e4e4e4;box-shadow:inset 0 0 0 1px #b8b8b8}
+.st.k{background:#3d3d3d}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:100%;max-width:640px;margin:0 auto;touch-action:manipulation}
+#board .bdp{fill:var(--bd)}
+#board .tgt{fill-opacity:0;stroke-opacity:0}
+#board .ck{cursor:pointer}
+@media (hover:hover){#board .tgt.e:hover{fill-opacity:.6;stroke-opacity:.8}}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend" id="legend"></p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <label class="f" title="Maximum thinking time per move for the Hard level, 1 to 60 seconds">Hard time (s) <input id="hardT" type="number" min="1" max="60" step="1" value="5"></label>
+  <select id="side" aria-label="Your side"></select>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar">
+  <select id="size" aria-label="Board size"><option value="4">Size 4 (37 spaces)</option><option value="5" selected>Size 5 (61 spaces)</option><option value="6">Size 6 (91 spaces)</option><option value="7">Size 7 (127 spaces)</option></select>
+  <label class="f" title="Pieces a player must eat to end the game, 1 to 99">Target <input id="tgt" type="number" min="1" max="99" step="1" value="16"></label>
+</div>
+<div class="bar">
+  <label class="f"><input type="checkbox" id="showHL" checked> Show highlights</label>
+  <label class="f"><input type="checkbox" id="shL"> Show coordinates</label>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span class="st w"></span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span class="st k"></span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="status" aria-live="polite"></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening moves <input id="simR" type="number" min="0" max="20" value="2"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+// the Hard level's thinking time comes from the "Hard time (s)" box: 1 to 60 seconds (an empty or invalid box means 5)
+function hardSecs(){var e=document.getElementById("hardT"),v=e?parseFloat(e.value):5;if(!isFinite(v))v=5;return Math.max(1,Math.min(60,v))}
+function hardMs(){return hardSecs()*1000-300}   // 0.3 s kept back for drawing the move
+
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - Bitesize rules: the hexagonal board of hexagonal spaces, creatures of up to four pieces,
+                         growing then eating, the swarm, and the end of the game
+   2. ENGINE           - computer opponent (Monte Carlo tree search with greedy sampled playouts and a
+                         one-move eating lookahead at the root), simulations
+   3. INTERFACE        - SVG board in the colours of the printed rules, click handling, controls
+   An action is the number of the space a piece is placed on. A state is {b:owner of each space (0 empty,
+     1 White, 2 Black), eat:[pieces eaten by White, by Black], turn:colour to move, ply:pieces placed,
+     last:{j, gone:spaces emptied by the eating}, w:winner (-1 none, 0, 1), why:how the game ended, ev:text of the last move}.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var GAME={
+  title:"Bitesize",
+  subtitle:"Nick Bentley’s game of hungry creatures (2026). Grow creatures of up to four pieces and eat the enemy creatures exactly one size smaller.",
+  sides:[{name:"White"},{name:"Black"}],
+  rules:function(){return[
+  {h:"Creatures",items:[
+    "A creature is a group of connected pieces of one colour (spaces touch their six neighbours). Its size is its number of pieces; a lone piece is a size-1 creature."]},
+  {h:"Playing",items:[
+    "Players take turns placing a piece of their colour on any empty space, without creating a creature larger than size 4.",
+    {t:"<b>Grow, then eat:</b> after you place a piece, the creature it belongs to eats (removes) every adjacent opponent creature exactly one size smaller than it. A creature eats only immediately after it grows.",sub:[]},
+    {t:"<b>Swarm:</b> if you place a size-1 creature next to an opponent’s size-4 creature, and at least two of your other size-1 creatures are already next to that creature, you eat it.",sub:[]},
+    "Eaten pieces are kept by the player who ate them."]},
+  {h:"End of the game",items:[
+    "The game ends when the player to move cannot place legally, or when a player has eaten "+TARGET+" pieces.",
+    "The player who has eaten the most pieces wins; a tie goes to the last player to make a legal move."]},
+  {h:"Added in this version",items:[
+    "White places first.",
+    "The board is a hexagon with "+SIZE+" spaces along each side ("+NC+" spaces). Sizes 4 to 7 are offered; the rules’ pictures show size 4.",
+    "The number of eaten pieces that ends the game is set in the “Target” box. The rules give 12; here it defaults to 12 on size 4, 16 on size 5, 24 on size 6 and 32 on size 7, and changing the board size resets it to that default.",
+    "Spaces are named by column letter (a at the left, shown above the columns) and by row number: rows run up to the right, numbered from 1 at the bottom."]}]},
+  stats:function(s,i){return{big:String(s.eat[i]),text:"eaten of "+TARGET}},
+  describe:function(s){return s.ev||""}
+};
+var LET="abcdefghijklmnopqrstuvwxyz",SIZE=5,NC=0,TARGET=12,PX=[],PY=[],COLI=[],ROWI=[],NB,NCOL=0,NROW=0,LINEL=[],COLB=[];
+var S3=Math.sqrt(3);
+/* Board of size n: axial (q, r) with |q|,|r|,|q+r| < n; flat-topped spaces in vertical columns. */
+function setBoard(n){
+  SIZE=n;PX=[];PY=[];COLI=[];ROWI=[];var id={},Q=[],R=[],q,r,i,k;
+  for(q=-n+1;q<n;q++)for(r=-n+1;r<n;r++){if(Math.abs(q+r)>=n)continue;id[q+","+r]=Q.length;Q.push(q);R.push(r);PX.push(1.5*q);PY.push(S3*(r+q/2))}
+  NC=Q.length;NB=new Int16Array(NC*6).fill(-1);
+  var D=[[1,0],[-1,0],[0,1],[0,-1],[1,-1],[-1,1]];
+  for(i=0;i<NC;i++)for(k=0;k<6;k++){var z=id[(Q[i]+D[k][0])+","+(R[i]+D[k][1])];if(z!=null)NB[i*6+k]=z}
+  // columns: letters from the left; rows: lines of constant q+r (rising to the right), numbered from the bottom
+  NCOL=2*n-1;NROW=2*n-1;LINEL=[];COLB=[];
+  for(i=0;i<NC;i++){COLI[i]=Q[i]+n-1;ROWI[i]=n-1-(Q[i]+R[i])}   // q+r = n-1 is the lowest line
+  for(i=0;i<NC;i++){var c=COLI[i],w=ROWI[i];
+    if(COLB[c]==null||PY[i]<PY[COLB[c]])COLB[c]=i;
+    if(LINEL[w]==null||PX[i]<PX[LINEL[w]])LINEL[w]=i}
+}
+function cn(i){return LET[COLI[i]]+(ROWI[i]+1)}
+function nameP(P){return GAME.sides[P].name}
+function newState(){return{b:new Int8Array(NC),eat:[0,0],turn:0,ply:0,last:null,w:-1,why:"",ev:""}}
+function clone(s){return{b:s.b.slice(),eat:s.eat.slice(),turn:s.turn,ply:s.ply,last:s.last,w:s.w,why:s.why,ev:s.ev}}
+function copyInto(t,s){t.b.set(s.b);t.eat[0]=s.eat[0];t.eat[1]=s.eat[1];t.turn=s.turn;t.ply=s.ply}
+// scratch arrays for creature searches
+var _seen,_stamp=0,_C,_D,_m2,_st2=0,GONE=[],_gn=0,_info={sz:0,nc:0,sw:0};
+function initScratch(){_seen=new Int32Array(NC);_m2=new Int32Array(NC);_C=new Int16Array(NC+8);_D=new Int16Array(NC+8);GONE=new Int16Array(NC);_stamp=0;_st2=0}
+// flood the creature of colour c from z into arr from position n (cells marked with stamp st); returns the new length
+function flood(b,z,c,arr,n,st){var h=n;_seen[z]=st;arr[n++]=z;
+  while(h<n){var x=arr[h++];for(var k=x*6,e=k+6;k<e;k++){var y=NB[k];if(y>=0&&b[y]===c&&_seen[y]!==st){_seen[y]=st;arr[n++]=y}}}
+  return n}
+function isLone(b,y,c){for(var k=y*6,e=k+6;k<e;k++){var z=NB[k];if(z>=0&&b[z]===c)return false}return true}
+/* Placing the side to move's piece on the empty space j: returns -1 if illegal (a creature over size 4), otherwise the
+   number of pieces eaten. With doIt the move is made: the board, eaten counts and turn change, and the emptied spaces
+   are left in GONE[0.._gn), the size of the grown creature in _info.sz, the creatures eaten in _info.nc, a swarm in _info.sw. */
+function resolve(s,j,doIt){
+  var b=s.b,me=s.turn+1,op=3-me,st=++_stamp,n=1,k,z,c,m,t,eat=0,nc=0,sw=0;
+  _seen[j]=st;_C[0]=j;
+  for(k=j*6;k<j*6+6;k++){z=NB[k];if(z>=0&&b[z]===me&&_seen[z]!==st){n=flood(b,z,me,_C,n,st);if(n>4)return -1}}
+  if(doIt)_gn=0;
+  if(n>=2){
+    for(c=0;c<n;c++)for(k=_C[c]*6;k<_C[c]*6+6;k++){z=NB[k];if(z<0||b[z]!==op||_seen[z]===st)continue;
+      m=flood(b,z,op,_D,0,st);if(m===n-1){eat+=m;nc++;if(doIt)for(t=0;t<m;t++){b[_D[t]]=0;GONE[_gn++]=_D[t]}}}
+  }else{
+    for(k=j*6;k<j*6+6;k++){z=NB[k];if(z<0||b[z]!==op||_seen[z]===st)continue;
+      m=flood(b,z,op,_D,0,st);if(m!==4)continue;
+      var s2=++_st2,cnt=0;
+      for(t=0;t<4&&cnt<2;t++)for(var kk=_D[t]*6;kk<_D[t]*6+6;kk++){var y=NB[kk];if(y>=0&&y!==j&&b[y]===me&&_m2[y]!==s2){_m2[y]=s2;if(isLone(b,y,me)&&++cnt>=2)break}}
+      if(cnt>=2){eat+=4;nc++;sw=1;if(doIt)for(t=0;t<4;t++){b[_D[t]]=0;GONE[_gn++]=_D[t]}}}
+  }
+  if(doIt){b[j]=me;s.eat[me-1]+=eat;s.turn=1-s.turn;s.ply++;_info.sz=n;_info.nc=nc;_info.sw=sw}
+  return eat;
+}
+function legal(s,j){return s.b[j]===0&&resolve(s,j,false)>=0}
+function gen(s,buf){var n=0;for(var i=0;i<NC;i++)if(s.b[i]===0&&resolve(s,i,false)>=0)buf[n++]=i;return n}
+function anyLegal(s){for(var i=0;i<NC;i++)if(s.b[i]===0&&resolve(s,i,false)>=0)return true;return false}
+// after the side P has just moved: the winner (0 or 1) and how the game ended, or -1 to play on
+function endCheck(s,P){
+  if(s.eat[P]>=TARGET)return P;
+  if(!anyLegal(s))return s.eat[0]>s.eat[1]?0:s.eat[1]>s.eat[0]?1:P;
+  return -1}
+function play(s,j){var P=s.turn;resolve(s,j,true);return endCheck(s,P)}
+function moveErr(s,j){
+  if(s.w>=0)return"The game is over.";
+  if(j<0||j>=NC)return"That is not a space of the board.";
+  if(s.b[j])return"That space is not empty.";
+  if(resolve(s,j,false)<0)return"A piece there would make a creature larger than size 4.";
+  return"";
+}
+// try placing on j in state s: {ns} or {err}
+function apply(s,j){
+  var e=moveErr(s,j);if(e)return{err:e};
+  var ns=clone(s),P=s.turn,r=play(ns,j),gone=Array.prototype.slice.call(GONE,0,_gn),I=_info;
+  ns.last={j:j,gone:gone};
+  ns.ev=nameP(P)+" placed on "+cn(j)+(I.sz>1?", growing a size-"+I.sz+" creature":"")+".";
+  if(gone.length)ns.ev+=I.sw?" The swarm ate "+nameP(1-P)+"’s size-4 creature.":" It ate "+(I.nc>1?I.nc+" "+nameP(1-P)+" creatures of size "+(I.sz-1)+" ("+gone.length+" pieces).":nameP(1-P)+"’s size-"+(I.sz-1)+" creature.");
+  if(r>=0){ns.w=r;
+    if(ns.eat[P]>=TARGET)ns.why=nameP(P)+" has eaten "+ns.eat[P]+" pieces";
+    else ns.why=nameP(1-P)+" cannot place"+(ns.eat[0]===ns.eat[1]?"; the tie goes to "+nameP(P)+", who moved last":"");
+    ns.ev+=" "+ns.why+": "+nameP(r)+" wins "+ns.eat[r]+"–"+ns.eat[1-r]+"."}
+  return{ns:ns};
+}
+
+/* ================================ 2. ENGINE ================================ */
+var NODES=0,MAXNODES=0,BUF=[],SC=[],UCTC=.7,PCAP=0;
+function initEngine(){
+  initScratch();MAXNODES=Math.floor(3e7/(NC*12));
+  BUF=[];SC=[];for(var i=0;i<8;i++){BUF.push(new Int32Array(NC+8));SC.push(newState())}
+}
+function Node(mv,pr){NODES++;var n=mv.length;this.mv=mv;this.pr=pr||null;this.N=0;this.n=new Float32Array(n);this.w=new Float32Array(n);this.ch=new Array(n)}
+function nodeFor(s){var n=gen(s,BUF[7]);return new Node(BUF[7].slice(0,n))}
+function pick(nd){
+  var best=0,bv=-1,lg=Math.log(nd.N+1),t,n,v,pr=nd.pr;
+  for(t=0;t<nd.mv.length;t++){n=nd.n[t];
+    v=n?nd.w[t]/n+UCTC*Math.sqrt(lg/n):10+Math.random()+(pr?pr[t]:0);
+    if(pr&&n)v+=pr[t]*3/(n+3);
+    if(v>bv){bv=v;best=t}}
+  return best;
+}
+/* playout from s: the side to move samples a few legal spaces and takes the one that eats the most
+   (with an even chance of a plain random space); legal spaces are found by sampling, with a full scan as fallback */
+function playout(s){
+  var buf=BUF[1],i,n,j,c,best,bg,g,tries;
+  for(i=0;i<PCAP;i++){
+    best=-1;bg=-1;
+    var K=Math.random()<.5?1:5;
+    for(c=0,tries=0;c<K&&tries<40;tries++){j=Math.random()*NC|0;if(s.b[j])continue;g=resolve(s,j,false);if(g<0)continue;c++;if(g>bg){bg=g;best=j}}
+    if(best<0){n=gen(s,buf);if(!n)break;best=buf[Math.random()*n|0]}
+    var P=s.turn;resolve(s,best,true);
+    var r=endCheck(s,P);if(r>=0)return r;
+  }
+  return s.eat[0]>s.eat[1]?0:s.eat[1]>s.eat[0]?1:(Math.random()<.5?0:1);
+}
+// Monte Carlo tree search from s over the root moves mv (with optional prior pr): at most iters iterations or ms milliseconds
+function mcts(s,mv,pr,iters,ms){
+  NODES=0;var root=new Node(mv,pr),b=SC[0],path=[],idx=[],who=[],t0=Date.now(),it,np,nd,k,winner,d,ch;
+  if(mv.length===1)return{mv:mv[0],v:.5};
+  for(it=0;it<iters;it++){
+    if((it&15)===15&&Date.now()-t0>ms)break;
+    copyInto(b,s);nd=root;np=0;winner=-1;
+    for(;;){
+      k=pick(nd);path[np]=nd;idx[np]=k;who[np]=b.turn;np++;
+      winner=play(b,nd.mv[k]);if(winner>=0)break;
+      ch=nd.ch[k];
+      if(!ch){if(nd.n[k]>=1&&NODES<MAXNODES){ch=nd.ch[k]=nodeFor(b);nd=ch;continue}break}
+      nd=ch;
+    }
+    if(winner<0)winner=playout(b);
+    for(d=0;d<np;d++){nd=path[d];k=idx[d];nd.N++;nd.n[k]++;if(winner===who[d])nd.w[k]++}
+  }
+  var best=0;for(k=1;k<root.mv.length;k++)if(root.n[k]>root.n[best]||root.n[k]===root.n[best]&&root.w[k]>root.w[best])best=k;
+  return{mv:root.mv[best],v:root.n[best]?root.w[best]/root.n[best]:.5};
+}
+/* Root analysis for Medium and Hard: a move that wins at once is played; moves after which the opponent can win at once
+   are dropped (unless all are); the others get a prior from what they eat minus the most the opponent can eat in reply. */
+function rootMoves(s,tac){
+  var buf=BUF[4],n=gen(s,buf),mv=Array.prototype.slice.call(buf,0,n),me=s.turn;
+  if(!tac)return{mv:mv,pr:null};
+  var t=SC[4],u=SC[5],buf2=BUF[5],ok=[],pr=[],i,j,m,r,g,worst,lose,e0;
+  for(i=0;i<n;i++){copyInto(t,s);e0=t.eat[me];r=play(t,mv[i]);if(r===me)return{win:mv[i]};if(r>=0)continue;
+    g=t.eat[me]-e0;m=gen(t,buf2);worst=0;lose=false;
+    for(j=0;j<m;j++){copyInto(u,t);var e1=u.eat[1-me];r=play(u,buf2[j]);if(r===1-me){lose=true;break}var q=u.eat[1-me]-e1;if(q>worst)worst=q}
+    if(lose)continue;ok.push(mv[i]);pr.push(Math.max(-.5,Math.min(.5,(g-worst)/8)))}
+  if(!ok.length)return{mv:mv,pr:null};
+  return{mv:ok,pr:pr};
+}
+// Easy: a short search. Medium (up to about 3 s) and Hard (the "Hard time (s)" box): the root analysis, then a longer search.
+var LV={1:{it:250,ms:300,tac:false},2:{it:1e6,ms:2400,tac:true},3:{it:4e6,ms:4700,tac:true}};
+Object.defineProperty(LV[3],"ms",{get:hardMs});
+var FAST={1:{it:60,ms:60,tac:false},2:{it:300,ms:200,tac:true},3:{it:900,ms:500,tac:true}};
+function aiMove(s,o){var R=rootMoves(s,o.tac);if(R.win!=null)return R.win;return mcts(s,R.mv,R.pr,o.it,o.ms).mv}
+function aiStep(s,lv,fast){return apply(s,aiMove(s,(fast?FAST:LV)[lv])).ns}
+function randomStep(s){var n=gen(s,BUF[6]);return apply(s,BUF[6][Math.random()*n|0]).ns}
+var sim=null;
+function runSim(){   // computer vs computer, to look for first/second-player advantage
+  if(sim){sim.stop=true;return}
+  var CAP=NC*4+TARGET*4,me=sim={stop:false},TOTAL=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?2:+$("simR").value)),
+      done=0,w=[0,0],un=0,g=newState(),plies=0,lv=+$("level").value,lvName=$("level").options[$("level").selectedIndex].text,nm=GAME.sides.map(function(x){return x.name}),
+      len=0,byT=0,ties=0,mg=0;
+  ["mode","side","level","hardT","size","tgt","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast"].forEach(function(i){$(i).disabled=true});
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTAL;
+  function fin(stopped){
+    sim=null;$("sim").textContent="Simulation";
+    $("mode").disabled=$("new").disabled=$("simN").disabled=$("simR").disabled=$("size").disabled=$("tgt").disabled=false;
+    $("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";
+    var dec=w[0]+w[1],mgn=dec?(196*Math.sqrt((w[0]/dec)*(1-w[0]/dec)/dec)).toFixed(1):"0";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games on the size "+SIZE+" board, target "+TARGET+", at "+lvName+" level (computer vs computer), first "+RND+" moves random.\n"+
+      "First player ("+nm[0]+") won "+pc(w[0])+" ("+w[0]+" games). "+nm[1]+" won "+pc(w[1])+" ("+w[1]+" games)."+
+      (dec?" Margin ±"+mgn+" points at 95% confidence.":"")+(un?" Unfinished: "+un+".":"")+
+      (dec?"\nGames ended by reaching the target: "+byT+"; by a player unable to place: "+(dec-byT)+" (ties broken: "+ties+")."+
+       "\nAverage game length: "+(len/dec).toFixed(1)+" moves; average winning margin "+(mg/dec).toFixed(1)+" pieces.":"");
+    render();
+  }
+  function stepSim(){
+    if(me.stop){fin(true);return}
+    var t0=Date.now();
+    while(Date.now()-t0<40){
+      if(g.w>=0||plies>=CAP){
+        if(g.w>=0){w[g.w]++;len+=g.ply;if(g.eat[0]>=TARGET||g.eat[1]>=TARGET)byT++;else if(g.eat[0]===g.eat[1])ties++;mg+=g.eat[g.w]-g.eat[1-g.w]}else un++;
+        done++;g=newState();plies=0;
+        if(done>=TOTAL){fin(false);return}
+        continue;
+      }
+      g=plies<RND?randomStep(g):aiStep(g,lv,true);
+      plies++;
+    }
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTAL;
+    setTimeout(stepSim,0);
+  }
+  stepSim();
+}
+
+/* =============================== 3. INTERFACE =============================== */
+var hist,redo=[],view=null,over,busy,note="";   // view: null = live position, otherwise the index being reviewed
+var GOLD="#e0a800",LAB="#7a5a2e",DOT="#d0474a",PR=.94,DRr=.27;
+var COLS=[{fill:"#ececec",edge:"#bdbdbd"},{fill:"#3d3d3d",edge:"#262626"}];
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function clearSel(){note=""}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;clearSel();render();
+}
+// Undo/Redo while reviewing: leave review and play on from the reviewed position (in computer mode, from the nearest position where it is the human's turn)
+function unlock(dir){
+  var L=line(),k=view,j;
+  if($("mode").value==="ai"){
+    j=k;while(j>=0&&j<L.length&&L[j].w<0&&L[j].turn!==humanCol())j+=dir;
+    if(j>=0&&j<L.length)k=j;
+  }
+  hist=L.slice(0,k+1);redo=L.slice(k+1).reverse();view=null;clearSel();over=false;render();maybeAI();
+}
+function humanCol(){return +$("side").value}
+function humanTurn(){return $("mode").value==="2p"||cur().turn===humanCol()}
+function useBoard(z){setBoard(z);initEngine();buildView()}
+function readTarget(){var v=parseInt($("tgt").value,10);if(!isFinite(v))v=TDEF[+$("size").value]||12;v=Math.max(1,Math.min(99,v));$("tgt").value=v;return v}
+function start(){
+  if(sim)return;
+  TARGET=readTarget();
+  var z=+$("size").value;if(z!==SIZE||!NC)useBoard(z);
+  PCAP=NC+4*TARGET+20;
+  $("rules").innerHTML=GAME.rules().map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+  $("legend").innerHTML=legendText();
+  hist=[newState()];redo=[];view=null;clearSel();$("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI();
+}
+function legendText(){return"Click an empty space to place a piece. Spaces where you cannot place (the creature would be larger than size 4) have a faded dot. A gold outline marks the last piece placed and gold rings the pieces it ate; numbers on pieces give their creature’s size. Untick “Show highlights” to see only the board and pieces; tick “Show coordinates” for space names."}
+function f3(v){return(Math.round(v*1000)/1000).toString()}
+function hexPts(x,y,rr){var p=[],k,a;for(k=0;k<6;k++){a=Math.PI/3*k;p.push(f3(x+rr*Math.cos(a))+","+f3(y+rr*Math.sin(a)))}return p.join(" ")}
+var VB,STATIC,LABELS;
+function buildView(){
+  var x0=-1.5*(SIZE-1)-2.4,x1=1.5*(SIZE-1)+1.6,y0=-S3*(SIZE-1)-2.1,y1=S3*(SIZE-1)+1.6;
+  VB=[x0,y0,x1-x0,y1-y0].map(function(v){return v.toFixed(2)}).join(" ");
+  STATIC='<rect class="bdp" x="'+f3(x0+.15)+'" y="'+f3(y0+.15)+'" width="'+f3(x1-x0-.3)+'" height="'+f3(y1-y0-.3)+'" rx=".5" pointer-events="none"/>';
+  var L=[],c,w,i;
+  for(c=0;c<NCOL;c++){i=COLB[c];L.push('<text x="'+f3(PX[i])+'" y="'+f3(PY[i]-1.35)+'">'+LET[c]+'</text>')}
+  for(w=0;w<NROW;w++){i=LINEL[w];L.push('<text x="'+f3(PX[i]-1.25)+'" y="'+f3(PY[i]+.72)+'">'+(w+1)+'</text>')}
+  LABELS='<g font-size=".62" text-anchor="middle" dominant-baseline="central" fill="'+LAB+'" pointer-events="none" font-family="Georgia,serif">'+L.join("")+'</g>';
+}
+// creature size of every occupied space
+function sizes(s){var z=new Int8Array(NC),seen=new Uint8Array(NC),i;
+  for(i=0;i<NC;i++){if(!s.b[i]||seen[i])continue;var Q=[i];seen[i]=1;
+    for(var h=0;h<Q.length;h++){var x=Q[h];for(var k=0;k<6;k++){var y=NB[x*6+k];if(y>=0&&s.b[y]===s.b[i]&&!seen[y]){seen[y]=1;Q.push(y)}}}
+    Q.forEach(function(x){z[x]=Q.length})}
+  return z}
+function render(){
+  var br=browsing(),s=shown(),sd=GAME.sides,h=[],P=s.turn,i,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,HL=$("showHL").checked;
+  over=s.w>=0;
+  var canAct=!br&&!over&&humanTurn()&&!busy&&!sim;
+  if(!NB||s.b.length!==NC)return;
+  h.push('<svg viewBox="'+VB+'" role="img" aria-label="Bitesize board">'+STATIC+($("shL").checked?LABELS:""));
+  var okc=new Uint8Array(NC);if(!over)for(i=0;i<NC;i++)if(!s.b[i]&&resolve(s,i,false)>=0)okc[i]=1;
+  // empty spaces: small red hexagons (faded where the side to move cannot place)
+  for(i=0;i<NC;i++)if(!s.b[i])h.push('<polygon points="'+hexPts(PX[i],PY[i],DRr)+'" fill="'+DOT+'"'+(HL&&!over&&!okc[i]?' fill-opacity=".3"':'')+' pointer-events="none"/>');
+  var SZ=HL?sizes(s):null;
+  for(i=0;i<NC;i++)if(s.b[i]){var k=COLS[s.b[i]-1];
+    h.push('<polygon points="'+hexPts(PX[i],PY[i],PR)+'" fill="'+k.fill+'" stroke="'+k.edge+'" stroke-width=".05" stroke-linejoin="round" pointer-events="none"/>');
+    if(HL&&SZ[i]>1)h.push('<text x="'+f3(PX[i])+'" y="'+f3(PY[i]+.03)+'" font-size=".62" font-weight="700" text-anchor="middle" dominant-baseline="central" fill="'+(s.b[i]===1?"#8a8a8a":"#9a9a9a")+'" pointer-events="none" font-family="system-ui,sans-serif">'+SZ[i]+'</text>')}
+  if(HL&&s.last){
+    s.last.gone.forEach(function(g){h.push('<polygon points="'+hexPts(PX[g],PY[g],.62)+'" fill="none" stroke="'+GOLD+'" stroke-width=".1" stroke-dasharray=".18 .12" pointer-events="none"/>')});
+    var j=s.last.j;h.push('<polygon points="'+hexPts(PX[j],PY[j],PR-.06)+'" fill="none" stroke="'+GOLD+'" stroke-width=".14" stroke-linejoin="round" pointer-events="none"/>')}
+  // click targets: every space, with its name as a tooltip; on legal spaces the piece about to be placed shows on hover
+  for(i=0;i<NC;i++){var e=canAct&&okc[i];
+    h.push('<polygon class="tgt ck'+(e?" e":"")+'" data-i="'+i+'" points="'+hexPts(PX[i],PY[i],PR)+'" fill="'+(e?COLS[P].fill:"#000")+'"'+(e?' stroke="'+COLS[P].edge+'" stroke-width=".05"':'')+'><title>'+cn(i)+(s.b[i]?" · "+nameP(s.b[i]-1):"")+'</title></polygon>')}
+  h.push('</svg>');
+  $("board").innerHTML=h.join("");
+  var names=sd.map(function(x){return x.name}),stt,ai=$("mode").value==="ai";
+  for(i=0;i<2;i++){var tt=GAME.stats(s,i);$("s"+i).textContent=tt.big;$("d"+i).textContent=tt.text;
+    $("n"+i).textContent=names[i]+(ai?(humanCol()===i?" (you)":" (computer)"):"");
+    $("p"+i).className="pl"+(!over&&s.turn===i?" on":"")}
+  var moveNo=" (move "+(s.ply+1)+")";
+  if(br)stt="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)stt="Game over: "+names[s.w]+" wins, "+s.eat[s.w]+" to "+s.eat[1-s.w]+" eaten.";
+  else if(!humanTurn())stt=names[P]+" to play"+moveNo+" – computer thinking…";
+  else stt=names[P]+" to play"+moveNo+": click an empty space.";
+  $("status").textContent=stt;
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT;
+}
+function play_(ns){hist.push(ns);redo=[];clearSel();render();maybeAI()}
+function click(i){
+  if(over||busy||browsing()||!humanTurn()||sim)return;
+  note="";var r=apply(cur(),i);if(r.ns){play_(r.ns);return}
+  if(cur().b[i])return;note=r.err;render();
+}
+function maybeAI(){
+  if(sim||cur().w>=0||$("mode").value!=="ai"||cur().turn===humanCol())return;
+  busy=true;render();
+  setTimeout(function(){
+    var c=cur();hist.push(aiStep(c,+$("level").value));redo=[];busy=false;
+    render();maybeAI();
+  },180);
+}
+document.title=GAME.title;$("gtitle").textContent=GAME.title;$("gsub").textContent=GAME.subtitle;
+function li(x){return"<li>"+(typeof x==="string"?x:x.t+(x.sub.length?"<ul>"+x.sub.map(li).join("")+"</ul>":""))+"</li>"}
+$("side").innerHTML=GAME.sides.map(function(x,i){return'<option value="'+i+'">You are '+x.name+(i?"":" (first)")+'</option>'}).join("");
+for(var ni=0;ni<2;ni++)$("n"+ni).textContent=GAME.sides[ni].name;
+$("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
+$("new").onclick=start;$("sim").onclick=runSim;
+$("mode").onchange=$("side").onchange=$("tgt").onchange=start;
+// a new board size resets the Target box to that size's default
+var TDEF={4:12,5:16,6:24,7:32};
+$("size").onchange=function(){$("tgt").value=TDEF[+$("size").value]||12;start()};
+$("shL").onchange=$("showHL").onchange=function(){render()};
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  hist.push(redo.pop());
+  while($("mode").value==="ai"&&redo.length&&cur().w<0&&cur().turn!==humanCol())hist.push(redo.pop());
+  clearSel();render();
+};
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while($("mode").value==="ai"&&hist.length>1&&cur().turn!==humanCol())redo.push(hist.pop());
+  clearSel();over=false;render();
+};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+start();
+})();
+
+document.getElementById("hardT").onchange=function(){this.value=hardSecs()};
+</script>
+</body>
+</html>
