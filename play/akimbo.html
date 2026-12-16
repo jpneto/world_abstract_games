@@ -1,0 +1,515 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Akimbo</title>
+<meta name="claude:search" content="Akimbo is a drawless square-grid connection game for two players by Luis Bolaños Mures (2026), played in the browser against other people or the computer at Easy, Medium or Hard level, with the Okimba and Madkimbo variants. Place black and white stones; at most one naked diagonal of each colour is allowed and crosscuts remove a stone. The page shows the rules, board coordinates, move history with undo and redo, and a computer-vs-computer simulation tool.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--panel:#1f271c;--line:#37422f}
+[hidden]{display:none!important}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1140px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:880px){.layout{grid-template-columns:minmax(0,720px) minmax(290px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:92%;max-width:660px;margin:0 auto;touch-action:manipulation}
+#board .sl{cursor:pointer}
+#board .sl .pv{opacity:0;transition:opacity .08s}
+#board .sl:hover .pv{opacity:.7}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend" id="legend"></p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="size" aria-label="Board size"><option value="9">9×9</option><option value="11" selected>11×11</option><option value="13">13×13</option><option value="15">15×15</option><option value="17">17×17</option><option value="19">19×19</option></select>
+  <select id="vr" aria-label="Variant"><option value="0" selected>Akimbo</option><option value="1">Okimba</option><option value="2">Madkimbo</option></select>
+  <label class="f"><input type="checkbox" id="pie" checked> Pie rule</label>
+</div>
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <label class="f" title="Maximum thinking time per move for the Hard level, 1 to 60 seconds">Hard time (s) <input id="hardT" type="number" min="1" max="60" step="1" value="5"></label>
+  <select id="side" aria-label="Your side"></select>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar">
+  <button class="ctl" id="reset" hidden>Restart turn</button>
+  <button class="ctl" id="swap" hidden>Swap colours</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+  <label class="f"><input type="checkbox" id="showHL" checked> Show highlights</label>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="status" aria-live="polite"></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening stones <input id="simR" type="number" min="0" max="20" value="2"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+// the Hard level's thinking time comes from the "Hard time (s)" box: 1 to 60 seconds (an empty or invalid box means 5)
+function hardSecs(){var e=typeof document!=="undefined"&&document.getElementById("hardT"),v=e?parseFloat(e.value):5;if(!isFinite(v))v=5;return Math.max(1,Math.min(60,v))}
+function hardMs(){return hardSecs()*1000-300}   // 0.3 s kept back for drawing the move
+var HDL=0,HT0=0,HTO={};   // deadline and start time of the extra, deeper search
+function deepen(L,f,d0,pick,dmax,T){   // after the normal search (depth d0), search one ply deeper at a time while time T (ms) allows
+  var d,i,v,b,bp;HDL=HT0+T;
+  try{for(d=d0+1;d<=dmax;d++){
+      if(Date.now()-HT0>T/3)break;   // the next depth would not finish in time
+      b=-1e9;bp=null;
+      for(i=0;i<L.length;i++){v=f(L[i],d);if(v>b){b=v;bp=L[i]}}
+      pick=bp}}
+  catch(e){if(e!==HTO)throw e}
+  HDL=0;return pick}
+
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - Akimbo rules (and the Okimba and Madkimbo variants): square grid, naked diagonals, crosscuts, pie rule, connection
+   2. ENGINE           - stone-distance evaluation, candidate turns, beam negamax with iterative deepening, simulations
+   3. INTERFACE        - flat board and flat disks, click handling (Madkimbo: lift stones, then place), controls
+   Board: N x N points, p = y*N + x, y = 0 is the top row (row N on the labels). A point holds 0 when empty,
+   1 for a black stone, 2 for a white stone. Colour index 0 is Black (colour 1, top-bottom) and moves first;
+   colour index 1 is White (colour 2, left-right).
+   VAR: 0 Akimbo, 1 Okimba, 2 Madkimbo.
+   A turn m = {p: point where the stone goes, lift: [own stones moved to the reserve first, Madkimbo only]}, or {swap:true} (pie rule).
+   A state is {b, turn (colour index to move), n: turns played, sw: the players exchanged colours, nd: [-, naked diagonals of colour 1, of colour 2],
+   res: [Black's, White's stones in the reserve], d: [Black's, White's] stones still needed to connect, w: winner colour index or -1
+   (2 = neither player can move, which the rules do not foresee), mv: {p, lift, rem: stone removed by a crosscut or -1}, pass: colour index that had to pass or -1, evt: text}.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var N=11,NN,ORT,SQS,DG,SIDE,PIE=true,VAR=0,BIG=999;
+var VNAME=["Akimbo","Okimba","Madkimbo"];
+var GAME={
+  title:"Akimbo",
+  subtitle:function(){return "Luis Bolaños Mures (2026). "+N+"×"+N+" board"+(VAR?", "+VNAME[VAR]+" variant":"")+(PIE?", pie rule":"")+". Black joins top and bottom, White joins left and right."},
+  sides:[{name:"Black",goal:"top–bottom"},{name:"White",goal:"left–right"}],
+  rules:[
+  {h:"Board and goal",items:[
+    "Akimbo is a drawless connection game played with stones on the intersections (points) of an initially empty square grid. 11×11 is the default here; 9×9 up to 19×19 are offered.",
+    "The top and bottom edges belong to <b>Black</b>, the left and right edges to <b>White</b>. Corners belong to both adjacent edges.",
+    "You win if, at the end of your turn, a chain of <b>orthogonally</b> connected stones of your colour touches both of your edges."]},
+  {h:"Naked diagonals and crosscuts",items:[
+    "A <b>naked diagonal</b> is a pair of like-coloured, diagonally adjacent stones with no other like-coloured stone adjacent to both (the other two points of their 2×2 square hold no stone of that colour). The page draws each naked diagonal as a line.",
+    "A <b>crosscut</b> is a 2×2 area with two interlocking naked diagonals of opposite colours (a 2×2 checkerboard)."]},
+  {h:"Akimbo",items:[
+    "Black plays first, then turns alternate. On your turn, place a stone of your colour on an empty point.",
+    "If this completes a crosscut, remove your <b>other</b> stone in the crosscut (the one diagonal to the stone you just placed). The page does it for you.",
+    "There must never be more than <b>one naked diagonal of each colour</b> on the board, not even momentarily before removing a stone. Points where you may not play are marked with a small red cross.",
+    "Pie rule: on their first turn only, White may swap sides with Black instead of making a regular move (press <b>Swap colours</b>). The black stone stays where it is and the first player, now White, moves next. Untick “Pie rule” to play without it.",
+    "If a player has no legal placement, they pass (the page does it for you)."]},
+  {h:"Variant: Okimba",items:[
+    "On your turn, place a stone of your colour on an empty point. There must never be more than <b>one naked diagonal on the whole board</b>, counting both colours, so crosscuts cannot occur.",
+    "You cannot pass your turn unless you have no legal move. The goal and the pie rule are the same as in Akimbo.",
+    "If neither player could move, the page would call the game a draw; the rules do not say what happens then."]},
+  {h:"Variant: Madkimbo",items:[
+    "There are two off-board locations: the <b>stock</b>, which holds an unlimited supply of stones, and the <b>reserve</b>, initially empty. On your turn, do these in order:",
+    "1. Optionally, if the reserve contains no stones of your colour, move any number of stones of your colour from the board to the reserve. On this page, click your stones to lift them (they turn pale with a dashed ring; click again to put one back, or press Restart turn).",
+    "2. If possible, take a stone of your colour from the reserve; otherwise take one from the stock. You must not move a stone to the reserve and take a stone from the reserve on the same turn (so after lifting stones you take from the stock, and you then play from the reserve on your next turns until it is empty).",
+    "3. Place the stone on an empty point of the board (click it). After the placement, there must not be more than <b>one naked diagonal of your colour</b> on the board.",
+    "4. If your placement completes a crosscut, return to the stock your other stone in the crosscut.",
+    "The limit in step 3 is checked right after the placement, as the rules say; the stone returned in step 4 is not checked again. The goal and the pie rule are the same as in Akimbo. A player with stones in the reserve and no legal placement passes."]}],
+  stats:function(s,i){var d=s.d[i],c=i+1;return{big:d>=BIG?"–":String(d),text:"stones to connect · "+s.nd[c]+" naked diag."+(VAR===2?" · reserve "+s.res[i]:"")}},
+  describe:function(s){return s.evt||""}
+};
+function col(P){return P+1}
+function build(n,pie,vr){
+  var p,x,y,l,X,Y,k,dx,dy,t,D=[[1,0],[-1,0],[0,1],[0,-1]];N=n;NN=n*n;PIE=!!pie;VAR=vr|0;ORT=[];SQS=[];DG=[];
+  for(p=0;p<NN;p++){x=p%N;y=(p-x)/N;l=[];
+    for(k=0;k<4;k++){X=x+D[k][0];Y=y+D[k][1];if(X>=0&&Y>=0&&X<N&&Y<N)l.push(Y*N+X)}ORT[p]=l;
+    SQS[p]=[];DG[p]=[];
+    for(dy=-1;dy<=0;dy++)for(dx=-1;dx<=0;dx++){X=x+dx;Y=y+dy;if(X<0||Y<0||X>N-2||Y>N-2)continue;
+      t=Y*N+X;SQS[p].push(t);
+      // [square, diagonal partner of p, the two other points]
+      if(p===t)DG[p].push([t,t+N+1,t+1,t+N]);else if(p===t+N+1)DG[p].push([t,t,t+1,t+N]);
+      else if(p===t+1)DG[p].push([t,t+N,t,t+N+1]);else DG[p].push([t,t+1,t,t+N+1])}}
+  SIDE=[null,[[],[]],[[],[]]];
+  for(x=0;x<N;x++){SIDE[1][0].push(x);SIDE[1][1].push(NN-N+x);SIDE[2][0].push(x*N);SIDE[2][1].push(x*N+N-1)}
+  MA=new Int16Array(NN);MB=new Int16Array(NN);OA=new Int16Array(NN);OB=new Int16Array(NN);TD=new Int16Array(NN);SC=new Float64Array(NN);DQ=new Int32Array(12*NN+8);
+  LAB=new Int32Array(NN)}
+function cn(p){var x=p%N;return String.fromCharCode(97+x+(x>7?1:0))+(N-(p-x)/N)}   // Go letters skip i
+// naked diagonals of colour c in the 2x2 square whose top-left point is t
+function nakedSq(b,t,c){var a=b[t],e=b[t+1],f=b[t+N],d=b[t+N+1],r=0;
+  if(a===c&&d===c&&e!==c&&f!==c)r++;if(e===c&&f===c&&a!==c&&d!==c)r++;return r}
+function locN(b,p,c){var L=SQS[p],s=0,i;for(i=0;i<L.length;i++)s+=nakedSq(b,L[i],c);return s}
+function countN(b,c){var s=0,x,y;for(y=0;y<N-1;y++)for(x=0;x<N-1;x++)s+=nakedSq(b,y*N+x,c);return s}
+// the naked diagonals of colour c: [[p,q],...]
+function nakedList(b,c){var out=[],x,y,t;for(y=0;y<N-1;y++)for(x=0;x<N-1;x++){t=y*N+x;
+  if(b[t]===c&&b[t+N+1]===c&&b[t+1]!==c&&b[t+N]!==c)out.push([t,t+N+1]);
+  if(b[t+1]===c&&b[t+N]===c&&b[t]!==c&&b[t+N+1]!==c)out.push([t+1,t+N])}return out}
+/* Can colour c place a stone on the empty point p of board b (nd = naked-diagonal counts of b)?
+   Returns -2 when illegal, otherwise the stone a crosscut removes (-1 for none). b is left unchanged. */
+function check(b,p,c,nd){
+  var o=3-c,k=nd[c]-locN(b,p,c),r=-1,i,D,res;
+  b[p]=c;k+=locN(b,p,c);
+  if(VAR===1){res=k+nd[o]>1?-2:-1;b[p]=0;return res}
+  if(k>1){b[p]=0;return-2}
+  D=DG[p];for(i=0;i<D.length;i++)if(b[D[i][1]]===c&&b[D[i][2]]===o&&b[D[i][3]]===o){r=D[i][1];break}
+  if(r>=0&&VAR===0){k-=locN(b,r,c);b[r]=0;k+=locN(b,r,c);b[r]=c;if(k>1){b[p]=0;return-2}}
+  b[p]=0;return r}
+// group labels of colour c: LAB[p] = smallest index of p's group (or -1)
+var LAB;
+function label(b,c){var p,h,st,u,L,i,v;LAB.fill(-1);
+  for(p=0;p<NN;p++)if(b[p]===c&&LAB[p]<0){LAB[p]=p;st=[p];
+    for(h=0;h<st.length;h++){u=st[h];L=ORT[u];for(i=0;i<L.length;i++){v=L[i];if(b[v]===c&&LAB[v]<0){LAB[v]=p;st.push(v)}}}}}
+// 0-1 BFS: dist[p] = fewest empty points needed to reach p from edge list src through stones of colour c (other colour blocks)
+var MA,MB,OA,OB,TD,SC,DQ;
+function bfs(b,c,src,dist){
+  var o=3-c,hd=6*NN,tl=6*NN,i,s,u,L,v,nd,du;dist.fill(BIG);
+  for(i=0;i<src.length;i++){s=src[i];if(b[s]===o)continue;if(b[s]===c){if(dist[s]>0){dist[s]=0;DQ[--hd]=s}}else if(dist[s]>1){dist[s]=1;DQ[tl++]=s}}
+  while(hd<tl){u=DQ[hd++];du=dist[u];L=ORT[u];
+    for(i=0;i<L.length;i++){v=L[i];if(b[v]===o)continue;nd=du+(b[v]===c?0:1);
+      if(nd<dist[v]){dist[v]=nd;if(b[v]===c)DQ[--hd]=v;else DQ[tl++]=v}}}
+  return dist}
+function sideMin(dist,L){var m=BIG,i;for(i=0;i<L.length;i++)if(dist[L[i]]<m)m=dist[L[i]];return m}
+function cdist(b,c){bfs(b,c,SIDE[c][0],TD);return sideMin(TD,SIDE[c][1])}
+function mkState(b,turn,n,sw,res){var d=[cdist(b,1),cdist(b,2)];
+  return{b:b,turn:turn,n:n,sw:sw,nd:[0,countN(b,1),countN(b,2)],res:res,d:d,w:d[0]===0?0:d[1]===0?1:-1,mv:null,pass:-1,evt:""}}
+function newState(){return mkState(new Uint8Array(NN),0,0,false,[0,0])}
+function canSwap(s){return PIE&&s.w<0&&s.n===1&&s.turn===1&&!s.sw}
+// does the player to move have a legal turn?
+function hasMove(s){var c=col(s.turn),p;
+  if(VAR===2&&!s.res[s.turn])return true;   // lifting every own stone always leaves a legal placement
+  for(p=0;p<NN;p++)if(!s.b[p]&&check(s.b,p,c,s.nd)>-2)return true;
+  return false}
+// the board and naked-diagonal counts after lifting stones (Madkimbo step 1)
+function lifted(s,lift){var b=s.b.slice(),i;for(i=0;i<lift.length;i++)b[lift[i]]=0;return{b:b,nd:lift.length?[0,countN(b,1),countN(b,2)]:s.nd}}
+// raw transition (used by the search); null when the turn is illegal
+function apply(s,m){
+  var P=s.turn,c=col(P),ns,res=s.res.slice(),lift=m.lift||[],i,L,b,r;
+  if(m.swap){ns=mkState(s.b.slice(),1,s.n+1,true,res);ns.nd=s.nd;ns.mv=m;return ns}
+  if(lift.length){if(VAR!==2||res[P])return null;for(i=0;i<lift.length;i++)if(s.b[lift[i]]!==c)return null}
+  L=lifted(s,lift);b=L.b;
+  if(!(m.p>=0)||b[m.p])return null;
+  r=check(b,m.p,c,L.nd);if(r===-2)return null;
+  b[m.p]=c;if(r>=0)b[r]=0;
+  if(VAR===2){if(lift.length)res[P]=lift.length;else if(res[P])res[P]--}
+  ns=mkState(b,1-P,s.n+1,s.sw,res);ns.mv={p:m.p,lift:lift,rem:r};
+  if(ns.w<0&&!hasMove(ns)){ns.pass=ns.turn;ns.turn=P;if(!hasMove(ns))ns.w=2}
+  return ns}
+// a turn in the real game: also writes the description
+function doMove(s,m){
+  var ns=apply(s,m),sd=GAME.sides,nm=sd[s.turn].name,mv;
+  if(m.swap){ns.evt="The second player swapped colours and now plays Black. The first player, now White, moves next.";return ns}
+  mv=ns.mv;
+  ns.evt=nm+(mv.lift.length?" lifted "+mv.lift.map(cn).join(", ")+" to the reserve, then":"")+" placed "+cn(mv.p)+
+    (VAR===2&&!mv.lift.length&&s.res[s.turn]?" (from the reserve)":"")+
+    (mv.rem>=0?", completing a crosscut: "+cn(mv.rem)+(VAR===2?" goes back to the stock":" is removed"):"")+".";
+  if(ns.w===2)ns.evt+=" Neither player has a legal move: the game is drawn.";
+  else if(ns.w>=0)ns.evt+=" "+sd[ns.w].name+" connects "+sd[ns.w].goal.replace("–"," and ")+" and wins.";
+  else if(ns.pass>=0)ns.evt+=" "+sd[ns.pass].name+" has no legal move and passes.";
+  return ns}
+function randMove(s){
+  var L=[],p,c=col(s.turn);for(p=0;p<NN;p++)if(!s.b[p]&&check(s.b,p,c,s.nd)>-2)L.push(p);
+  if(!L.length)return doMove(s,aiMove(s,1));
+  return doMove(s,{p:L[Math.floor(Math.random()*L.length)]})}
+// the winning group of colour c (touching both of its edges), or []
+function winGroup(b,c){var i,p,g;label(b,c);
+  for(i=0;i<SIDE[c][0].length;i++){g=LAB[SIDE[c][0][i]];if(g<0)continue;
+    for(var j=0;j<SIDE[c][1].length;j++)if(LAB[SIDE[c][1][j]]===g){var out=[];for(p=0;p<NN;p++)if(LAB[p]===g)out.push(p);return out}}
+  return[]}
+
+/* ================================ 2. ENGINE ================================ */
+/* Each side's distance is the fewest stones it still needs to join its edges through orthogonal steps, the opponent's
+   stones blocking. A turn is worth (opponent's distance - own distance); an opponent one stone from connecting, with the
+   move, counts as a loss. Owning a naked diagonal costs a little (it uses up the one allowed). Candidate points are
+   pre-ranked by how close they lie to both players' shortest chains; the legal ones among the best are played out
+   (crosscut removals included) and searched by a beam negamax with iterative deepening. In Madkimbo the computer also
+   tries lifting one stone (one of its naked diagonals or a stone far from its chain) before placing. */
+function val(s,P){var dm=s.d[P],dO=s.d[1-P];if(dm===0)return 1e5;if(dO<=1&&s.turn!==P)return-5e4+dm;
+  return(Math.min(dO,4*N)-Math.min(dm,4*N))*10-s.nd[col(P)]*1.5+s.nd[col(1-P)]*1.5-(VAR===2?s.res[P]*.5:0)}
+function cands(s,k,nz){
+  var P=s.turn,c=col(P),o=3-c,b=s.b,out=[],E=[],p,i,vm,vo,Dm,Do,K2,cx=(N-1)/2,ns,j,q,lifts,seen,W;
+  if(s.w>=0)return out;
+  bfs(b,c,SIDE[c][0],MA);bfs(b,c,SIDE[c][1],MB);bfs(b,o,SIDE[o][0],OA);bfs(b,o,SIDE[o][1],OB);
+  Dm=sideMin(MA,SIDE[c][1]);Do=sideMin(OA,SIDE[o][1]);
+  K2=Math.max(k,s.d[P]<=2||s.d[1-P]<=2?k+14:k+4);
+  for(p=0;p<NN;p++){
+    if(b[p])continue;
+    vm=MA[p]+MB[p]-1;vo=OA[p]+OB[p]-1;
+    SC[p]=-Math.min(vm-Dm,12)-Math.min(vo-Do,12)-.04*(Math.abs(p%N-cx)+Math.abs((p-p%N)/N-cx))+(nz?Math.random()*nz:0);
+    E.push(p)}
+  E.sort(function(x,y){return SC[y]-SC[x]});
+  function add(m,pen){var ns=apply(s,m);if(!ns)return false;
+    out.push({m:m,ns:ns,v:(ns.w===P?1e5:ns.w===2?0:val(ns,P))-pen+(nz?Math.random()*nz*10:0)});return true}
+  for(i=0,j=0;i<E.length&&j<K2;i++)if(add({p:E[i]},0))j++;
+  if(VAR===2&&!s.res[P]){   // Madkimbo: lift one stone, then place
+    lifts=[];seen={};
+    nakedList(b,c).forEach(function(d){d.forEach(function(q){if(!seen[q]){seen[q]=1;lifts.push(q)}})});
+    W=[];for(p=0;p<NN;p++)if(b[p]===c&&!seen[p])W.push(p);
+    W.sort(function(x,y){return(MB[y]+MA[y])-(MB[x]+MA[x])});
+    for(i=0;i<W.length&&i<2;i++)if(MA[W[i]]+MB[W[i]]>Dm)lifts.push(W[i]);
+    for(q=0;q<lifts.length;q++)for(i=0,j=0;i<E.length&&j<5;i++)if(add({p:E[i],lift:[lifts[q]]},4))j++}
+  out.sort(function(x,y){return y.v-x.v});
+  if(out.length>k)out=out.slice(0,k);
+  return out}
+var BEAM=[0,8,8,7,6,6,6,6],NOISE=[0,1.2,.15,.02];
+function rel(ns,d,al,be,P){
+  if(ns.w>=0)return ns.w===2?0:ns.w===P?1e5+d:-1e5-d;
+  return ns.turn===P?nega(ns,d,al,be):-nega(ns,d,-be,-al)}
+function nega(s,d,al,be){
+  if(HDL&&Date.now()>HDL)throw HTO;
+  var ms=cands(s,BEAM[Math.min(d,BEAM.length-1)],0),best=-1e9,i,v;
+  if(!ms.length)return 0;
+  if(d===1)return ms[0].v;
+  for(i=0;i<ms.length;i++){v=rel(ms[i].ns,d-1,al,be,s.turn);if(v>best)best=v;if(best>al)al=best;if(al>=be)break}
+  return best}
+function edgeD(p){var x=p%N,y=(p-x)/N;return Math.min(x,y,N-1-x,N-1-y)}
+// returns the turn chosen by the computer
+function aiMove(s,lv){
+  HT0=Date.now();
+  var P=s.turn,ms,i,v,best=-1e9,pick=null,nz=NOISE[lv],L,p,T;
+  if(canSwap(s)){for(p=0;p<NN;p++)if(s.b[p])break;   // swap a strong first stone
+    if(lv===1?Math.random()<.5:edgeD(p)>=Math.min(3,(N-1)/2-1))return{swap:true}}
+  if(s.n===0){L=[];   // the first stone may be swapped: a modest one on the second or third line
+    for(p=0;p<NN;p++)if(lv===1||!PIE?edgeD(p)>=2:(edgeD(p)===1||edgeD(p)===2)&&Math.abs(p%N-(N-1)/2)+Math.abs((p-p%N)/N-(N-1)/2)<N*.6)L.push(p);
+    return{p:L[Math.floor(Math.random()*L.length)]}}
+  ms=cands(s,lv===1?6:lv===2?10:14,nz);
+  if(!ms.length){for(p=0;p<NN;p++)if(apply(s,{p:p}))return{p:p};return null}
+  if(ms[0].v>=1e5||ms.length===1||lv===1)return ms[0].m;
+  T=lv===2?2700:hardMs();HDL=HT0+T;
+  try{for(i=0;i<ms.length;i++){v=rel(ms[i].ns,1,-1e9,1e9,P)+Math.random()*nz;if(v>best){best=v;pick=ms[i]}}}catch(e){if(e!==HTO)throw e}
+  HDL=0;if(!pick)pick=ms[0];
+  pick=deepen(ms,function(c,d){return rel(c.ns,d,-1e9,1e9,P)+Math.random()*nz},1,pick,lv===2?4:12,T);
+  return pick.m}
+var sim=null,LOCK=["size","vr","pie","mode","side","level","hardT","new","undo","redo","swap","reset","simN","simR","nFirst","nPrev","nNext","nLast"];
+function runSim(){   // computer vs computer, to look for first/second-player advantage
+  if(sim){sim.stop=true;return}
+  var me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?2:+$("simR").value)),
+      lv=+$("level").value,done=0,fp=[0,0],w=[0,0,0],len=0,sw=0,g=newState(),plies=0,lvName=$("level").options[$("level").selectedIndex].text,nm=GAME.sides.map(function(x){return x.name});
+  LOCK.forEach(function(i){$(i).disabled=true});pend=null;
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function finish(stopped){
+    sim=null;$("sim").textContent="Simulation";
+    LOCK.forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";
+    var dec=fp[0]+fp[1],mg=dec?(196*Math.sqrt((fp[0]/dec)*(1-fp[0]/dec)/dec)).toFixed(1):"0";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games of "+VNAME[VAR]+" on "+N+"×"+N+(PIE?" with the pie rule":"")+" at "+lvName+" level (computer vs computer), first "+RND+" stones random.\n"+
+      "First player (placed the opening stone) won "+pc(fp[0])+" ("+fp[0]+" games). Second player won "+pc(fp[1])+" ("+fp[1]+" games)."+(w[2]?" Unfinished or drawn: "+w[2]+".":"")+" First player’s share of decided games ±"+mg+" points at 95% confidence.\n"+
+      "By colour: "+nm[0]+" "+w[0]+", "+nm[1]+" "+w[1]+". Average length: "+(done?(len/done).toFixed(1):"n/a")+" turns."+(PIE?" The second player swapped in "+sw+" games.":"");
+    render()}
+  function stepSim(){
+    if(me.stop){finish(true);return}
+    var t0=Date.now();
+    while(Date.now()-t0<40){
+      if(g.w>=0||plies>3*NN){
+        if(g.w===0||g.w===1){w[g.w]++;fp[(g.w===0)!==g.sw?0:1]++;if(g.sw)sw++}else w[2]++;
+        len+=plies;done++;g=newState();plies=0;
+        if(done>=TOTALG){finish(false);return}
+        continue}
+      g=plies<RND&&!canSwap(g)?randMove(g):doMove(g,aiMove(g,lv));plies++}
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG;
+    setTimeout(stepSim,0)}
+  stepSim()}
+if(typeof document==="undefined"){globalThis.AK={build:build,newState:newState,doMove:doMove,apply:apply,aiMove:aiMove,cands:cands,check:check,
+  countN:countN,nakedList:nakedList,cdist:cdist,randMove:randMove,cn:cn,canSwap:canSwap,winGroup:winGroup,hasMove:hasMove};return}
+
+/* =============================== 3. INTERFACE =============================== */
+// pend: Madkimbo, the human's turn in progress: {lift: own stones chosen for the reserve}
+var hist,redo=[],view=null,over,busy,note="",pend=null;   // view: null = live position, otherwise the index being reviewed
+var GOLD="#e0a800",RED="#d23c1e",SR=.46;
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+// colour index the human plays in a position (the seat chosen in "Your side", flipped after a swap)
+function humanColor(s){return(+$("side").value)^(s.sw?1:0)}
+function humanTurn(){return $("mode").value==="2p"||cur().turn===humanColor(cur())}
+function aiSide(){return $("mode").value==="ai"&&cur().w<0&&cur().turn!==humanColor(cur())}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";pend=null;render()}
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if($("mode").value==="ai"){
+    j=k;while(j>=0&&j<Ln.length&&Ln[j].w<0&&Ln[j].turn!==humanColor(Ln[j]))j+=dir;
+    if(j>=0&&j<Ln.length)k=j}
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";pend=null;over=false;render();maybeAI()}
+function start(){
+  build(+$("size").value,$("pie").checked,+$("vr").value);
+  $("gsub").textContent=GAME.subtitle();
+  $("legend").textContent="Click an empty point to place a stone; hovering shows where it would go, and small red crosses mark points where the naked-diagonal limit forbids a stone. "+
+    (VAR===2?"Madkimbo: when your reserve is empty you may first click your own stones to lift them to the reserve (pale, with a dashed ring); click one again to put it back. ":"")+
+    "Each naked diagonal is drawn as a line between its two stones. The dark edges belong to Black, the light ones to White. A gold dot marks the last stone placed, a red dashed ring a stone removed by a crosscut"+(VAR===2?", a gold dashed ring a stone lifted to the reserve":"")+
+    ". Letters name the columns, numbers the rows. Untick “Show highlights” to show only the board, the stones, the coloured edges and the naked-diagonal lines.";
+  hist=[newState()];redo=[];view=null;note="";pend=null;$("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI()}
+function XX(p){return p%N}
+function YY(p){return(p-p%N)/N}
+function stone(x,y,c,r,extra){return'<circle cx="'+x+'" cy="'+y+'" r="'+(r||SR)+'" fill="'+(c===2?"#fafafa":"#141414")+'" stroke="#141414" stroke-width=".035" pointer-events="none"'+(extra||"")+'/>'}
+function ring(p,colr,dash){return'<circle cx="'+XX(p)+'" cy="'+YY(p)+'" r=".36" fill="none" stroke="'+colr+'" stroke-width=".07"'+(dash?' stroke-dasharray=".14 .1"':"")+' pointer-events="none"/>'}
+function render(){
+  var br=browsing(),s=shown(),sd=GAME.sides,h=[],P=s.turn,p,i,x,y,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,HL=$("showHL").checked,
+      M=1.25,W=N-1+2*M,canAct,st,b,nd,c=col(P),e=N-1+.55,ai=$("mode").value==="ai",ok=null,L;
+  over=s.w>=0;
+  canAct=!br&&!over&&humanTurn()&&!lock;
+  if(!canAct||VAR!==2)pend=null;
+  L=pend?lifted(s,pend.lift):{b:s.b,nd:s.nd};b=L.b;nd=L.nd;
+  if(canAct){ok=new Int8Array(NN);for(p=0;p<NN;p++)if(!b[p])ok[p]=check(b,p,c,nd)>-2?1:-1}
+  h.push('<svg viewBox="'+(-M)+' '+(-M)+' '+W+' '+W+'" role="img" aria-label="Akimbo board" font-family="system-ui,sans-serif">');
+  h.push('<rect x="'+(-M)+'" y="'+(-M)+'" width="'+W+'" height="'+W+'" rx=".2" fill="#d9a35e" pointer-events="none"/>');
+  {   // goal edges, part of the board and always shown: dark bars top and bottom (Black), light bars left and right (White)
+    h.push('<line x1="0" y1="-.6" x2="'+(N-1)+'" y2="-.6" stroke="#141414" stroke-width=".13" stroke-linecap="round" pointer-events="none"/>');
+    h.push('<line x1="0" y1="'+(e+.05)+'" x2="'+(N-1)+'" y2="'+(e+.05)+'" stroke="#141414" stroke-width=".13" stroke-linecap="round" pointer-events="none"/>');
+    h.push('<line x1="-.6" y1="0" x2="-.6" y2="'+(N-1)+'" stroke="#fafafa" stroke-width=".13" stroke-linecap="round" pointer-events="none"/>');
+    h.push('<line x1="'+(e+.05)+'" y1="0" x2="'+(e+.05)+'" y2="'+(N-1)+'" stroke="#fafafa" stroke-width=".13" stroke-linecap="round" pointer-events="none"/>')}
+  for(i=0;i<N;i++){h.push('<line x1="0" y1="'+i+'" x2="'+(N-1)+'" y2="'+i+'" stroke="#3b2a14" stroke-width=".03" pointer-events="none"/>');
+    h.push('<line x1="'+i+'" y1="0" x2="'+i+'" y2="'+(N-1)+'" stroke="#3b2a14" stroke-width=".03" pointer-events="none"/>')}
+  if(HL)(function(){function lab(x,y,t){h.push('<text x="'+x+'" y="'+y+'" font-size=".34" text-anchor="middle" dominant-baseline="central" fill="#3b2a14" pointer-events="none">'+t+'</text>')}
+    for(var q=0;q<N;q++){lab(q,N-1+1,cn(q).replace(/\d+/,""));lab(-1,q,N-q)}})();
+  for(p=0;p<NN;p++)if(b[p])h.push(stone(XX(p),YY(p),b[p]));
+  if(pend)pend.lift.forEach(function(q){h.push(stone(XX(q),YY(q),c,SR,' fill-opacity=".3" stroke-opacity=".35"'));h.push(ring(q,GOLD,1))});
+  {   // naked diagonals: part of the board, always shown
+    [1,2].forEach(function(cc){nakedList(b,cc).forEach(function(d){var k=cc===1?"#f2f2f2":"#141414";
+      h.push('<line x1="'+XX(d[0])+'" y1="'+YY(d[0])+'" x2="'+XX(d[1])+'" y2="'+YY(d[1])+'" stroke="'+k+'" stroke-width=".06" stroke-linecap="round" pointer-events="none"/>');
+      d.forEach(function(q){h.push('<circle cx="'+XX(q)+'" cy="'+YY(q)+'" r=".07" fill="'+k+'" pointer-events="none"/>')})})})}
+  if(HL&&over&&s.w<2)winGroup(s.b,col(s.w)).forEach(function(q){h.push('<circle cx="'+XX(q)+'" cy="'+YY(q)+'" r=".5" fill="none" stroke="'+RED+'" stroke-width=".06" pointer-events="none"/>')});
+  if(HL&&s.mv&&!s.mv.swap&&!pend){
+    var mc=s.b[s.mv.p]===2?"#5a4500":"#fff3c4";
+    h.push('<circle cx="'+XX(s.mv.p)+'" cy="'+YY(s.mv.p)+'" r=".13" fill="'+GOLD+'" stroke="'+mc+'" stroke-width=".02" pointer-events="none"/>');
+    if(s.mv.rem>=0)h.push(ring(s.mv.rem,RED,1));
+    s.mv.lift.forEach(function(q){if(q!==s.mv.p&&q!==s.mv.rem)h.push(ring(q,GOLD,1))})}
+  if(HL&&ok)for(p=0;p<NN;p++)if(ok[p]<0){x=XX(p);y=YY(p);h.push('<path d="M'+(x-.11)+' '+(y-.11)+'L'+(x+.11)+' '+(y+.11)+'M'+(x+.11)+' '+(y-.11)+'L'+(x-.11)+' '+(y+.11)+'" stroke="'+RED+'" stroke-width=".05" stroke-linecap="round" pointer-events="none"/>')}
+  for(p=0;p<NN;p++){x=XX(p);y=YY(p);
+    var pv=HL&&ok&&ok[p]>0;
+    h.push('<g class="sl" data-i="'+p+'">'+(pv?'<g class="pv">'+stone(x,y,c,.44,' fill-opacity=".6"')+'</g>':'')+'<rect x="'+(x-.5)+'" y="'+(y-.5)+'" width="1" height="1" fill="#000" fill-opacity="0"><title>'+cn(p)+'</title></rect></g>')}
+  h.push('</svg>');
+  $("board").innerHTML=h.join("");
+  var names=sd.map(function(x){return x.name}),who=function(i){return ai?(humanColor(s)===i?" (you)":" (computer)"):""};
+  for(i=0;i<2;i++){var t=GAME.stats(s,i);$("s"+i).textContent=t.big;$("d"+i).textContent=t.text;
+    $("p"+i).className="pl"+(!over&&s.turn===i?" on":"");$("p"+i).style.borderLeft="8px solid "+(i?"#c9ced8":"#111");
+    $("n"+i).textContent=names[i]+who(i)}
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)st="Game over: "+(s.w===2?"a draw.":names[s.w]+who(s.w)+" wins.");
+  else if(!humanTurn())st=names[P]+" to move (computer thinking…)";
+  else if(pend&&pend.lift.length)st=names[P]+": "+pend.lift.length+" stone"+(pend.lift.length>1?"s":"")+" lifted to the reserve. Now place a stone from the stock (or click more of your stones).";
+  else if(s.n===0)st=names[P]+" to move: place the first stone"+(PIE?" (your opponent may then take Black).":".");
+  else if(VAR===2&&s.res[P])st=names[P]+" to move: place a stone from your reserve ("+s.res[P]+" left).";
+  else if(VAR===2)st=names[P]+" to move: place a stone, or first click your own stones to lift them to the reserve.";
+  else st=names[P]+" to move: place a stone.";
+  if(!br&&canSwap(s)&&humanTurn()&&!over&&!lock&&!(pend&&pend.lift.length))st+=" Or press Swap colours to take Black and its stone.";
+  $("status").textContent=st;
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("reset").hidden=!(canAct&&pend&&pend.lift.length);
+  $("swap").hidden=!(canAct&&canSwap(s)&&!(pend&&pend.lift.length));
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT;
+}
+function play(ns){hist.push(ns);redo=[];note="";pend=null;render();maybeAI()}
+function canHuman(){return!(over||busy||sim||browsing()||!humanTurn())}
+function click(p){
+  if(!canHuman())return;
+  var s=cur(),c=col(s.turn),lift=pend?pend.lift:[],k,ns;note="";
+  if(VAR===2&&(k=lift.indexOf(p))>=0){lift.splice(k,1);render();return}   // put a lifted stone back
+  if(s.b[p]===c&&VAR===2){
+    if(s.res[s.turn]){note="Your reserve still holds "+s.res[s.turn]+" stone"+(s.res[s.turn]>1?"s":"")+": you cannot lift stones until it is empty.";render();return}
+    if(!pend)pend={lift:[]};pend.lift.push(p);render();return}
+  if(s.b[p]){note="That point is occupied.";render();return}
+  ns=apply(s,{p:p,lift:lift.slice()});
+  if(!ns){note=VAR===1?"Not allowed: there would be more than one naked diagonal on the board.":
+    "Not allowed: you would have more than one naked diagonal"+(VAR===0?" (even counting the moment before a crosscut removal).":" after the placement.");render();return}
+  play(doMove(s,{p:p,lift:lift.slice()}))}
+function maybeAI(){
+  if(over||sim||!aiSide())return;
+  busy=true;render();
+  setTimeout(function(){
+    var c=cur(),m=aiMove(c,+$("level").value);busy=false;
+    if(m)hist.push(doMove(c,m));else{c.w=2;c.evt="No legal move: the game is drawn."}
+    redo=[];render();maybeAI()},60)}
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+function li(x){return"<li>"+x+"</li>"}
+$("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+$("side").innerHTML='<option value="0">You play first (Black)</option><option value="1">You move second (White)</option>';
+$("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
+$("swap").onclick=function(){if(canHuman()&&canSwap(cur()))play(doMove(cur(),{swap:true}))};
+$("reset").onclick=function(){if(canHuman()){pend=null;note="";render()}};
+document.addEventListener("keydown",function(e){
+  if(e.ctrlKey||e.metaKey||e.altKey||/^(INPUT|SELECT|TEXTAREA)$/.test((e.target||{}).tagName||""))return;
+  if(e.key==="Escape"&&canHuman()&&pend){pend=null;note="";render()}});
+$("new").onclick=start;$("sim").onclick=runSim;$("showHL").onchange=render;
+$("mode").onchange=$("side").onchange=$("size").onchange=$("vr").onchange=$("pie").onchange=start;
+$("redo").onclick=function(){
+  if(busy||sim)return;pend=null;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  hist.push(redo.pop());
+  while(redo.length&&aiSide())hist.push(redo.pop());
+  note="";render()};
+$("undo").onclick=function(){
+  if(busy||sim)return;pend=null;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;note="";render();maybeAI()};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+start();
+})();
+
+if(typeof document!=="undefined")document.getElementById("hardT").onchange=function(){this.value=hardSecs()};
+</script>
+</body>
+</html>
