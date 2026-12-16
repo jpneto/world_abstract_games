@@ -1,0 +1,521 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mimic</title>
+<meta name="claude:search" content="Mimic is an abstract strategy board game played in the browser against other people or the computer at Easy, Medium or Hard level. Click pieces or cells on the board to move; the page shows the rules, board coordinates, move history with undo and redo, and a computer-vs-computer simulation tool.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--cell:#dfe3cf;--edge:#b9bfa3;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1080px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:860px){.layout{grid-template-columns:minmax(0,600px) minmax(300px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:100%;max-width:600px;margin:0 auto;touch-action:manipulation}
+#board .sl{cursor:pointer}
+#board .sl .pv{opacity:0;transition:opacity .08s}
+#board .sl:hover .pv{opacity:.55}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend">Click one of your free pieces (on top of its square, with at most one enemy piece in straight view), then a green dot. Pieces step one square in any of the eight directions to an empty square. If exactly one enemy piece is in straight view of the piece you move, that enemy copies the move, turned around (shown by an orange dashed ring when you pick the piece); it can land on a stack or be pushed off the board. Pieces with a small snowflake are frozen. Stacks are drawn as layered discs, with their height written on top. The big number next to each player is their free pieces; the small text says how many rows their most advanced one still has to go. The gold outlines and line mark the last move, the dashed gold line the copied move. Untick “Show highlights” to show only the board and pieces.</p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <label class="f" title="Maximum thinking time per move for the Hard level, 1 to 60 seconds">Hard time (s) <input id="hardT" type="number" min="1" max="60" step="1" value="5"></label>
+  <select id="side" aria-label="Your side"></select>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+  <label class="f"><input type="checkbox" id="showLast" checked> Show highlights</label>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="status" aria-live="polite"></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening moves <input id="simR" type="number" min="0" max="20" value="4"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+<details>
+<summary>How the computer plays</summary>
+<ul id="aiinfo"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+// the Hard level's thinking time comes from the "Hard time (s)" box: 1 to 60 seconds (an empty or invalid box means 5)
+function hardSecs(){var e=document.getElementById("hardT"),v=e?parseFloat(e.value):5;if(!isFinite(v))v=5;return Math.max(1,Math.min(60,v))}
+function hardMs(){return hardSecs()*1000-300}   // 0.3 s kept back for drawing the move
+
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - Mimic rules, board geometry, move generation (with the mimicked move and stacks)
+   2. ENGINE           - alpha-beta computer opponent (iterative deepening, transposition table,
+                         win-threat search, evaluation), simulations
+   3. INTERFACE        - SVG board, click handling, controls
+   Board: 10 columns a..j (c = 0..9) by 10 rows 1..10 (r = 0..9, row 1 at the bottom, Blue's side).
+   Square index i = r*N + c. Each square holds a stack (bottom to top) of owners: 1 Blue, 2 Red. Only the top piece counts.
+   Blue (side 0) wins on row 10, Red (side 1) on row 1.
+   A move is {f:from, t:to}; the mimicked move is worked out by apply().
+   A state is {st:stacks, turn (0 Blue, 1 Red), w:winner (-1 none), mv:last move, ev:text, z:hash, pz:hash of the previous position}.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var N=10,NSQ=100,MAXH=17;
+var DC=[0,1,1,1,0,-1,-1,-1],DR=[1,1,0,-1,-1,-1,0,1];   // the eight king directions
+var GAME={
+  title:"Mimic",
+  subtitle:function(){return "Andrew Bressette’s mimicking race game (2024). 10×10 board, 8 checkers each. Be the first to reach the far row."},
+  sides:[{name:"Blue",fill:"#377EB8",edge:"#000"},{name:"Red",fill:"#E41A1C",edge:"#000"}],
+  rules:[
+  {h:"Board",items:[
+    "A 10×10 checkered board. Blue starts with 8 checkers on b2–i2, Red with 8 checkers on b9–i9.",
+    "Blue aims for row 10, Red for row 1. Blue moves first, then the players alternate."]},
+  {h:"Orthogonally visible",items:[
+    "Before moving a piece, look North, South, East and West from it. Each line stops at the first piece it meets (yours or the opponent’s) or at the edge of the board. Opponent pieces hit by these lines are orthogonally visible from your piece.",
+    "If two or more opponent pieces are visible, your piece is frozen and cannot make an original move (it can still be made to mimic)."]},
+  {h:"Moving",items:[
+    "Every piece moves like a chess king: one square in any of the eight directions, to an empty square. An original move can never stack and can never leave the board.",
+    "If exactly one opponent piece was visible from the piece before it moved, that opponent piece mimics the move at once, turned around: when Blue moves North, the Red piece moves North for Red (down the board); when Blue moves NE (e4–f5), Red moves NE for Red (e7–d6).",
+    "A mimicked move always happens: if the square is occupied, the mimicking piece goes on top of the piece or stack there (no limit to stack height), and if it would leave the board the piece is removed from play.",
+    "Only the top piece of a stack can move or mimic, and its owner owns the stack for visibility. Stacks themselves never move; pieces under the top are stuck until the pieces above leave.",
+    "The piece that moved can itself be stacked on, if it moved straight toward an adjacent visible piece.",
+    "A player may not immediately repeat the game position: a move may not recreate the position (stacks included) that stood after that player’s own previous move."]},
+  {h:"End of the game",items:[
+    "A piece that reaches its goal row wins for its owner. If an original move reaches the goal row, the game ends at once and the mimicked move is ignored.",
+    "A mimicked move that puts the opponent’s piece on that piece’s own goal row wins the game for the opponent.",
+    "A player with no legal move on their turn loses."]}],
+  ai:[
+    "Hard searches for as long as the “Hard time (s)” box allows (5 seconds by default), deepening step by step and remembering positions it has already seen; Medium searches up to four moves ahead within about 2.5 seconds; Easy looks one move ahead and plays more loosely.",
+    "Every move is played out exactly, with its mimicked move, stacking, pieces pushed off the board and the no-repetition rule.",
+    "Threats: at the end of the look-ahead it keeps searching while a piece stands one step from its goal row with a free goal square next to it, so it sees immediate wins and the only defences (freezing the runner with two visible pieces, blocking the goal squares, burying it, or pushing it away).",
+    "Evaluation: free pieces on top of a stack (buried and removed pieces count for nothing), how far each has advanced (growing fast near the goal row), and a penalty for frozen pieces."],
+  stats:function(s,i){var n=0,best=99,k,r,d;for(k=0;k<NSQ;k++)if(topOf(s.st,k)===i+1){n++;r=Math.floor(k/N);d=i?r:N-1-r;if(d<best)best=d}
+    return{big:n,text:best<99?"· "+best+" row"+(best===1?"":"s")+" to go":""}},
+  describe:function(s){return s.ev||""}
+};
+function sname(i){return String.fromCharCode(97+i%N)+(Math.floor(i/N)+1)}
+function nameOf(P){return GAME.sides[P].name}
+function goalRow(P){return P?0:N-1}
+function topOf(st,i){var a=st[i];return a.length?a[a.length-1]:0}
+// Zobrist keys for (square, stack level, owner) and the side to move; the same tables are used by the interface and the engine
+var ZH=new Int32Array(NSQ*MAXH*2),ZL=new Int32Array(NSQ*MAXH*2),ZTH,ZTL;
+(function(){function r32(){return (Math.random()*4294967296)|0}for(var i=0;i<ZH.length;i++){ZH[i]=r32();ZL[i]=r32()}ZTH=r32();ZTL=r32()})();
+function zobOf(st,turn){var h=0,l=0,i,k,a,x;for(i=0;i<NSQ;i++){a=st[i];for(k=0;k<a.length;k++){x=(i*MAXH+k)*2+a[k]-1;h^=ZH[x];l^=ZL[x]}}
+  if(turn){h^=ZTH;l^=ZTL}return [h,l]}
+function sameZ(a,b){return !!a&&!!b&&a[0]===b[0]&&a[1]===b[1]}
+function visible(st,i){   // opponent pieces orthogonally visible from the top piece on i: {n:count, e:square of the last one found, all:[squares]}
+  var me=topOf(st,i),en=3-me,c=i%N,r=(i-c)/N,d,cc,rr,o={n:0,e:-1,all:[]},DX=[0,1,0,-1],DY=[1,0,-1,0],t;
+  for(d=0;d<4;d++){cc=c+DX[d];rr=r+DY[d];
+    while(cc>=0&&cc<N&&rr>=0&&rr<N){t=rr*N+cc;if(st[t].length){if(topOf(st,t)===en){o.n++;o.e=t;o.all.push(t)}break}cc+=DX[d];rr+=DY[d]}}
+  return o;
+}
+function mk(st,turn,mv,ev,pz){return{st:st,turn:turn,w:-1,mv:mv,ev:ev||"",z:zobOf(st,turn),pz:pz||null}}
+function newState(){var st=[],k;for(k=0;k<NSQ;k++)st.push([]);for(k=1;k<9;k++){st[N+k].push(1);st[8*N+k].push(2)}return mk(st,0,null,"",null)}
+function rawMoves(s){   // pseudo-legal original moves of the side to move (repetition not yet checked)
+  var out=[],me=s.turn+1,i,d,c,r,nc,nr,t;
+  for(i=0;i<NSQ;i++){if(topOf(s.st,i)!==me||visible(s.st,i).n>=2)continue;c=i%N;r=(i-c)/N;
+    for(d=0;d<8;d++){nc=c+DC[d];nr=r+DR[d];if(nc<0||nc>=N||nr<0||nr>=N)continue;t=nr*N+nc;if(!s.st[t].length)out.push({f:i,t:t})}}
+  return out;
+}
+function apply(s,m,quick,raw){
+  var st=s.st.map(function(a){return a.slice()}),P=s.turn,O=1-P,vis=visible(s.st,m.f),fc=m.f%N,fr=(m.f-fc)/N,tc=m.t%N,tr=(m.t-tc)/N,
+      mv={f:m.f,t:m.t,by:P,es:-1,et:-1,off:null},txt="",w=-1,ns;
+  st[m.t].push(st[m.f].pop());
+  if(!quick)txt=nameOf(P)+" moved "+sname(m.f)+"–"+sname(m.t)+".";
+  if(tr===goalRow(P)){w=P;if(!quick)txt+=" "+nameOf(P)+" reaches row "+(tr+1)+" and wins!"}
+  else if(vis.n===1){
+    var e=vis.e,ec=e%N,er=(e-ec)/N,nc=ec-(tc-fc),nr=er-(tr-fr),pc=st[e].pop();mv.es=e;
+    if(nc<0||nc>=N||nr<0||nr>=N){mv.off=[nc,nr];if(!quick)txt+=" "+nameOf(O)+"’s piece on "+sname(e)+" mimics and is pushed off the board."}
+    else{var et=nr*N+nc,under=st[et].length;st[et].push(pc);mv.et=et;
+      if(!quick)txt+=" "+nameOf(O)+" mimics "+sname(e)+(under?"×":"–")+sname(et)+(under?", landing on a stack of "+under+".":".");
+      if(nr===goalRow(O)){w=O;if(!quick)txt+=" That puts "+nameOf(O)+" on row "+(nr+1)+": "+nameOf(O)+" wins!"}}
+  }
+  ns=mk(st,O,mv,txt,s.z);ns.w=w;
+  if(w<0&&!raw&&!hasMove(ns)){ns.w=P;if(!quick)ns.ev+=" "+nameOf(O)+" has no legal move: "+nameOf(P)+" wins!"}
+  return ns;
+}
+function isWinMove(s,m){return Math.floor(m.t/N)===goalRow(s.turn)}
+function okMove(s,m){return isWinMove(s,m)||!sameZ(apply(s,m,true,true).z,s.pz)}   // the no-repetition rule (a winning move ends the game, so it never repeats)
+function hasMove(s){var ms=rawMoves(s);for(var k=0;k<ms.length;k++)if(okMove(s,ms[k]))return true;return false}
+function gen(s){if(s.w>=0)return[];return rawMoves(s).filter(function(m){return okMove(s,m)})}
+function legal(s){return gen(s).map(function(m){return{m:m,ns:apply(s,m,true)}})}
+
+/* ================================ 2. ENGINE ================================ */
+// The search works on one shared board (ST stacks, H heights) with make/unmake and a Zobrist hash. Scores are from the
+// point of view of the side to move; WIN-ply is a forced win.
+var WIN=10000,INF=30000;
+var AIW={MAT:100,FRZ:8,TEMPO:5};
+var ST=new Int8Array(NSQ*MAXH),H=new Int8Array(NSQ),HH=0,HL=0,VE=-1,ADV=[];
+for(var d0=0;d0<N;d0++)ADV.push(Math.round(3*(N-1-d0)+46*Math.pow((N-1-d0)/(N-2),3)));   // advancement bonus by rows still to go
+var NB=[];for(var q1=0;q1<NSQ;q1++){var c1=q1%N,r1=(q1-c1)/N,a1=[];for(var dd=0;dd<8;dd++){var x1=c1+DC[dd],y1=r1+DR[dd];a1.push(x1<0||x1>=N||y1<0||y1>=N?-1:y1*N+x1)}NB.push(a1)}
+var TTS=1<<20,TTM=TTS-1,TK=new Int32Array(TTS),TD=new Int8Array(TTS),TF=new Int8Array(TTS),TV=new Int16Array(TTS),TMV=new Int16Array(TTS);
+function ttClear(){TK.fill(0);TD.fill(-1);TMV.fill(-1)}
+var MAXPLY=64,MV=[],MS=[],KIL=new Int16Array(MAXPLY*2),HIS=new Int32Array(2*12800),UE=new Int8Array(MAXPLY),UT=new Int8Array(MAXPLY),MW=new Int8Array(MAXPLY),
+    HSH=new Int32Array(MAXPLY+2),HSL=new Int32Array(MAXPLY+2);   // HS*[ply+1] = hash of the position at that ply (HS*[0]: the one before the root)
+for(var q0=0;q0<MAXPLY;q0++){MV.push(new Int16Array(160));MS.push(new Int32Array(160))}
+var nodes=0,deadline=1e18,abort=false;
+function top(i){return H[i]?ST[i*MAXH+H[i]-1]:0}
+function push(i,v){var x=(i*MAXH+H[i])*2+v-1;HH^=ZH[x];HL^=ZL[x];ST[i*MAXH+H[i]]=v;H[i]++}
+function pop(i){H[i]--;var v=ST[i*MAXH+H[i]],x=(i*MAXH+H[i])*2+v-1;HH^=ZH[x];HL^=ZL[x];return v}
+function load(s){var i,k,a;H.fill(0);HH=0;HL=0;for(i=0;i<NSQ;i++){a=s.st[i];for(k=0;k<a.length;k++)push(i,a[k])}if(s.turn){HH^=ZTH;HL^=ZTL}}
+function vis(i,en){   // number of pieces of owner en visible from i (stops at 2); VE = square of the last one
+  var c=i%N,j,n=0,t;
+  for(j=c+1;j<N;j++){t=i+j-c;if(H[t]){if(top(t)===en){n++;VE=t}break}}
+  for(j=c-1;j>=0;j--){t=i+j-c;if(H[t]){if(top(t)===en){n++;VE=t}break}}
+  for(t=i+N;t<NSQ;t+=N)if(H[t]){if(top(t)===en){n++;VE=t}break}
+  if(n>=2)return n;
+  for(t=i-N;t>=0;t-=N)if(H[t]){if(top(t)===en){n++;VE=t}break}
+  return n;
+}
+function genM(P,out){var v=P+1,en=2-P,n=0,i,d,t,nb;
+  for(i=0;i<NSQ;i++){if(!H[i]||top(i)!==v||vis(i,en)>=2)continue;nb=NB[i];for(d=0;d<8;d++){t=nb[d];if(t>=0&&!H[t])out[n++]=i*128+t}}
+  return n}
+function make(f,t,P,ply){   // original move plus mimicked move; MW[ply] = winner it creates (-1 none)
+  var en=2-P,es=vis(f,en)===1?VE:-1,fc=f%N,tc=t%N,fr=(f-fc)/N,tr=(t-tc)/N;
+  push(t,pop(f));HH^=ZTH;HL^=ZTL;MW[ply]=-1;UE[ply]=-1;UT[ply]=-1;
+  if(tr===goalRow(P)){MW[ply]=P;return}
+  if(es>=0){var ec=es%N,er=(es-ec)/N,nc=ec-(tc-fc),nr=er-(tr-fr);UE[ply]=es;pop(es);
+    if(nc>=0&&nc<N&&nr>=0&&nr<N){UT[ply]=nr*N+nc;push(nr*N+nc,en);if(nr===goalRow(1-P))MW[ply]=1-P}}
+}
+function unmake(f,t,P,ply){HH^=ZTH;HL^=ZTL;
+  if(UE[ply]>=0){if(UT[ply]>=0)pop(UT[ply]);push(UE[ply],2-P)}
+  push(f,pop(t))}
+function win1(P){   // can side P move a piece onto its goal row right now?
+  var v=P+1,gr=goalRow(P),r=P?1:N-2,c,i,d,t;
+  for(c=0;c<N;c++){i=r*N+c;if(!H[i]||top(i)!==v)continue;
+    for(d=-1;d<2;d++){if(c+d<0||c+d>=N)continue;t=gr*N+c+d;if(!H[t]){if(vis(i,2-P)<2)return true;break}}}
+  return false}
+function evalPos(P){
+  var sc=[0,0],i,v,q,r,d,x;
+  for(i=0;i<NSQ;i++){if(!H[i])continue;v=top(i);q=v-1;r=(i/N)|0;d=q?r:N-1-r;
+    x=AIW.MAT+ADV[d];if(vis(i,3-v)>=2)x-=AIW.FRZ+(ADV[d]>>2);sc[q]+=x}
+  return sc[P]-sc[1-P]+AIW.TEMPO;
+}
+function ttStore(d,f,v,m,ply){var k=HL&TTM;
+  if(v>WIN-200)v+=ply;else if(v<-(WIN-200))v-=ply;TK[k]=HH;TD[k]=d;TF[k]=f;TV[k]=v;TMV[k]=m}
+function rep(ply){return HH===HSH[ply]&&HL===HSL[ply]}   // the new position repeats the one after the mover's previous move
+function qs(al,be,ply,P,qd){
+  if(win1(P))return WIN-ply-1;
+  var o=1-P;
+  if(!win1(o)||qd>=6||ply>=MAXPLY-2)return evalPos(P);
+  // the opponent threatens to reach its goal row: only moves that stop it count
+  var ms=MV[ply],n=genM(P,ms),i,m,f,t,v,best=-(WIN-ply),any=0;
+  for(i=0;i<n;i++){m=ms[i];f=m>>7;t=m&127;make(f,t,P,ply);
+    if(MW[ply]===o)v=-(WIN-ply-1);
+    else if(rep(ply)){unmake(f,t,P,ply);continue}
+    else{HSH[ply+2]=HH;HSL[ply+2]=HL;v=-qs(-be,-al,ply+1,o,qd+1)}
+    unmake(f,t,P,ply);any=1;
+    if(v>best){best=v;if(v>al){al=v;if(al>=be)break}}}
+  return any?best:-(WIN-ply);
+}
+function nega(d,al,be,ply,P){
+  if((++nodes&1023)===0&&Date.now()>deadline){abort=true;return 0}
+  if(win1(P))return WIN-ply-1;
+  if(d<=0||ply>=MAXPLY-2)return qs(al,be,ply,P,0);
+  var o=1-P,k=HL&TTM,ttm=-1,tv,al0=al;
+  if(TK[k]===HH&&TD[k]>=0){ttm=TMV[k];
+    if(TD[k]>=d){tv=TV[k];if(tv>WIN-200)tv-=ply;else if(tv<-(WIN-200))tv+=ply;
+      if(TF[k]===0)return tv;if(TF[k]===1&&tv>=be)return tv;if(TF[k]===2&&tv<=al)return tv}}
+  var ms=MV[ply],sc=MS[ply],n=genM(P,ms),i,j,z,m,v,f,t,best=-INF,bm=-1,dr=P?-1:1,any=0,first=true;
+  for(i=0;i<n;i++){m=ms[i];f=m>>7;t=m&127;
+    sc[i]=m===ttm?1e8:m===KIL[ply*2]?9e5:m===KIL[ply*2+1]?8e5:HIS[P*12800+m]+10*dr*(((t/N)|0)-((f/N)|0))}
+  for(i=0;i<n;i++){
+    j=i;for(z=i+1;z<n;z++)if(sc[z]>sc[j])j=z;m=ms[j];ms[j]=ms[i];ms[i]=m;v=sc[j];sc[j]=sc[i];sc[i]=v;
+    f=m>>7;t=m&127;make(f,t,P,ply);
+    if(MW[ply]===o)v=-(WIN-ply-1);
+    else if(rep(ply)){unmake(f,t,P,ply);continue}
+    else{HSH[ply+2]=HH;HSL[ply+2]=HL;
+      if(first)v=-nega(d-1,-be,-al,ply+1,o);
+      else{v=-nega(d-1,-al-1,-al,ply+1,o);if(v>al&&v<be&&!abort)v=-nega(d-1,-be,-al,ply+1,o)}}
+    unmake(f,t,P,ply);any=1;first=false;
+    if(abort)return 0;
+    if(v>best){best=v;bm=m;if(v>al){al=v;if(al>=be){
+      if(KIL[ply*2]!==m){KIL[ply*2+1]=KIL[ply*2];KIL[ply*2]=m}HIS[P*12800+m]+=d*d;
+      break}}}
+  }
+  if(!any)return -(WIN-ply);   // no legal move: the side to move loses
+  ttStore(d,best<=al0?2:best>=be?1:0,best,bm,ply);
+  return best;
+}
+var DEPTH=[0,1,5,40],NOISE=[0,60,8,0],TIME=[0,0,2500,4700];
+Object.defineProperty(TIME,3,{get:hardMs});   // Hard: time from the "Hard time (s)" box
+function aiMove(s){
+  var lv=+$("level").value,P=s.turn,o=1-P,gm=legal(s),i,d,v,al,best,pick=null,list;
+  if(!gm.length)return null;
+  for(i=0;i<gm.length;i++)if(gm[i].ns.w===P)return gm[i];   // a move that wins right now
+  list=gm.filter(function(x){return x.ns.w!==o});
+  if(!list.length)return gm[0];                               // every move hands the opponent the game
+  load(s);nodes=0;abort=false;deadline=TIME[lv]?Date.now()+TIME[lv]:1e18;KIL.fill(0);HIS.fill(0);
+  var pz=s.pz||[0x5a5a5a5,0x3c3c3c3];HSH[0]=pz[0];HSL[0]=pz[1];HSH[1]=HH;HSL[1]=HL;
+  list=list.map(function(x){return{m:x.m,v:0,r:(Math.random()-.5)*2*NOISE[lv]}});
+  list.forEach(function(x){make(x.m.f,x.m.t,P,0);HSH[2]=HH;HSL[2]=HL;x.v=-qs(-INF,INF,1,o,0);unmake(x.m.f,x.m.t,P,0)});
+  list.sort(function(a,z){return (z.v+z.r)-(a.v+a.r)});
+  for(d=2;d<=DEPTH[lv];d++){
+    var res=[];al=-INF;
+    for(i=0;i<list.length;i++){var x=list[i];make(x.m.f,x.m.t,P,0);HSH[2]=HH;HSL[2]=HL;
+      if(lv<3||i===0)v=-nega(d-1,-INF,lv<3?INF:-al,1,o);
+      else{v=-nega(d-1,-al-1,-al,1,o);if(v>al&&!abort)v=-nega(d-1,-INF,-al,1,o)}
+      unmake(x.m.f,x.m.t,P,0);if(abort)break;res.push(v);if(v>al)al=v}
+    if(abort){   // keep the last full iteration, but take a better move found in this partial one
+      if(res.length&&res[0]>=list[0].v)for(i=0;i<res.length;i++)list[i].v=res[i];
+      break}
+    for(i=0;i<list.length;i++)list[i].v=res[i];
+    list.sort(function(a,z){return (z.v+z.r)-(a.v+a.r)});
+    if(al>WIN-200||al<-(WIN-200))break;
+    if(TIME[lv]&&Date.now()>deadline-(TIME[lv]*.5))break;   // the next iteration would not finish in time
+  }
+  best=-INF;list.forEach(function(x){if(x.v+x.r>best){best=x.v+x.r;pick=x}});
+  return{m:pick.m,ns:apply(s,pick.m)};
+}
+var sim=null,LOCK=["mode","side","level","hardT","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast"];
+function runSim(){   // computer vs computer, to look for first/second-player advantage
+  if(sim){sim.stop=true;return}
+  var CAP=300,me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
+      done=0,w=[0,0,0],un=0,g=newState(),plies=0,lvName=$("level").options[$("level").selectedIndex].text,nm=GAME.sides.map(function(x){return x.name});
+  LOCK.forEach(function(i){$(i).disabled=true});
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function finish(stopped){
+    sim=null;$("sim").textContent="Simulation";
+    ["mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";
+    var mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games at "+lvName+" level (computer vs computer), first "+RND+" moves random.\n"+
+      "First player ("+nm[0]+") won "+pc(w[0])+" ("+w[0]+" games, margin ±"+mg+" points at 95% confidence). Second player ("+nm[1]+") won "+pc(w[1])+" ("+w[1]+" games)."+(un?" Unfinished after "+CAP+" moves: "+un+".":"");
+    render();
+  }
+  function stepSim(){
+    if(me.stop){finish(true);return}
+    var t0=Date.now(),m,ms;
+    while(Date.now()-t0<40){
+      if(g.w>=0||plies>=CAP){
+        if(g.w>=0)w[g.w]++;else un++;
+        done++;g=newState();plies=0;ttClear();
+        if(done>=TOTALG){finish(false);return}
+        continue;
+      }
+      if(plies<RND){ms=gen(g);m=ms.length?{ns:apply(g,ms[Math.floor(Math.random()*ms.length)],true)}:null}
+      else m=aiMove(g);
+      if(!m){g.w=1-g.turn;continue}
+      g=m.ns;plies++;
+    }
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG;
+    setTimeout(stepSim,0);
+  }
+  stepSim();
+}
+
+/* =============================== 3. INTERFACE =============================== */
+var hist,redo=[],view=null,over,busy,note="",sel=-1;   // sel: the piece picked for the move being entered
+var GREEN="#2e9e4f",GOLD="#e0a800",HI="#e0803a",LIGHT="#FFFFFF",DARK="#BFBFBF",FRAME="#232C33";
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}   // every position, including those that can still be redone
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";sel=-1;render();
+}
+// Undo/Redo while reviewing: leave review and play on from the reviewed position (in computer mode, from the nearest position where it is the human's turn)
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if($("mode").value==="ai"){
+    j=k;while(j>=0&&j<Ln.length&&Ln[j].w<0&&Ln[j].turn!==+$("side").value)j+=dir;
+    if(j>=0&&j<Ln.length)k=j;
+  }
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";sel=-1;over=false;render();maybeAI();
+}
+function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").value}
+function start(){
+  ttClear();
+  $("gsub").textContent=GAME.subtitle();
+  hist=[newState()];redo=[];view=null;note="";sel=-1;$("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI();
+}
+function px(i){return i%N+.5}
+function py(i){return N-1-Math.floor(i/N)+.5}
+function disc(h,cx,cy,sd){h.push('<circle cx="'+cx+'" cy="'+cy+'" r=".4" fill="'+sd.fill+'" stroke="'+sd.edge+'" stroke-width=".04"/>')}
+function stack(h,i,a,HLT){   // a checker, or a stack drawn as layered discs (up to 4 shown); its height on top when highlights are on
+  var sd=GAME.sides,n=a.length,show=Math.min(n,4),k,cx=px(i),cy=py(i),sh=.07,y0=cy+(show-1)*sh/2;
+  h.push('<g pointer-events="none">');
+  for(k=0;k<show;k++)disc(h,cx,y0-k*sh,sd[a[n-show+k]-1]);
+  if(HLT&&n>1)h.push('<text x="'+cx+'" y="'+(y0-(show-1)*sh)+'" font-size=".36" font-weight="700" text-anchor="middle" dominant-baseline="central" fill="#fff" stroke="#000" stroke-width=".06" paint-order="stroke">'+n+'</text>');
+  h.push('</g>');
+}
+function snow(h,i){var cx=px(i)+.27,cy=py(i)-.27,k,a,p=[];   // small frozen marker
+  for(k=0;k<3;k++){a=k*Math.PI/3;p.push('M'+(cx-.1*Math.cos(a))+' '+(cy-.1*Math.sin(a))+'L'+(cx+.1*Math.cos(a))+' '+(cy+.1*Math.sin(a)))}
+  h.push('<circle cx="'+cx+'" cy="'+cy+'" r=".13" fill="#e8f4ff" stroke="#2a6db0" stroke-width=".02" pointer-events="none"/><path d="'+p.join("")+'" stroke="#2a6db0" stroke-width=".035" stroke-linecap="round" pointer-events="none"/>')}
+function render(){
+  var br=browsing(),s=shown(),sd=GAME.sides,h=[],P=s.turn,i,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,mv=s.mv,M=1,HLT=$("showLast").checked;
+  over=s.w>=0;
+  h.push('<svg viewBox="'+(-M)+' '+(-M)+' '+(N+2*M)+' '+(N+2*M)+'" role="img" aria-label="Mimic board">');
+  h.push('<rect x="-.4" y="-.4" width="'+(N+.8)+'" height="'+(N+.8)+'" rx=".16" fill="'+FRAME+'"/>');
+  if(HLT)(function(){   // coordinates: letters = columns (top and bottom), numbers = rows (left and right), row 1 at the bottom
+    function lab(x,y,t){h.push('<text x="'+x+'" y="'+y+'" font-size=".34" text-anchor="middle" dominant-baseline="central" fill="var(--mute)" pointer-events="none">'+t+'</text>')}
+    for(var c=0;c<N;c++){var Lt=String.fromCharCode(97+c);lab(c+.5,-.72,Lt);lab(c+.5,N+.72,Lt)}
+    for(var r=0;r<N;r++){lab(-.72,N-r-.5,r+1);lab(N+.72,N-r-.5,r+1)}
+  })();
+  for(i=0;i<NSQ;i++){var c=i%N,r=(i-c)/N;h.push('<rect x="'+c+'" y="'+(N-1-r)+'" width="1" height="1" fill="'+((c+r)%2===0?DARK:LIGHT)+'" stroke="#000" stroke-width=".012"/>')}
+  h.push('<rect x="0" y="0" width="'+N+'" height="'+N+'" fill="none" stroke="#000" stroke-width=".04"/>');
+  if(mv&&HLT){   // last move: gold outlines and a line for the original move; dashed for the mimicked move
+    [mv.f,mv.t].forEach(function(q){h.push('<rect x="'+(q%N+.05)+'" y="'+(py(q)-.45)+'" width=".9" height=".9" rx=".06" fill="none" stroke="'+GOLD+'" stroke-width=".07"/>')});
+    h.push('<line x1="'+px(mv.f)+'" y1="'+py(mv.f)+'" x2="'+px(mv.t)+'" y2="'+py(mv.t)+'" stroke="'+GOLD+'" stroke-width=".07" stroke-linecap="round" stroke-opacity=".8"/>');
+    if(mv.es>=0){var ex,ey;
+      h.push('<rect x="'+(mv.es%N+.05)+'" y="'+(py(mv.es)-.45)+'" width=".9" height=".9" rx=".06" fill="none" stroke="'+GOLD+'" stroke-width=".05" stroke-dasharray=".12 .08"/>');
+      if(mv.et>=0){ex=px(mv.et);ey=py(mv.et);h.push('<rect x="'+(mv.et%N+.05)+'" y="'+(py(mv.et)-.45)+'" width=".9" height=".9" rx=".06" fill="none" stroke="'+GOLD+'" stroke-width=".05" stroke-dasharray=".12 .08"/>')}
+      else{ex=mv.off[0]+.5;ey=N-1-mv.off[1]+.5;ex=Math.max(-.25,Math.min(N+.25,ex));ey=Math.max(-.25,Math.min(N+.25,ey));
+        h.push('<path d="M'+(ex-.14)+' '+(ey-.14)+'L'+(ex+.14)+' '+(ey+.14)+'M'+(ex-.14)+' '+(ey+.14)+'L'+(ex+.14)+' '+(ey-.14)+'" stroke="'+GOLD+'" stroke-width=".07" stroke-linecap="round"/>')}
+      h.push('<line x1="'+px(mv.es)+'" y1="'+py(mv.es)+'" x2="'+ex+'" y2="'+ey+'" stroke="'+GOLD+'" stroke-width=".06" stroke-dasharray=".12 .08" stroke-linecap="round" stroke-opacity=".9"/>');
+    }
+  }
+  var canAct=!br&&!over&&humanTurn()&&!busy,dots=[],movable={},ms=canAct?gen(s):[];
+  ms.forEach(function(m){movable[m.f]=1});
+  if(canAct&&sel>=0){
+    if(HLT)h.push('<rect x="'+(sel%N+.05)+'" y="'+(py(sel)-.45)+'" width=".9" height=".9" rx=".06" fill="'+HI+'" fill-opacity=".22" stroke="'+HI+'" stroke-width=".06"/>');
+    dots=ms.filter(function(m){return m.f===sel});
+  }
+  for(i=0;i<NSQ;i++)if(s.st[i].length)stack(h,i,s.st[i],HLT);
+  if(HLT&&!over)for(i=0;i<NSQ;i++)if(s.st[i].length&&visible(s.st,i).n>=2)snow(h,i);   // frozen pieces (both sides)
+  if(canAct&&HLT&&sel<0)   // thin dashed outlines on the pieces that can move
+    for(i=0;i<NSQ;i++)if(movable[i])h.push('<circle cx="'+px(i)+'" cy="'+py(i)+'" r=".47" fill="none" stroke="#36454F" stroke-width=".03" stroke-opacity=".7" stroke-dasharray=".09 .06" pointer-events="none"/>');
+  if(canAct&&HLT&&sel>=0){var vv=visible(s.st,sel);if(vv.n===1)h.push('<circle cx="'+px(vv.e)+'" cy="'+py(vv.e)+'" r=".47" fill="none" stroke="'+HI+'" stroke-width=".06" stroke-dasharray=".1 .07" pointer-events="none"/>')}
+  if(HLT)dots.forEach(function(m){var q=m.t;
+    h.push('<circle cx="'+px(q)+'" cy="'+py(q)+'" r=".12" fill="'+GREEN+'" fill-opacity=".85" stroke="#fff" stroke-opacity=".6" stroke-width=".02" pointer-events="none"/>')});
+  for(i=0;i<NSQ;i++)h.push('<rect data-i="'+i+'" x="'+(i%N)+'" y="'+(py(i)-.5)+'" width="1" height="1" fill="#000" fill-opacity="0" style="cursor:pointer"/>');
+  h.push('</svg>');
+  $("board").innerHTML=h.join("");
+  var names=sd.map(function(x){return x.name}),st;
+  for(i=0;i<2;i++){var t=GAME.stats(s,i);$("s"+i).textContent=t.big;$("d"+i).textContent=t.text;
+    $("p"+i).className="pl"+(!over&&s.turn===i?" on":"")}
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)st="Game over: "+names[s.w]+" wins.";
+  else if(!humanTurn())st=names[P]+" to move (computer thinking…)";
+  else if(sel>=0)st=names[P]+": choose where the piece on "+sname(sel)+" goes.";
+  else st=names[P]+" to move: pick one of your pieces.";
+  $("status").textContent=st;
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT;
+}
+function play(ns){hist.push(ns);redo=[];note="";sel=-1;render();maybeAI()}
+function click(i){
+  if(over||busy||browsing()||!humanTurn())return;
+  var s=cur(),P=s.turn,ms=gen(s),k;note="";
+  if(sel>=0){
+    if(i===sel){sel=-1;render();return}
+    for(k=0;k<ms.length;k++)if(ms[k].f===sel&&ms[k].t===i){play(apply(s,ms[k]));return}
+  }
+  if(topOf(s.st,i)===P+1){
+    sel=i;
+    if(!ms.some(function(m){return m.f===i})){sel=-1;
+      note=visible(s.st,i).n>=2?"That piece is frozen: two or more enemy pieces are in straight view of it.":"That piece has no legal move: no empty square next to it (or every move would repeat the position)."}
+  }else{
+    note=sel>=0&&!s.st[i].length?"That is not a legal move for the piece on "+sname(sel)+": pieces step one square to an empty square.":s.st[i].length?"That piece belongs to "+nameOf(topOf(s.st,i)-1)+".":"Click one of your pieces first.";
+  }
+  render();
+}
+function maybeAI(){
+  if(over||$("mode").value!=="ai"||cur().turn===+$("side").value)return;
+  busy=true;render();
+  setTimeout(function(){
+    var c=cur(),m=aiMove(c);busy=false;
+    if(m){hist.push(m.ns);redo=[]}
+    render();maybeAI();
+  },60);
+}
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+function li(x){return"<li>"+(typeof x==="string"?x:x.t+"<ul>"+x.sub.map(li).join("")+"</ul>")+"</li>"}
+$("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+$("aiinfo").innerHTML=GAME.ai.map(li).join("");
+$("side").innerHTML=GAME.sides.map(function(x,i){return'<option value="'+i+'">You are '+x.name+(i?"":" (first)")+'</option>'}).join("");
+for(var i=0;i<2;i++)$("n"+i).textContent=GAME.sides[i].name;
+$("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
+$("new").onclick=start;$("sim").onclick=runSim;$("showLast").onchange=render;
+$("mode").onchange=$("side").onchange=start;
+function aiSide(){return $("mode").value==="ai"&&cur().turn!==+$("side").value}
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  hist.push(redo.pop());
+  while(redo.length&&aiSide())hist.push(redo.pop());
+  note="";sel=-1;render();
+};
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;note="";sel=-1;render();maybeAI();
+};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+start();
+})();
+
+document.getElementById("hardT").onchange=function(){this.value=hardSecs()};
+</script>
+</body>
+</html>

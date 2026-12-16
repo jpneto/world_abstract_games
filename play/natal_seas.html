@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Natal Seas</title>
+<meta name="claude:search" content="Natal Seas is an abstract territory game for two players by Dale Walton (2023), played in the browser against other people or the computer at Easy, Medium or Hard level. Orca and Humpback place pods where they have influence or migrate them by a series of dives, to claim more than half of the hexagonal sea; the page shows the rules, board coordinates, territory dots, move history with undo and redo, and a computer-vs-computer simulation tool.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--panel:#1f271c;--line:#37422f}
+[hidden]{display:none!important}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1140px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:880px){.layout{grid-template-columns:minmax(0,720px) minmax(290px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:92%;max-width:680px;margin:0 auto;touch-action:manipulation}
+#board .sl{cursor:pointer}
+#board .sl .pv{opacity:0;transition:opacity .08s}
+#board .sl:hover .pv{opacity:.6}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+.sw{display:inline-flex;gap:2px;vertical-align:-3px}
+.sw svg{width:18px;height:18px;display:block}
+</style>
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend" id="legend"></p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="size" aria-label="Board size"><option value="6">Hexhex 6 · 91 spaces</option><option value="7" selected>Hexhex 7 · 127 spaces</option><option value="8">Hexhex 8 · 169 spaces</option></select>
+</div>
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <label class="f" title="Maximum thinking time per turn for the Hard level, 1 to 60 seconds">Hard time (s) <input id="hardT" type="number" min="1" max="60" step="1" value="5"></label>
+  <select id="side" aria-label="Your side"></select>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+  <label class="f"><input type="checkbox" id="showHL" checked> Show highlights</label>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="status" aria-live="polite"></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening moves <input id="simR" type="number" min="0" max="20" value="2"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+// the Hard level's thinking time comes from the "Hard time (s)" box: 1 to 60 seconds (an empty or invalid box means 5)
+function hardSecs(){var e=typeof document!=="undefined"&&document.getElementById("hardT"),v=e?parseFloat(e.value):5;if(!isFinite(v))v=5;return Math.max(1,Math.min(60,v))}
+function hardMs(){return hardSecs()*1000-300}   // 0.3 s kept back for drawing the move
+
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - Natal Seas rules: hexhex sea (side 6, 7 or 8), placement by influence, migration by dives, territory
+   2. ENGINE           - pruned alpha-beta search (iterative deepening, time limited), territory evaluation, simulations
+   3. INTERFACE        - SVG board with Orca and Humpback pods, territory dots, click handling, controls
+   Board: hexhex of side B = 6, 7 (default) or 8, axial coordinates (q,r), s=-q-r, |q|,|r|,|s| <= B-1; cell c indexes Q[c],R[c].
+   o[c]: 0 empty, 1 Orca, 2 Humpback. NB[c*6+d] is the neighbour of c in direction d (-1 off the board); the six
+   directions go round in order, so the two cells next to both c and its neighbour in direction d are directions d-1, d+1.
+   Actions: a cell c places a pod there; NN + f*NN + t migrates the pod on f to t; PASS = NN+NN*NN (only when nothing else
+   is legal). A history entry is {S, n, mv, lt, path, ev}: lt = cells to outline in gold, path = the migration's dives.
+   ===================================================================== */
+var $=function(i){return typeof document!=="undefined"?document.getElementById(i):null};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var B=7,M=6,NN,Q,R,IDX,CORNERS,CENTER,NB,PASS,LIM=300,HALF,
+    DQ=[1,0,-1,-1,0,1],DR=[0,1,1,0,-1,-1],TA=0,TB=0,QU,MK,STAMP=0,CL;
+var GAME={
+  title:"Natal Seas",
+  subtitle:function(){return "Dale Walton’s territory game of whale pods (2023). Hexhex-"+B+" sea, "+NN+" spaces: claim more than half ("+(HALF+1)+")."},
+  sides:[{name:"Orca",c:"#1e1e21",d:"#000",ring:"#a9a9ad",dot:"#2b2b2e"},
+         {name:"Humpback",c:"#f3f3f1",d:"#2a2a2a",ring:"#8a8a8a",dot:"#f7f7f5"}],
+  rules:function(){return[
+  {h:"Goal",items:[
+    "The goal is territorial. Your territory is your pods together with the empty spaces your opponent cannot enter.",
+    "You win as soon as your territory covers more than half of the "+NN+" spaces, that is "+(HALF+1)+" or more. This is checked after every move, for both players (the player who just moved first)."]},
+  {h:"Terminology",items:[
+    "You have <i>influence</i> on a space when more of the pods next to it are yours than the opponent's.",
+    "A <i>dive</i> moves a pod to an adjacent empty space. A <i>migration</i> sends one pod on a series of dives, in one turn."]},
+  {h:"Set up",items:[
+    "The board is a hexagon of hexagonal spaces, 7 per side (127 spaces) as on the rules sheet; 6 (91) and 8 (169) per side are options. The board starts empty. Orca (black, with a white spot) places a pod on any space except the centre, then Humpback (grey) does the same.",
+    "Then the players take turns, Orca next."]},
+  {h:"Turns",items:[
+    "On your turn do one of: (A) place a pod on an empty space where you have influence (it is then next to a friendly pod), or (B) migrate one of your pods.",
+    "Each dive of a migration must keep the pod next to the same pod (of either colour) at its beginning and its end: one of the two spaces next to both the start and the end of the dive must hold a pod.",
+    "The space a dive reaches must not be surrounded by more enemy pods than friends. The moving pod counts as a friend (it is next to the space before it dives), so an equal number is fine.",
+    "A migration may be as long as you like, but every dive in it must follow these rules; it must end on a different space from where it started. There are no captures: pods stay on the board."]},
+  {h:"Measuring territory",items:[
+    "The PDF leaves the exact count to the players (“continue until the boundaries become walls”). Here an empty space is yours when your opponent could never reach it, even over many turns of placing and diving while your pods stay where they are. The board shows these spaces with small dots in your colour.",
+    "Early in the game almost every space is still open to both players, so territories start small and grow as walls of pods form."]},
+  {h:"End of game (house rules)",items:[
+    "A player with no legal move passes. If both players pass in a row, or the game reaches "+LIM+" moves, the larger territory wins; equal territories are a draw."]},
+  {h:"Strategy hints",items:[
+    "Placing is the main way to grow; migration is mostly for reaching spaces where you cannot simply place, like slipping a pod along the enemy's border into an open area.",
+    "A wall of your pods with no gaps the enemy can dive through turns everything behind it into territory.",
+    "Watch for enemy migrations: an empty space next to a lone enemy pod and a pivot pod may be reachable from far away."]}]},
+  stats:function(s,i){var t=s.S.t;return{big:t[i],text:s.S.np[i]+" + "+(t[i]-s.S.np[i])}},
+  describe:function(s){return s.ev||""}
+};
+function build(b){
+  B=b;M=b-1;Q=[];R=[];IDX={};var q,r,c,d;
+  for(r=-M;r<=M;r++)for(q=Math.max(-M,-M-r);q<=Math.min(M,M-r);q++){IDX[q+","+r]=Q.length;Q.push(q);R.push(r)}
+  NN=Q.length;HALF=NN>>1;CORNERS=[];CENTER=id(0,0);PASS=NN+NN*NN;
+  NB=new Int16Array(NN*6);
+  for(c=0;c<NN;c++){var s=-Q[c]-R[c];if((Math.abs(Q[c])===M)+(Math.abs(R[c])===M)+(Math.abs(s)===M)>=2)CORNERS.push(c);
+    for(d=0;d<6;d++)NB[c*6+d]=id(Q[c]+DQ[d],R[c]+DR[d])}
+  QU=new Int16Array(NN*8);MK=new Int32Array(NN);CL=new Uint8Array(NN)}
+function id(q,r){var v=IDX[q+","+r];return v===undefined?-1:v}
+function cn(c){return String.fromCharCode(97+Q[c]+M)+(M-R[c]+1)}
+function hexd(a,b){var dq=Q[a]-Q[b],dr=R[a]-R[b];return(Math.abs(dq)+Math.abs(dr)+Math.abs(dq+dr))/2}
+// pods next to c: Orca's count into TA, Humpback's into TB
+function tally(o,c){var a=0,b=0,j=c*6,k,n,v;for(k=0;k<6;k++){n=NB[j+k];if(n>=0){v=o[n];if(v===1)a++;else if(v===2)b++}}TA=a;TB=b}
+function Sim(){this.o=new Int8Array(NN);this.turn=0;this.ply=0;this.pass=0;this.w=-1;this.t=[0,0];this.np=[0,0]}
+Sim.prototype.copy=function(s){this.o.set(s.o);this.turn=s.turn;this.ply=s.ply;this.pass=s.pass;this.w=s.w;this.t[0]=s.t[0];this.t[1]=s.t[1];this.np[0]=s.np[0];this.np[1]=s.np[1];return this};
+Sim.prototype.clone=function(){return new Sim().copy(this)};
+// can the side to move place on c?
+function canPlace(S,c){if(S.o[c])return false;if(S.ply<2)return c!==CENTER;tally(S.o,c);return S.turn?TB>TA:TA>TB}
+// the cells the pod on f can migrate to (into QU[1..n-1]); returns n. par (optional) receives each cell's previous step.
+function dests(o,f,par){
+  var v=o[f],u=3-v,h=0,t=0,c,k,n,j,a,b,fr,en,st=++STAMP;
+  o[f]=0;MK[f]=st;QU[t++]=f;
+  while(h<t){c=QU[h++];j=c*6;
+    for(k=0;k<6;k++){n=NB[j+k];if(n<0||o[n]||MK[n]===st)continue;
+      a=NB[j+(k+5)%6];b=NB[j+(k+1)%6];
+      if(!((a>=0&&o[a])||(b>=0&&o[b])))continue;      // no pod next to both ends of the dive
+      tally(o,n);fr=(v===1?TA:TB)+1;en=v===1?TB:TA;   // +1: the moving pod itself
+      if(en>fr)continue;
+      MK[n]=st;if(par)par[n]=c;QU[t++]=n}}
+  o[f]=v;return t}
+// territory of player x (1 or 2): its pods plus the empty cells the other player could never enter, x's pods held fixed.
+// CL marks the cells the other player could fill: its pods, then any empty cell where its (real or imagined) pods would
+// have influence, or an equal count with a pod to dive from that has a pivot.
+function terr(o,x){
+  var y=3-x,c,k,n,j,f,e,h=0,t=0,a,b,cnt=0,ok;
+  for(c=0;c<NN;c++){CL[c]=o[c]===y?1:0;if(o[c]===0)QU[t++]=c}
+  while(h<t){c=QU[h++];if(CL[c])continue;j=c*6;f=0;e=0;
+    for(k=0;k<6;k++){n=NB[j+k];if(n<0)continue;if(CL[n])f++;else if(o[n]===x)e++}
+    if(f===0||f<e)continue;ok=f>e;
+    if(!ok)for(k=0;k<6&&!ok;k++){n=NB[j+k];if(n<0||!CL[n])continue;
+      a=NB[j+(k+5)%6];b=NB[j+(k+1)%6];
+      if((a>=0&&(o[a]||CL[a]))||(b>=0&&(o[b]||CL[b])))ok=true}
+    if(!ok)continue;
+    CL[c]=1;
+    for(k=0;k<6;k++){n=NB[j+k];if(n>=0&&!CL[n]&&o[n]===0){QU[t++]=n}}}
+  for(c=0;c<NN;c++)if(o[c]===x||(o[c]===0&&!CL[c]))cnt++;
+  return cnt}
+// the empty cells counted as x's territory (for the dots on the board)
+function terrCells(o,x){terr(o,x);var out=[],c;for(c=0;c<NN;c++)if(o[c]===0&&!CL[c])out.push(c);return out}
+function score(S){S.t[0]=terr(S.o,1);S.t[1]=terr(S.o,2);var a=0,b=0,c;for(c=0;c<NN;c++){if(S.o[c]===1)a++;else if(S.o[c]===2)b++}S.np[0]=a;S.np[1]=b}
+function finish(S){S.w=S.t[0]>S.t[1]?0:S.t[1]>S.t[0]?1:2}
+// play action a on S (in place)
+function act(S,a){
+  var p=S.turn,f,d;
+  if(a===PASS)S.pass++;
+  else if(a<NN){S.o[a]=p+1;S.pass=0;S.np[p]++}
+  else{f=((a-NN)/NN)|0;d=(a-NN)%NN;S.o[d]=S.o[f];S.o[f]=0;S.pass=0}
+  S.ply++;S.turn=1-p;
+  if(S.ply>=2){S.t[0]=terr(S.o,1);S.t[1]=terr(S.o,2);
+    if(S.t[p]>HALF)S.w=p;else if(S.t[1-p]>HALF)S.w=1-p;
+    else if(S.pass>=2||S.ply>=LIM)finish(S)}}
+// all legal actions
+function legal(S){
+  var out=[],c,k,n,v=S.turn+1;if(S.w>=0)return out;
+  for(c=0;c<NN;c++)if(canPlace(S,c))out.push(c);
+  if(S.ply>=2)for(c=0;c<NN;c++)if(S.o[c]===v){n=dests(S.o,c,null);for(k=1;k<n;k++)out.push(NN+c*NN+QU[k])}
+  if(!out.length)out.push(PASS);
+  return out}
+function resultText(S){
+  var nm=GAME.sides.map(function(x){return x.name}),t=S.t;
+  if(S.w===2)return "Game over: a draw, "+t[0]+" to "+t[1]+".";
+  if(t[S.w]>HALF)return "Game over: "+nm[S.w]+" wins with "+t[S.w]+" of "+NN+" spaces of territory (to "+t[1-S.w]+").";
+  return "Game over: "+nm[S.w]+" wins on territory, "+t[S.w]+" to "+t[1-S.w]+(S.pass>=2?" (both players passed).":" (move limit).")}
+function newState(){var S=new Sim();return{S:S,n:0,mv:null,lt:[],path:null,ev:""}}
+// one history step: action a played in history entry st
+function step(st,a){
+  var S=st.S.clone(),P=S.turn,nm=GAME.sides[P].name,txt,lt=[],path=null,f,d,c,par,n;
+  if(a>=NN&&a!==PASS){f=((a-NN)/NN)|0;d=(a-NN)%NN;par=new Int16Array(NN);dests(S.o,f,par);
+    path=[d];c=d;n=0;while(c!==f&&n++<NN){c=par[c];path.unshift(c)}}
+  act(S,a);
+  if(a===PASS)txt=nm+" had no legal move and passed."+(S.w>=0?"":" If "+GAME.sides[S.turn].name+" cannot move either, the game ends.");
+  else if(a<NN){txt=nm+" placed a pod on "+cn(a)+".";lt=[a]}
+  else{lt=[f,d];txt=nm+" migrated a pod from "+cn(f)+" to "+cn(d)+" in "+(path.length-1)+" dive"+(path.length>2?"s":"")+(path.length>2?" ("+path.map(cn).join("–")+").":".")}
+  if(S.w>=0)txt+=" "+resultText(S);
+  return{S:S,n:st.n+1,mv:{a:a,by:P},lt:lt,path:path,ev:txt}}
+function openingCell(S){var L=[],c;for(c=0;c<NN;c++)if(!S.o[c]&&c!==CENTER&&hexd(c,CENTER)<=3&&(S.ply===0||hexd(c,S.o.indexOf(1))>=2))L.push(c);return L[Math.floor(Math.random()*L.length)]}
+function randMove(st){var S=st.S;if(S.ply<2)return step(st,openingCell(S));var L=legal(S);
+  var pl=L.filter(function(a){return a<NN}),m=pl.length&&Math.random()<.8?pl:L;return step(st,m[Math.floor(Math.random()*m.length)])}
+
+/* ================================ 2. ENGINE ================================ */
+/* Negamax alpha-beta with iterative deepening under a time limit. At every node all moves are played and scored by the
+   static evaluation; only the best K are searched deeper (K shrinks with depth), which keeps the many migrations in check.
+   The evaluation, for the side to move: 3 x (territory difference) + (empty cells where it has influence minus those where
+   the opponent has) + 0.25 x (pod difference). A territory above half the board is a win. */
+var LASTD=0,WIN=100000,INF=1e9,SP=[],TL=0,ABORT=false,NODES=0,KW,
+    CFG={2:{maxd:2,rk:14,kw:[0,0,10,8]},3:{maxd:12,rk:20,kw:[0,0,12,10,8,7,6,6,5,5,5,5,5]}};   // per level: deepest search, root moves kept, moves kept at each remaining depth
+function sp(i){if(!SP[i]||SP[i].o.length!==NN)SP[i]=new Sim();return SP[i]}
+function evalS(S){
+  var o=S.o,p=S.turn,c,im=0,om=0,me,op;
+  for(c=0;c<NN;c++)if(o[c]===0){tally(o,c);me=p?TB:TA;op=p?TA:TB;if(me>op)im++;else if(op>me)om++}
+  return 3*(S.t[p]-S.t[1-p])+(im-om)+0.25*(S.np[p]-S.np[1-p])}
+function term(S,ply){if(S.w===2)return 0;var t=WIN/10+Math.abs(S.t[0]-S.t[1])-ply;return S.w===S.turn?t:-t}
+// all moves of S with their one-ply values for the mover, best first
+function kids(S,ply){
+  var L=legal(S),out=[],k,C=sp(ply+1),v;
+  for(k=0;k<L.length;k++){C.copy(S);act(C,L[k]);v=C.w>=0?-term(C,ply+1):-evalS(C);out.push([L[k],v])}
+  out.sort(function(a,b){return b[1]-a[1]});return out}
+function negamax(S,d,al,be,ply){
+  if(S.w>=0)return term(S,ply);
+  if(d<=0)return evalS(S);
+  if(Date.now()>TL){ABORT=true;return 0}
+  NODES++;
+  var ks=kids(S,ply),best=-INF,k,v,C,n=Math.min(ks.length,KW[d]||5);
+  if(d===1)return ks[0][1];
+  C=sp(ply+1);
+  for(k=0;k<n;k++){C.copy(S);act(C,ks[k][0]);
+    v=-negamax(C,d-1,-be,-al,ply+1);if(ABORT)return 0;
+    if(v>best){best=v;if(v>al){al=v;if(al>=be)break}}}
+  return best}
+// best action for S: level 1 = one ply with noise, 2 = up to two plies within ~2.7 s, 3 = deepening within the Hard time
+function bestMove(S,lv,ms){
+  var T0=Date.now(),ks=kids(S,0),n=ks.length,k,v,al,d,C,cf=CFG[lv]||CFG[2],maxd=lv===1?1:cf.maxd,bd,RK=cf.rk;KW=cf.kw;
+  if(n===1)return ks[0][0];
+  if(lv===1){for(k=0;k<n;k++)ks[k][1]+=Math.random()*4;ks.sort(function(a,b){return b[1]-a[1]});return ks[0][0]}
+  bd=ks[0][0];TL=T0+ms;ABORT=false;NODES=0;C=sp(1);
+  var root=ks.slice(0,Math.min(n,RK));
+  if(Math.abs(ks[0][1])>=WIN/10-1000)return bd;
+  for(d=2;d<=maxd;d+=2){   // even depths only: each iteration ends on the opponent's reply
+    al=-INF;var sc=[];
+    for(k=0;k<root.length;k++){C.copy(S);act(C,root[k][0]);
+      v=-negamax(C,d-1,-INF,-al,1);
+      if(ABORT)break;
+      sc.push([root[k][0],v]);if(v>al)al=v}
+    if(ABORT&&sc.length<root.length){if(sc.length){sc.sort(function(a,b){return b[1]-a[1]});if(sc[0][1]>root[0][1]-0.01&&sc[0][1]>-INF)bd=sc[0][0]}break}
+    sc.sort(function(a,b){return b[1]-a[1]});root=sc;bd=root[0][0];
+    if(Math.abs(root[0][1])>=WIN/10-1000)break;
+    if(Date.now()-T0>ms*0.4)break}
+  LASTD=d;return bd}
+// returns the history entries of the computer's turn
+function aiTurn(st){
+  var lv=+$("level").value,S=st.S,ms=lv===1?300:lv===2?2700:hardMs();
+  if(S.w>=0)return[];
+  if(S.ply<2)return[step(st,openingCell(S))];
+  return[step(st,bestMove(S,lv,ms))]}
+var sim=null,LOCK=["size","mode","side","level","hardT","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast"];
+function runSim(){   // computer vs computer, to look for first/second-player advantage
+  if(sim){sim.stop=true;return}
+  var me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?2:+$("simR").value)),
+      done=0,w=[0,0,0],g=newState(),turns=0,len=0,mar=0,lvName=$("level").options[$("level").selectedIndex].text,nm=GAME.sides.map(function(x){return x.name});
+  LOCK.forEach(function(i){$(i).disabled=true});
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function fin(stopped){
+    sim=null;$("sim").textContent="Simulation";
+    ["size","mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";
+    var mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games on hexhex "+B+" at "+lvName+" level (computer vs computer), first "+RND+" moves after the opening random.\n"+
+      nm[0]+" (first) won "+pc(w[0])+" ("+w[0]+" games, margin ±"+mg+" points at 95% confidence). "+nm[1]+" won "+pc(w[1])+" ("+w[1]+" games)."+(w[2]?" Draws: "+w[2]+".":"")+
+      " Average length: "+(done?(len/done).toFixed(1):"n/a")+" moves. Average winner's territory: "+(done-w[2]>0?(mar/(done-w[2])).toFixed(1):"n/a")+" spaces.";
+    render()}
+  function stepSim(){
+    if(me.stop){fin(true);return}
+    var t0=Date.now();
+    while(Date.now()-t0<40){
+      if(g.S.w>=0){
+        w[g.S.w]++;if(g.S.w<2)mar+=g.S.t[g.S.w];
+        done++;len+=turns;g=newState();turns=0;
+        if(done>=TOTALG){fin(false);return}
+        continue}
+      if(g.S.ply<2+RND)g=randMove(g);
+      else g=aiTurn(g)[0];
+      turns++}
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG;
+    setTimeout(stepSim,0)}
+  stepSim()}
+
+/* =============================== 3. INTERFACE =============================== */
+var hist,redo=[],view=null,over,busy,note="",sel=-1;   // view: null = live position, otherwise the index being reviewed; sel = selected pod
+var GOLD="#e0a800",HH=Math.sqrt(3)/2,SEA="#bfe2e8",SEAE="#7fa8b0",RIM="#9cc9d2",HR=1/Math.sqrt(3);
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";sel=-1;render()}
+function aiMode(){return $("mode").value==="ai"}
+function humanStart(s){return s.S.w<0&&s.S.turn===+$("side").value}
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if(aiMode()){
+    j=k;while(j>=0&&j<Ln.length&&Ln[j].S.w<0&&!humanStart(Ln[j]))j+=dir;
+    if(j>=0&&j<Ln.length)k=j}
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";sel=-1;over=false;render();maybeAI()}
+function humanTurn(){return $("mode").value==="2p"||cur().S.turn===+$("side").value}
+function start(){
+  build(+$("size").value||7);
+  $("gsub").textContent=GAME.subtitle();
+  $("rules").innerHTML=GAME.rules().map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+  $("legend").textContent=legendText();
+  hist=[newState()];redo=[];view=null;note="";sel=-1;$("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI()}
+function legendText(){
+  return "Click an empty space where you have influence to place a pod (hovering shows it). To migrate, click one of your pods, then one of the spaces marked with a ring: the pod dives there along the path shown. "+
+    "Letters name the slanting rows (read along the bottom edges), numbers the horizontal rows (left edges). Gold outlines and a dotted line mark the latest move; small black or white dots mark each player’s territory "+
+    "(empty spaces the opponent can never enter); a score shows as pods + those spaces. Untick “Show highlights” to show only the board and pods."}
+function px(q,r){return q+r/2}
+function py(r){return r*HH}
+function X(c){return px(Q[c],R[c])}
+function Y(c){return py(R[c])}
+function f3(v){return Math.round(v*1000)/1000}
+function hexPts(x,y,rr){var p=[],k,a;for(k=0;k<6;k++){a=Math.PI/180*(60*k-90);p.push(f3(x+rr*Math.cos(a))+","+f3(y+rr*Math.sin(a)))}return p.join(" ")}
+// the two pod emblems, drawn on a circle of radius 1 and scaled into place
+var EMB=[
+ '<circle r="1" fill="#1e1e21" stroke="#000" stroke-width=".07"/><circle r=".86" fill="none" stroke="#8d8d92" stroke-width=".06"/>'+
+ '<path d="M-.62 .12C-.6-.28-.2-.46 .18-.42C.5-.38.66-.12.62 .16C.58 .48.3 .64 .02 .62C-.3 .6-.64 .46-.62 .12Z" fill="#b4b4b8" stroke="#e6e6e8" stroke-width=".05"/>'+
+ '<path d="M-.62 .12C-.6-.28-.2-.46 .18-.42C.42-.39.56-.25.6-.08C.3-.2 0-.12-.18.02C-.34.14-.5.18-.62 .12Z" fill="#141416"/>'+
+ '<ellipse cx="-.3" cy="-.02" rx=".12" ry=".07" fill="#fff" transform="rotate(-18 -.3 -.02)"/>'+
+ '<path d="M.12-.4C.18-.62.38-.7.52-.6M.34-.5C.44-.66.6-.64.66-.54" fill="none" stroke="#e6e6e8" stroke-width=".06" stroke-linecap="round"/>'+
+ '<path d="M.2.6C.26.4.24.22.12.1" fill="none" stroke="#141416" stroke-width=".06" stroke-linecap="round"/>',
+ '<circle r="1" fill="#f3f3f1" stroke="#2a2a2a" stroke-width=".07"/><circle r=".86" fill="none" stroke="#9a9a9a" stroke-width=".05"/>'+
+ '<path d="M-.62 .12C-.6-.28-.2-.46 .18-.42C.5-.38.66-.12.62 .16C.58 .48.3 .64 .02 .62C-.3 .6-.64 .46-.62 .12Z" fill="#a9a9a9" stroke="#3a3a3a" stroke-width=".05"/>'+
+ '<circle cx="-.3" cy="-.04" r=".05" fill="#2a2a2a"/>'+
+ '<path d="M.12-.4C.18-.62.38-.7.52-.6M.34-.5C.44-.66.6-.64.66-.54" fill="none" stroke="#4a4a4a" stroke-width=".06" stroke-linecap="round"/>'+
+ '<path d="M-.1.6C-.04.36.06.2.24.1M.2.6C.26.4.24.22.12.1" fill="none" stroke="#3a3a3a" stroke-width=".05" stroke-linecap="round"/>'];
+function pod(x,y,v,cls,sc){return'<g'+(cls?' class="'+cls+'"':'')+' transform="translate('+f3(x)+' '+f3(y)+') scale('+(sc||.44)+')" pointer-events="none"><use href="#emb'+v+'"/></g>'}
+function swatch(v){return'<svg viewBox="-1.1 -1.1 2.2 2.2" aria-hidden="true">'+EMB[v-1]+'</svg>'}
+function render(){
+  var br=browsing(),s=shown(),S=s.S,sd=GAME.sides,g=[],P=S.turn,c,i,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,HL=$("showHL").checked,
+      W=M,x0=-W-1.6,y0=-M*HH-1.2,canAct,st,dm=null,k,n;
+  over=S.w>=0;
+  canAct=!br&&!over&&humanTurn()&&!lock;
+  if(!canAct)sel=-1;
+  if(sel>=0){n=dests(S.o,sel,null);dm={};for(k=1;k<n;k++)dm[QU[k]]=1}
+  g.push('<svg viewBox="'+f3(x0)+' '+f3(y0)+' '+f3(2*W+3.2)+' '+f3(2*M*HH+2.75)+'" role="img" aria-label="Natal Seas board" font-family="system-ui,sans-serif"><defs>');
+  g.push('<g id="emb1">'+EMB[0]+'</g><g id="emb2">'+EMB[1]+'</g></defs>');
+  for(c=0;c<NN;c++)g.push('<polygon points="'+hexPts(X(c),Y(c),HR)+'" fill="'+SEA+'" stroke="'+SEAE+'" stroke-width=".04" stroke-linejoin="round" pointer-events="none"/>');
+  if(HL)(function(){var tx=function(x,y,t){g.push('<text x="'+f3(x)+'" y="'+f3(y)+'" font-size=".34" text-anchor="middle" dominant-baseline="central" fill="var(--mute)" pointer-events="none">'+t+'</text>')},q,r,o=1.15;
+    for(q=-M;q<=M;q++){r=Math.min(M,M-q);tx(px(q,r)+.5*o,py(r)+HH*o,String.fromCharCode(97+q+M))}
+    for(r=-M;r<=M;r++){q=Math.max(-M,-M-r);tx(px(q,r)-o,py(r),M-r+1)}})();
+  // territory dots, as in the rules sheet
+  if(HL&&S.ply>=2){var tc=[terrCells(S.o,1),terrCells(S.o,2)],both={};
+    tc[0].forEach(function(c){both[c]=1});tc[1].forEach(function(c){both[c]=(both[c]||0)+2});
+    for(c in both){if(both[c]===3)continue;var v=both[c];
+      g.push('<circle cx="'+f3(X(+c))+'" cy="'+f3(Y(+c))+'" r=".15" fill="'+sd[v-1].dot+'" stroke="'+(v===1?"#000":"#333")+'" stroke-width=".025" pointer-events="none"/>')}}
+  // the latest migration's path
+  if(HL&&s.path&&s.path.length>1){g.push('<polyline points="'+s.path.map(function(c){return f3(X(c))+","+f3(Y(c))}).join(" ")+'" fill="none" stroke="'+GOLD+'" stroke-width=".07" stroke-dasharray=".12 .1" stroke-linecap="round" pointer-events="none"/>');
+    s.path.slice(1,-1).forEach(function(c){g.push('<circle cx="'+f3(X(c))+'" cy="'+f3(Y(c))+'" r=".07" fill="'+GOLD+'" pointer-events="none"/>')})}
+  // pods, and clickable cells with a preview of the pod a click would place
+  for(c=0;c<NN;c++){
+    var ok=false,pv="",body=S.o[c]?pod(X(c),Y(c),S.o[c]):"";
+    if(canAct){
+      if(dm&&dm[c]){ok=true;pv=pod(X(c),Y(c),P+1,"pv")}
+      else if(S.o[c]===P+1&&S.ply>=2)ok=true;
+      else if(canPlace(S,c)){ok=true;pv=pod(X(c),Y(c),P+1,"pv")}}
+    if(!HL)pv="";
+    g.push('<g'+(ok?' class="sl"':'')+' data-i="'+c+'">'+body+pv+'<polygon points="'+hexPts(X(c),Y(c),HR)+'" fill="#000" fill-opacity="0"/></g>')}
+  if(HL&&dm){for(c in dm)g.push('<circle cx="'+f3(X(+c))+'" cy="'+f3(Y(+c))+'" r=".3" fill="none" stroke="#1f6f8b" stroke-width=".06" pointer-events="none"/>');
+    g.push('<circle cx="'+f3(X(sel))+'" cy="'+f3(Y(sel))+'" r=".47" fill="none" stroke="#e0803a" stroke-width=".08" pointer-events="none"/>')}
+  if(HL)s.lt.forEach(function(c){g.push('<polygon points="'+hexPts(X(c),Y(c),HR*.9)+'" fill="none" stroke="'+GOLD+'" stroke-width=".085" stroke-linejoin="round" pointer-events="none"/>')});
+  g.push('</svg>');
+  $("board").innerHTML=g.join("");
+  var names=sd.map(function(x){return x.name});
+  for(i=0;i<2;i++){var t=GAME.stats(s,i);$("s"+i).textContent=t.big;$("d"+i).textContent=t.text;
+    $("p"+i).className="pl"+(!over&&P===i?" on":"");$("p"+i).style.borderLeft="8px solid "+(i?"#b9b9b6":"#1e1e21");
+    $("n"+i).innerHTML='<span class="sw">'+swatch(i+1)+'</span> '+names[i]}
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)st=resultText(S);
+  else if(!humanTurn())st=names[P]+" to move (computer thinking…)";
+  else if(S.ply<2)st=names[P]+" to move: place your first pod on any space except the centre.";
+  else if(sel>=0)st=names[P]+" to move: click a ringed space to migrate the selected pod, or click it again to cancel.";
+  else st=names[P]+" to move: place a pod where you have influence, or click one of your pods to migrate it.";
+  $("status").textContent=st;
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT;
+}
+function play(ns){hist.push(ns);redo=[];note="";sel=-1;render();maybeAI()}
+function click(i){
+  if(over||busy||sim||browsing()||!humanTurn())return;
+  var s=cur(),S=s.S,P=S.turn,n,k;note="";
+  if(S.ply<2){if(canPlace(S,i)){play(step(s,i));return}note=i===CENTER?"The first pods may not go on the centre.":"That space is taken.";render();return}
+  if(sel>=0){
+    if(i===sel){sel=-1;render();return}
+    n=dests(S.o,sel,null);for(k=1;k<n;k++)if(QU[k]===i){play(step(s,NN+sel*NN+i));return}}
+  if(S.o[i]===P+1){n=dests(S.o,i,null);if(n>1){sel=i;render();return}
+    sel=-1;note="That pod cannot dive anywhere: each dive needs a pod next to both its start and its end, and a space not surrounded by more enemies than friends.";render();return}
+  if(canPlace(S,i)){play(step(s,i));return}
+  sel=-1;
+  if(S.o[i])note="That space is taken.";
+  else{tally(S.o,i);var me=P?TB:TA,op=P?TA:TB;note=me===0?"You can only place next to one of your pods.":"No influence there: "+me+" of your pods against "+op+" enemy pods around it."}
+  render()}
+function maybeAI(){
+  if(over||sim||!aiMode()||cur().S.w>=0||cur().S.turn===+$("side").value)return;
+  busy=true;render();
+  setTimeout(function(){
+    var seq=aiTurn(cur());busy=false;
+    if(seq.length){seq.forEach(function(x){hist.push(x)});redo=[]}
+    render();maybeAI()},60)}
+function li(x){return"<li>"+x+"</li>"}
+if(typeof document==="undefined"||!document.body){   // test hook (no page): expose the engine
+  build(7);if(typeof globalThis!=="undefined")globalThis.NS={build:build,Sim:Sim,act:act,legal:legal,terr:terr,dests:dests,step:step,newState:newState,bestMove:bestMove,randMove:randMove,evalS:evalS,get LASTD(){return LASTD},CFG:CFG,cn:cn,id:id,get NN(){return NN},get PASS(){return PASS},get CENTER(){return CENTER},CL:function(){return CL}};
+  return}
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+$("side").innerHTML=GAME.sides.map(function(x,i){return'<option value="'+i+'">You are '+x.name+(i?"":" (first)")+'</option>'}).join("");
+$("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
+$("new").onclick=start;$("sim").onclick=runSim;$("showHL").onchange=render;
+$("mode").onchange=$("side").onchange=$("size").onchange=start;
+// Undo: one move in two-player mode; otherwise back to the start of your previous turn
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  if(aiMode())while(hist.length>1&&!humanStart(cur()))redo.push(hist.pop());
+  over=false;note="";sel=-1;render();maybeAI()};
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  hist.push(redo.pop());
+  if(aiMode())while(redo.length&&cur().S.w<0&&!humanStart(cur()))hist.push(redo.pop());
+  note="";sel=-1;render()};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+start();
+})();
+
+if(typeof document!=="undefined"&&document.getElementById("hardT"))document.getElementById("hardT").onchange=function(){this.value=hardSecs()};
+</script>
+</body>
+</html>

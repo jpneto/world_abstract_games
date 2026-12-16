@@ -1,0 +1,557 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Volo</title>
+<meta name="claude:search" content="Volo is an abstract strategy game for two players by Dieter Stein (2010), played in the browser against other people or the computer at Easy, Medium or Hard level. Add birds to the hexagonal sky or fly lines of birds to gather all of yours into one flock; the page shows the rules, board coordinates, move history with undo and redo, and a computer-vs-computer simulation tool.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--panel:#1f271c;--line:#37422f}
+[hidden]{display:none!important}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1140px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:880px){.layout{grid-template-columns:minmax(0,720px) minmax(290px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:92%;max-width:660px;margin:0 auto;touch-action:manipulation}
+#board .sl{cursor:pointer}
+#board .sl .pv{opacity:0;transition:opacity .08s}
+#board .sl:hover .pv{opacity:.7}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend" id="legend"></p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <label class="f" title="Maximum thinking time per move for the Hard level, 1 to 60 seconds">Hard time (s) <input id="hardT" type="number" min="1" max="60" step="1" value="5"></label>
+  <select id="side" aria-label="Your side"></select>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar">
+  <button class="ctl" id="pass" hidden>Pass</button>
+  <button class="ctl" id="cancel" hidden>Cancel selection</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+  <label class="f"><input type="checkbox" id="showHL" checked> Show highlights</label>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="status" aria-live="polite"></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening moves <input id="simR" type="number" min="0" max="20" value="2"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+// the Hard level's thinking time comes from the "Hard time (s)" box: 1 to 60 seconds (an empty or invalid box means 5)
+function hardSecs(){var e=typeof document!=="undefined"&&document.getElementById("hardT"),v=e?parseFloat(e.value):5;if(!isFinite(v))v=5;return Math.max(1,Math.min(60,v))}
+function hardMs(){return hardSecs()*1000-300}   // 0.3 s kept back for drawing the move
+var HDL=0,HT0=0,HTO={};   // deadline and start time of the extra, deeper search
+function deepen(L,f,d0,pick,dmax,T){   // after the normal search (depth d0), search one ply deeper at a time while time T (ms) allows
+  var d,i,v,b,bp;HDL=HT0+T;
+  try{for(d=d0+1;d<=dmax;d++){
+      if(Date.now()-HT0>T/3)break;   // the next depth would not finish in time
+      b=-1e9;bp=null;
+      for(i=0;i<L.length;i++){v=f(L[i],d);if(v>b){b=v;bp=L[i]}}
+      pick=bp}}
+  catch(e){if(e!==HTO)throw e}
+  HDL=0;return pick}
+
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - Volo rules: hexagonal sky of 120 points, adding birds, flying lines of birds, regions, flocks
+   2. ENGINE           - flock/mobility evaluation, beam negamax with iterative deepening, simulations
+   3. INTERFACE        - SVG board, click handling (add, select a line, fly, choose the region that stays), controls
+   Board: axial coordinates (q,r) with max(|q|,|r|,|q+r|) <= 6, without the 6 corners and the centre: 120 points.
+   Points are drawn at x = q*sqrt(3)/2, y = r + q/2, so every column q is a vertical line of points.
+   Directions DQ/DR: 0 (1,0) down-right, 1 (1,-1) up-right, 2 (0,-1) up, 3 (-1,0) up-left, 4 (-1,1) down-left, 5 (0,1) down;
+   direction d+3 is the opposite of d. A point holds 0 (empty), 1 (orange bird) or 2 (blue bird).
+   Colour index 0 is Orange (colour 1, moves first), 1 is Blue (colour 2).
+   A move m = {t:0, c} (add a bird at c), {t:1, S:[line of birds], d, k, D:[their destinations]} (fly k steps in
+   direction d), or {t:2} (pass). When the move splits the opponent's birds into several regions, m.keep is the index of the
+   region that stays and m.rg lists every region (arrays of opponent birds).
+   A state is {b, turn, sup:[birds in hand], ps: passes in a row, n: moves played, fl:[flocks], w: winner (-1 none,
+   2 draw), mv, rm: removed birds, evt: text}.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var R=6,DQ=[1,1,0,-1,-1,0],DR=[0,-1,-1,0,1,1],NC=0,QQ=[],RRr=[],IX={},NB,HOME=[],SUPPLY=60,S3=Math.sqrt(3)/2,MAXPLY=400;
+var GAME={
+  title:"Volo",
+  subtitle:function(){return "Dieter Stein (2010). Hexagonal sky of 120 points, 60 birds each. Gather all your birds into one flock. Official rules at spielstein.com"},
+  sides:[{name:"Orange",col:"#ECA809",dark:"#9a6a00"},{name:"Blue",col:"#0E7CCB",dark:"#0a4f82"}],
+  rules:[
+  {h:"Board and material",items:[
+    "The “sky” is a hexagonal board of edge 7 whose points are the intersections of the lines. The 6 corner points and the centre point are missing, which leaves 120 points.",
+    "Each player has 60 birds: Orange and Blue. Each starts with 3 birds on the board, next to the missing corners (Orange at the top, lower left and lower right; Blue at the upper left, upper right and bottom), and 57 in hand.",
+    "A <b>flock</b> is a single bird, or any number of birds of one colour joined by a chain of neighbouring points."]},
+  {h:"Goal",items:[
+    "Bring all of your birds on the board together into <b>one contiguous flock</b>, of any size. You win as soon as you have done so.",
+    "Orange moves first. On your turn you either <b>add a bird</b> or <b>let birds fly</b>."]},
+  {h:"Add a bird",items:[
+    "Place one bird from your hand on any empty point that is <b>not next to one of your own birds</b>…",
+    "…and not in a region controlled by the opponent: the new bird must have an open path (over empty points and your own birds) to another of your birds."]},
+  {h:"Let the birds fly",items:[
+    "A single bird, or a straight line of neighbouring birds of your colour, flies in a straight line in any of the 6 directions, any number of steps, over empty points only. A line may fly lengthwise (in file) or sideways (side by side). The missing points cannot be crossed.",
+    "The birds must stop next to another of your birds so that the flock they come from grows: after the flight, every bird of the original flock must still belong to one flock, and that flock must be larger than before (it joined one or more other flocks).",
+    "Flying birds may pass next to friendly birds on the way; only where they stop matters. So a flock may be rearranged, as long as it is not split and grows larger.",
+    "You may never split an existing flock."]},
+  {h:"Regions",items:[
+    "An <b>open path</b> for a player runs over empty points and that player’s own birds.",
+    "If a move leaves the opponent’s birds separated into different regions (no open path between them), the birds of all but one region fly away: they are removed and go back to their owner’s hand. The player who moved chooses which region stays.",
+    "If this leaves the opponent with a single flock, the opponent wins at once. Creating regions usually helps only the opponent.",
+    "The effect of regions is secondary: if your move joins all your birds into one flock, you win, even if it also splits the opponent into regions."]},
+  {h:"Passing and draws",items:[
+    "If you can neither add a bird nor fly, you must pass (press Pass).",
+    "If the only birds you could add would go into your own regions (where the opponent could never add a bird) and you cannot fly, you may add one there or pass.",
+    "If both players pass in a row, the game is a draw."]}],
+  stats:function(s,i){return{big:String(s.fl[i]),text:(s.fl[i]===1?"flock":"flocks")+" · "+s.sup[i]+" in hand"}},
+  describe:function(s){return s.evt||""}
+};
+function corner(q,r){return (Math.abs(q)===R)+(Math.abs(r)===R)+(Math.abs(q+r)===R)>=2}
+function build(){
+  var q,r,i,d,k;NC=0;QQ=[];RRr=[];IX={};
+  for(q=-R;q<=R;q++)for(r=-R;r<=R;r++){if(Math.max(Math.abs(q),Math.abs(r),Math.abs(q+r))>R||(q===0&&r===0)||corner(q,r))continue;
+    IX[q+","+r]=NC;QQ.push(q);RRr.push(r);NC++}
+  NB=new Int16Array(NC*6);
+  for(i=0;i<NC;i++)for(d=0;d<6;d++){k=IX[(QQ[i]+DQ[d])+","+(RRr[i]+DR[d])];NB[i*6+d]=k===undefined?-1:k}
+  HOME=[[IX["0,-5"],IX["-5,5"],IX["5,0"]],[IX["-5,0"],IX["5,-5"],IX["0,5"]]];
+  LAB=new Int16Array(NC);MK=new Uint8Array(NC);MK2=new Uint8Array(NC);QU=new Int16Array(NC);INS=new Uint8Array(NC)}
+function cn(i){return "abcdefghijklm".charAt(QQ[i]+R)+(R+1-RRr[i])}
+function PX(i){return QQ[i]*S3}
+function PY(i){return RRr[i]+QQ[i]/2}
+var LAB,MK,MK2,QU,INS,FS=[];
+// label the flocks of colour c in LAB (others -1); FS[k] = size of flock k; returns the number of flocks
+function label(b,c){var n=0,i,h,t,u,d,v;LAB.fill(-1);
+  for(i=0;i<NC;i++)if(b[i]===c&&LAB[i]<0){LAB[i]=n;QU[0]=i;h=0;t=1;
+    while(h<t){u=QU[h++];for(d=0;d<6;d++){v=NB[u*6+d];if(v>=0&&b[v]===c&&LAB[v]<0){LAB[v]=n;QU[t++]=v}}}
+    FS[n]=t;n++}
+  return n}
+function flocks(b,c){return label(b,c)}
+// out[i]=1 for every point with an open path (empty points and colour c) to a bird of colour c
+function reach(b,c,out){var h=0,t=0,i,u,d,v;out.fill(0);
+  for(i=0;i<NC;i++)if(b[i]===c){out[i]=1;QU[t++]=i}
+  while(h<t){u=QU[h++];for(d=0;d<6;d++){v=NB[u*6+d];if(v>=0&&!out[v]&&(b[v]===0||b[v]===c)){out[v]=1;QU[t++]=v}}}
+  return out}
+// regions of colour c: connected areas of empty points and c birds that hold c birds; returns arrays of the c birds
+function regions(b,c){var out=[],i,h,t,u,d,v,L;MK.fill(0);
+  for(i=0;i<NC;i++)if(b[i]===c&&!MK[i]){MK[i]=1;QU[0]=i;h=0;t=1;L=[];
+    while(h<t){u=QU[h++];if(b[u]===c)L.push(u);for(d=0;d<6;d++){v=NB[u*6+d];if(v>=0&&!MK[v]&&(b[v]===0||b[v]===c)){MK[v]=1;QU[t++]=v}}}
+    out.push(L)}
+  return out}
+// flights of colour c. info (optional) gets {n: flights, win: a flight joins every flock, movers: flocks that can fly}
+function flights(b,c,out,info){
+  var nf=label(b,c),lab=LAB.slice(),fs=FS.slice(0,nf),segs=[],i,a,y,seg,S,F,full,d,k,pos,ok,j,e,z,np,adj,cnt=0,win=0,mov=new Uint8Array(nf),touched;
+  for(i=0;i<NC;i++)if(b[i]===c){segs.push([i]);
+    for(a=0;a<3;a++){seg=[i];y=NB[i*6+a];while(y>=0&&b[y]===c){seg.push(y);segs.push(seg.slice());y=NB[y*6+a]}}}
+  for(j=0;j<segs.length;j++){S=segs[j];F=lab[S[0]];full=S.length===fs[F];
+    for(i=0;i<S.length;i++)INS[S[i]]=1;
+    for(d=0;d<6;d++){pos=S.slice();
+      for(k=1;k<=12;k++){ok=true;
+        for(i=0;i<pos.length;i++){np=NB[pos[i]*6+d];if(np<0||(b[np]!==0&&!INS[np])){ok=false;break}pos[i]=np}
+        if(!ok)break;
+        adj=false;touched=null;
+        for(i=0;i<pos.length;i++)for(e=0;e<6;e++){z=NB[pos[i]*6+e];if(z>=0&&b[z]===c&&lab[z]!==F){adj=true;if(nf>2){if(!touched)touched={};touched[lab[z]]=1}}}
+        if(!adj)continue;
+        if(!full&&!together(b,c,S,pos,F,lab,fs[F]))continue;
+        cnt++;mov[F]=1;
+        if(nf===2||(touched&&Object.keys(touched).length===nf-1))win++;
+        if(out)out.push({t:1,S:S,d:d,k:k,D:pos.slice()})}}
+    for(i=0;i<S.length;i++)INS[S[i]]=0}
+  if(info){info.n=cnt;info.win=win;info.nf=nf;var m=0;for(i=0;i<nf;i++)m+=mov[i];info.movers=m}
+  return out}
+// after line S of flock F flies to pos: is every bird of F still in the flock of the moved birds?
+function together(b,c,S,pos,F,lab,size){
+  var i,h=0,t=0,u,d,v,seen=0;
+  for(i=0;i<S.length;i++)b[S[i]]=0;for(i=0;i<pos.length;i++)b[pos[i]]=c;
+  MK2.fill(0);MK2[pos[0]]=1;QU[t++]=pos[0];
+  while(h<t){u=QU[h++];if(lab[u]===F&&!INS[u])seen++;
+    for(d=0;d<6;d++){v=NB[u*6+d];if(v>=0&&!MK2[v]&&b[v]===c){MK2[v]=1;QU[t++]=v}}}
+  for(i=0;i<pos.length;i++)b[pos[i]]=0;for(i=0;i<S.length;i++)b[S[i]]=c;
+  return seen===size-S.length}
+var RP,RO;
+// points where colour c may add a bird: {free: also open to the opponent, own: only in c's own regions}
+function adds(b,c){var o=3-c,fr=[],ow=[],i,d,v,bad;
+  if(!RP||RP.length!==NC){RP=new Uint8Array(NC);RO=new Uint8Array(NC)}
+  reach(b,c,RP);reach(b,o,RO);
+  for(i=0;i<NC;i++){if(b[i]||!RP[i])continue;bad=false;
+    for(d=0;d<6;d++){v=NB[i*6+d];if(v>=0&&b[v]===c){bad=true;break}}
+    if(!bad)(RO[i]?fr:ow).push(i)}
+  return{free:fr,own:ow}}
+function mk(b,turn,sup,ps,n){return{b:b,turn:turn,sup:sup,ps:ps,n:n,fl:[flocks(b,1),flocks(b,2)],w:-1,mv:null,rm:[],evt:""}}
+function newState(){var b=new Uint8Array(NC);HOME[0].forEach(function(i){b[i]=1});HOME[1].forEach(function(i){b[i]=2});
+  return mk(b,0,[SUPPLY-3,SUPPLY-3],0,0)}
+// base moves of the player to move (before the choice of a region)
+function baseMoves(s){
+  var c=s.turn+1,out=[],A,i;if(s.w>=0)return out;
+  flights(s.b,c,out,null);
+  var nfl=out.length;
+  if(s.sup[s.turn]>0){A=adds(s.b,c);for(i=0;i<A.free.length;i++)out.push({t:0,c:A.free[i]});
+    for(i=0;i<A.own.length;i++)out.push({t:0,c:A.own[i],own:true});
+    if(!nfl&&!A.free.length)out.push({t:2})}
+  else if(!nfl)out.push({t:2});
+  return out}
+function canPass(s){var ms=baseMoves(s);return ms.length&&ms[ms.length-1].t===2}
+// play base move m: every resulting state (one per region that may stay), each with its full move
+function results(s,m){
+  var P=s.turn,O=1-P,c=P+1,o=2-P,b=s.b.slice(),sup=s.sup.slice(),ns,rg,out=[],j,i,k,nb,sp;
+  if(m.t===2){ns=mk(b,O,sup,s.ps+1,s.n+1);ns.mv=m;if(ns.ps>=2)ns.w=2;return[{m:m,ns:ns}]}
+  if(m.t===0){b[m.c]=c;sup[P]--}
+  else{for(i=0;i<m.S.length;i++)b[m.S[i]]=0;for(i=0;i<m.D.length;i++)b[m.D[i]]=c}
+  rg=regions(b,o);
+  if(rg.length<=1){ns=fin(b,P,sup,s);ns.mv=m;return[{m:m,ns:ns}]}
+  for(j=0;j<rg.length;j++){nb=b.slice();sp=sup.slice();var rm=[];
+    for(k=0;k<rg.length;k++)if(k!==j)for(i=0;i<rg[k].length;i++){nb[rg[k][i]]=0;sp[O]++;rm.push(rg[k][i])}
+    var mm={};for(i in m)mm[i]=m[i];mm.keep=j;mm.rg=rg;
+    ns=fin(nb,P,sp,s);ns.mv=mm;ns.rm=rm;out.push({m:mm,ns:ns})}
+  return out}
+function fin(b,P,sup,s){var ns=mk(b,1-P,sup,0,s.n+1);
+  if(ns.fl[P]===1)ns.w=P;else if(ns.fl[1-P]===1)ns.w=1-P;
+  return ns}
+function legal(s){var ms=baseMoves(s),out=[],i;for(i=0;i<ms.length;i++)out=out.concat(results(s,ms[i]));return out}
+function mname(m){
+  if(m.t===2)return"passed";
+  if(m.t===0)return"added a bird at "+cn(m.c)+(m.own?" (in an own region)":"");
+  var n=m.S.length;
+  return"flew "+(n===1?cn(m.S[0])+" to "+cn(m.D[0]):n+" birds "+m.S.map(cn).join("·")+" to "+m.D.map(cn).join("·"))}
+function describeMove(s,m,ns){
+  var sd=GAME.sides,t=sd[s.turn].name+" "+mname(m)+".";
+  if(ns.rm.length)t+=" "+ns.rm.length+" "+sd[1-s.turn].name+" bird"+(ns.rm.length>1?"s":"")+" cut off in other regions flew away ("+ns.rm.map(cn).join(", ")+").";
+  if(ns.w===2)t+=" Both players passed: the game is a draw.";
+  else if(ns.w>=0)t+=" "+sd[ns.w].name+" has all birds in one flock and wins"+(ns.w!==s.turn?" (the regions left a single flock)":"")+"!";
+  return t}
+function doMove(s,r){var ns=r.ns;ns.evt=describeMove(s,r.m,ns);return ns}
+
+/* ================================ 2. ENGINE ================================ */
+/* Evaluation for colour c: fewer flocks is what wins (12 per flock), flocks that can fly to join another count
+   for a little (mobility), and the gaps between flocks (smallest hex distance from each flock to another one) should
+   be small. A side to move with a flight that joins all its flocks has a won position. Candidate moves are all
+   played out and pre-ranked by this evaluation; a beam negamax with iterative deepening searches the best ones. */
+function hexd(a,b){var dq=QQ[a]-QQ[b],dr=RRr[a]-RRr[b];return(Math.abs(dq)+Math.abs(dr)+Math.abs(dq+dr))/2}
+var INF={};
+function side(b,c){
+  flights(b,c,null,INF);
+  var nf=INF.nf,lab=LAB,i,j,g=0,mg,best=[],L=[];
+  if(nf>1){for(i=0;i<NC;i++)if(b[i]===c)L.push(i);
+    for(i=0;i<nf;i++)best[i]=99;
+    for(i=0;i<L.length;i++)for(j=i+1;j<L.length;j++){var a=lab[L[i]],e=lab[L[j]];if(a===e)continue;
+      var h=hexd(L[i],L[j]);if(h<best[a])best[a]=h;if(h<best[e])best[e]=h}
+    for(i=0;i<nf;i++)g+=Math.min(best[i],8)-1}
+  return{nf:nf,win:INF.win,mov:INF.movers,n:INF.n,gap:g}}
+var W={F:12,M:2.2,N:.15,G:.9};
+// value of state s for the player to move
+function ev(s){
+  var P=s.turn,a=side(s.b,P+1),o=side(s.b,2-P);
+  if(a.win)return 9e4;
+  var v=W.F*(o.nf-a.nf)+W.M*(a.mov-o.mov)+W.N*(Math.min(a.n,30)-Math.min(o.n,30))+W.G*(o.gap-a.gap);
+  if(o.win)v-=20+4*Math.min(o.win,5)+6*Math.max(0,2-a.mov);   // the opponent threatens to finish next turn, the more ways the worse
+  return v}
+function rootVal(ns,P){return ns.w>=0?(ns.w===2?0:ns.w===P?1e5:-1e5):-ev(ns)}
+function cands(s,k,nz){
+  var P=s.turn,L=legal(s),i;
+  for(i=0;i<L.length;i++)L[i].v=rootVal(L[i].ns,P)+(nz?Math.random()*nz:0);
+  L.sort(function(x,y){return y.v-x.v});
+  if(L.length>k)L=L.slice(0,k);
+  return L}
+var BEAM=[0,8,8,6,5,5,4,4,4,4,4,4,4],NOISE=[0,6,.5,.05];
+function rel(ns,d,al,be,P){
+  if(ns.w>=0)return ns.w===2?0:ns.w===P?1e5+d:-1e5-d;
+  return -nega(ns,d,-be,-al)}
+function nega(s,d,al,be){
+  if(HDL&&Date.now()>HDL)throw HTO;
+  var ms=cands(s,BEAM[Math.min(d,BEAM.length-1)],0),best=-1e9,i,v;
+  if(!ms.length)return 0;
+  if(d===1||ms[0].v>=1e5)return ms[0].v;
+  for(i=0;i<ms.length;i++){v=rel(ms[i].ns,d-1,al,be,s.turn);if(v>best)best=v;if(best>al)al=best;if(al>=be)break}
+  return best}
+// the computer's move: returns {m, ns}
+function aiMove(s,lv){
+  HT0=Date.now();
+  var P=s.turn,ms,i,v,best=-1e9,pick=null,nz=NOISE[lv],T;
+  ms=cands(s,lv===1?6:lv===2?12:14,nz);
+  if(!ms.length)return null;
+  if(ms[0].v>=1e5||ms.length===1||lv===1)return ms[0];
+  T=lv===2?2700:hardMs();HDL=HT0+T;
+  try{for(i=0;i<ms.length;i++){v=rel(ms[i].ns,1,-1e9,1e9,P)+Math.random()*nz;if(v>best){best=v;pick=ms[i]}}}catch(e){if(e!==HTO)throw e}
+  HDL=0;if(!pick)pick=ms[0];
+  pick=deepen(ms,function(c,d){return rel(c.ns,d,-1e9,1e9,P)+Math.random()*nz},1,pick,lv===2?3:12,T);
+  return pick}
+function randMove(s){var L=legal(s);return L[Math.floor(Math.random()*L.length)]}
+var sim=null,LOCK=["mode","side","level","hardT","new","undo","redo","pass","cancel","simN","simR","nFirst","nPrev","nNext","nLast"];
+function runSim(){   // computer vs computer, to look for first/second-player advantage
+  if(sim){sim.stop=true;return}
+  var me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?2:+$("simR").value)),
+      lv=+$("level").value,done=0,w=[0,0,0],un=0,len=0,g=newState(),plies=0,lvName=$("level").options[$("level").selectedIndex].text,nm=GAME.sides.map(function(x){return x.name});
+  LOCK.forEach(function(i){$(i).disabled=true});sel=[];pend=null;
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function finish(stopped){
+    sim=null;$("sim").textContent="Simulation";
+    LOCK.forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";
+    var dec=w[0]+w[1],mg=dec?(196*Math.sqrt((w[0]/dec)*(1-w[0]/dec)/dec)).toFixed(1):"0";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games at "+lvName+" level (computer vs computer), first "+RND+" moves random.\n"+
+      "First player ("+nm[0]+") won "+pc(w[0])+" ("+w[0]+" games). Second player ("+nm[1]+") won "+pc(w[1])+" ("+w[1]+" games)."+(w[2]?" Draws: "+w[2]+".":"")+(un?" Unfinished after "+MAXPLY+" moves: "+un+".":"")+
+      " First player’s share of decided games ±"+mg+" points at 95% confidence. Average length: "+(done?(len/done).toFixed(1):"n/a")+" moves.";
+    render()}
+  function stepSim(){
+    if(me.stop){finish(true);return}
+    var t0=Date.now(),r;
+    while(Date.now()-t0<40){
+      if(g.w>=0||plies>=MAXPLY){
+        if(g.w>=0)w[g.w]++;else un++;
+        len+=plies;done++;g=newState();plies=0;
+        if(done>=TOTALG){finish(false);return}
+        continue}
+      r=plies<RND?randMove(g):aiMove(g,lv);
+      g=r.ns;plies++}
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG;
+    setTimeout(stepSim,0)}
+  stepSim()}
+if(typeof document==="undefined"){build();globalThis.VO={newState:newState,legal:legal,baseMoves:baseMoves,results:results,aiMove:aiMove,randMove:randMove,cn:cn,
+  flights:flights,adds:adds,regions:regions,ev:ev,doMove:doMove,IX:IX,W:W,NOISE:NOISE,BEAM:BEAM,NC:function(){return NC},side:side,mk:mk};return}
+
+/* =============================== 3. INTERFACE =============================== */
+// sel: the human's selected line of birds (one end first); pend: results of a move that left several regions, to choose from
+var hist,redo=[],view=null,over,busy,note="",sel=[],pend=null;   // view: null = live position, otherwise the index being reviewed
+var GOLD="#e0a800",GREEN="#2e9e4f",BR=.36,REGC=["#d6336c","#7b2ff7","#12a37a","#e8590c","#1c7ed6","#5c940d"];
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").value}
+function aiSide(){return $("mode").value==="ai"&&cur().w<0&&cur().turn!==+$("side").value}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";sel=[];pend=null;render()}
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if($("mode").value==="ai"){
+    j=k;while(j>=0&&j<Ln.length&&Ln[j].w<0&&Ln[j].turn!==+$("side").value)j+=dir;
+    if(j>=0&&j<Ln.length)k=j}
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";sel=[];pend=null;over=false;render();maybeAI()}
+function start(){
+  build();
+  $("gsub").textContent=GAME.subtitle();
+  $("legend").textContent="Click an empty point to add a bird (hovering shows it where adding is allowed). To fly, click one of your birds, and for a line click the bird at its other end; green dots then show where the leading bird can land, and hovering a dot shows the whole line there. "+
+    "Click the selected bird again to cancel. If your move cuts the opponent’s birds into several regions, coloured rings mark them: click a bird of the region that stays. Letters (below the board) name the columns, numbers (on the left) the lines that run down to the right. "+
+    "Gold rings mark the last move’s birds, small gold dots where they flew from, red crosses birds that flew away. Untick “Show highlights” to show only the board and birds.";
+  hist=[newState()];redo=[];view=null;note="";sel=[];pend=null;$("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI()}
+function f3(v){return Math.round(v*1000)/1000}
+function bird(x,y,c,r,extra){return'<circle cx="'+f3(x)+'" cy="'+f3(y)+'" r="'+(r||BR)+'" fill="'+GAME.sides[c-1].col+'" stroke="#111" stroke-width=".055" pointer-events="none"'+(extra||"")+'/>'}
+function vx(q,r){return q*S3}function vy(q,r){return r+q/2}
+// the board outline: ring 6 with the corners pulled in to the points next to them
+function outline(){var p=[],i,j,qq=DQ[4]*R,rr=DR[4]*R,a,b2;
+  for(i=0;i<6;i++)for(j=0;j<R;j++){a=qq;b2=rr;if(corner(a,b2)){a=a*(R-1)/R;b2=b2*(R-1)/R}p.push(f3(vx(a,b2))+","+f3(vy(a,b2)));qq+=DQ[i];rr+=DR[i]}
+  return p.join(" ")}
+function ring1(){var p=[],i;for(i=0;i<6;i++)p.push(f3(vx(DQ[i],DR[i]))+","+f3(vy(DQ[i],DR[i])));return p.join(" ")}
+// moves of the current selection, each with the point where its leading bird lands
+function selMoves(s,ms){
+  var out=[],i,m,lead,j,best,pr,a=sel[0];if(!sel.length)return out;
+  var S=selLine();if(!S)return out;
+  for(i=0;i<ms.length;i++){m=ms[i];if(m.t!==1||m.S.length!==S.length)continue;
+    var same=true;for(j=0;j<S.length;j++)if(m.S.indexOf(S[j])<0){same=false;break}
+    if(!same)continue;
+    // leading bird: furthest along the direction (ties: the first selected bird)
+    best=-1e9;lead=-1;
+    for(j=0;j<m.S.length;j++){pr=projection(m.S[j],m.d);if(pr>best+1e-9||(Math.abs(pr-best)<1e-9&&m.S[j]===a)){best=pr;lead=j}}
+    out.push({m:m,to:m.D[lead]})}
+  return out}
+function projection(i,d){var dx=vx(DQ[d],DR[d]),dy=vy(DQ[d],DR[d]);return PX(i)*dx+PY(i)*dy}
+// the selected line as a list of points (sel[0] .. sel[1] along a straight line of own birds), or null
+function selLine(){
+  var s=cur(),c=s.turn+1,a=sel[0],b=sel.length>1?sel[1]:a,d,x,L;
+  if(a===b)return[a];
+  for(d=0;d<6;d++){x=a;L=[a];while(x>=0&&s.b[x]===c&&x!==b){x=NB[x*6+d];if(x>=0&&s.b[x]===c)L.push(x)}if(x===b)return L}
+  return null}
+function render(){
+  var br=browsing(),s=shown(),sd=GAME.sides,h=[],P=s.turn,c=P+1,i,x,y,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,HL=$("showHL").checked,
+      canAct,st,ai=$("mode").value==="ai",ms=[],SM=[],addOK={},movable={},L;
+  over=s.w>=0;
+  canAct=!br&&!over&&humanTurn()&&!lock;
+  if(!canAct){sel=[];pend=null}
+  if(canAct){ms=baseMoves(s);ms.forEach(function(m){if(m.t===0)addOK[m.c]=m;else if(m.t===1)m.S.forEach(function(q){movable[q]=1})});SM=selMoves(s,ms)}
+  var b=pend?pend[0].ns.b:s.b;
+  if(pend){b=s.b.slice();var pm0=pend[0].m;if(pm0.t===0)b[pm0.c]=c;else{pm0.S.forEach(function(q){b[q]=0});pm0.D.forEach(function(q){b[q]=c})}}
+  h.push('<svg viewBox="-6.75 -7.15 13.5 14.3" role="img" aria-label="Volo board" font-family="system-ui,sans-serif">');
+  h.push('<polygon points="'+outline()+'" fill="#fdfdfb" stroke="#c5c5c5" stroke-width=".16" stroke-linejoin="round" pointer-events="none"/>');
+  // grid lines between neighbouring points
+  for(i=0;i<NC;i++)for(var d=0;d<3;d++){var j=NB[i*6+(d===0?0:d===1?5:4)];if(j>=0)h.push('<line x1="'+f3(PX(i))+'" y1="'+f3(PY(i))+'" x2="'+f3(PX(j))+'" y2="'+f3(PY(j))+'" stroke="#acacac" stroke-width=".04" pointer-events="none"/>')}
+  h.push('<polygon points="'+outline()+'" fill="none" stroke="#c5c5c5" stroke-width=".16" stroke-linejoin="round" pointer-events="none"/>');
+  h.push('<polygon points="'+ring1()+'" fill="#fdfdfb" stroke="#c5c5c5" stroke-width=".14" stroke-linejoin="round" pointer-events="none"/>');
+  if(HL)(function(){   // coordinates: letters for the columns (below), numbers for the lines running down to the right (on the left)
+    function lab(x,y,t){h.push('<text x="'+f3(x)+'" y="'+f3(y)+'" font-size=".36" text-anchor="middle" dominant-baseline="central" fill="var(--mute)" pointer-events="none">'+t+'</text>')}
+    for(var q=-R;q<=R;q++){var r0=Math.max(-R,-R-q),r1=Math.min(R,R-q),Lt="abcdefghijklm".charAt(q+R);
+      lab(vx(q,r1),vy(q,r1)+.62,Lt)}
+    for(var r=-R;r<=R;r++){var q0=Math.max(-R,-R-r);lab(vx(q0,r)-.8*S3,vy(q0,r)-.4,R+1-r)}})();
+  // birds
+  for(i=0;i<NC;i++)if(b[i])h.push(bird(PX(i),PY(i),b[i]));
+  var mv=s.mv;
+  if(HL&&over&&s.w<2)for(i=0;i<NC;i++)if(b[i]===s.w+1)h.push('<circle cx="'+f3(PX(i))+'" cy="'+f3(PY(i))+'" r=".47" fill="none" stroke="#e0491b" stroke-width=".06" pointer-events="none"/>');
+  if(HL&&mv&&!pend){   // last move: gold rings on the birds that moved or arrived, small gold dots where they flew from
+    var to=mv.t===0?[mv.c]:mv.t===1?mv.D:[];
+    to.forEach(function(q){h.push('<circle cx="'+f3(PX(q))+'" cy="'+f3(PY(q))+'" r=".47" fill="none" stroke="'+GOLD+'" stroke-width=".08" pointer-events="none"/>')});
+    if(mv.t===1)mv.S.forEach(function(q){if(!b[q])h.push('<circle cx="'+f3(PX(q))+'" cy="'+f3(PY(q))+'" r=".12" fill="'+GOLD+'" stroke="#5a4500" stroke-width=".02" pointer-events="none"/>')});
+    s.rm.forEach(function(q){var X=PX(q),Y=PY(q),e=.16;h.push('<path d="M'+f3(X-e)+' '+f3(Y-e)+'L'+f3(X+e)+' '+f3(Y+e)+'M'+f3(X-e)+' '+f3(Y+e)+'L'+f3(X+e)+' '+f3(Y-e)+'" stroke="#d62828" stroke-width=".07" stroke-linecap="round" pointer-events="none"/>')})}
+  if(HL&&canAct&&!sel.length&&!pend)for(i=0;i<NC;i++)if(movable[i])h.push('<circle cx="'+f3(PX(i))+'" cy="'+f3(PY(i))+'" r=".44" fill="none" stroke="'+GREEN+'" stroke-width=".04" stroke-dasharray=".12 .08" pointer-events="none"/>');
+  // the selection and its destinations (shown even without highlights: the move cannot be made without them)
+  if(sel.length&&!pend){L=selLine()||[sel[0]];
+    L.forEach(function(q){h.push('<circle cx="'+f3(PX(q))+'" cy="'+f3(PY(q))+'" r=".47" fill="none" stroke="'+GREEN+'" stroke-width=".08" pointer-events="none"/>')});
+    SM.forEach(function(o){h.push('<circle cx="'+f3(PX(o.to))+'" cy="'+f3(PY(o.to))+'" r=".14" fill="'+GREEN+'" pointer-events="none"/>')})}
+  // a move that left several opponent regions: coloured rings mark each region; click a bird of the one that stays
+  if(pend)pend.forEach(function(r,k){var col=REGC[k%REGC.length];r.m.rg[r.m.keep].forEach(function(q){
+      h.push('<circle cx="'+f3(PX(q))+'" cy="'+f3(PY(q))+'" r=".48" fill="none" stroke="'+col+'" stroke-width=".1" pointer-events="none"/>')})});
+  // click targets with hover previews
+  var dest={};SM.forEach(function(o){dest[o.to]=o});
+  for(i=0;i<NC;i++){x=PX(i);y=PY(i);var pv="";
+    if(canAct&&!pend){
+      if(dest[i])pv=dest[i].m.D.map(function(q){return bird(PX(q),PY(q),c,.32,' fill-opacity=".55"')}).join("");
+      else if(HL&&!sel.length&&!b[i]&&addOK[i])pv=bird(x,y,c,.32,' fill-opacity=".6"')}
+    h.push('<g class="sl" data-i="'+i+'">'+(pv?'<g class="pv">'+pv+'</g>':'')+'<circle cx="'+f3(x)+'" cy="'+f3(y)+'" r=".5" fill="#000" fill-opacity="0"><title>'+cn(i)+'</title></circle></g>')}
+  h.push('</svg>');
+  $("board").innerHTML=h.join("");
+  var names=sd.map(function(x){return x.name}),who=function(i){return ai?(+$("side").value===i?" (you)":" (computer)"):""};
+  for(i=0;i<2;i++){var t=GAME.stats(s,i);$("s"+i).textContent=t.big;$("d"+i).textContent=t.text;
+    $("p"+i).className="pl"+(!over&&s.turn===i?" on":"");$("p"+i).style.borderLeft="8px solid "+sd[i].col;
+    $("n"+i).textContent=names[i]+who(i)}
+  var pass=canAct&&!pend&&ms.length&&ms[ms.length-1].t===2,onlyPass=pass&&ms.length===1;
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)st="Game over: "+(s.w===2?"a draw.":names[s.w]+who(s.w)+" wins.");
+  else if(!humanTurn())st=names[P]+" to move (computer thinking…)";
+  else if(pend)st=names[P]+": your move splits "+names[1-P]+"’s birds into "+pend.length+" regions. Click a bird of the region that stays; the others fly away.";
+  else if(onlyPass)st=names[P]+" cannot add a bird or fly: press Pass.";
+  else if(sel.length)st=names[P]+": "+(SM.length?"click a green dot to fly there, or click the bird at the other end of a line.":"this selection cannot fly. Click the bird at the other end of a line, or another bird.");
+  else st=names[P]+" to move: add a bird or fly."+(pass?" Your only additions are in your own regions, so you may also pass.":"");
+  $("status").textContent=st;
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("pass").hidden=!pass;
+  $("cancel").hidden=!(canAct&&(sel.length||pend));
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT}
+function play(r){hist.push(doMove(cur(),r));redo=[];note="";sel=[];pend=null;render();maybeAI()}
+function canHuman(){return!(over||busy||sim||browsing()||!humanTurn())}
+function choose(m){var rs=results(cur(),m);if(rs.length===1){play(rs[0]);return}pend=rs;sel=[];note="";render()}
+function click(i){
+  if(!canHuman())return;
+  var s=cur(),c=s.turn+1,ms,k,o;note="";
+  if(pend){for(k=0;k<pend.length;k++)if(pend[k].m.rg[pend[k].m.keep].indexOf(i)>=0){play(pend[k]);return}
+    note="Click a bird inside one of the coloured rings: that region stays.";render();return}
+  ms=baseMoves(s);
+  if(sel.length){
+    var SM=selMoves(s,ms);for(k=0;k<SM.length;k++)if(SM[k].to===i){choose(SM[k].m);return}
+    if(i===sel[0]&&sel.length===1){sel=[];render();return}
+    if(s.b[i]===c){
+      if(sel.length===1){sel=[sel[0],i];if(!selLine()){sel=[i]}render();return}
+      sel=[i];render();return}
+    sel=[];note="Selection cleared.";render();return}
+  if(s.b[i]===c){sel=[i];render();return}
+  if(s.b[i]){note="That point holds a "+GAME.sides[s.b[i]-1].name+" bird.";render();return}
+  for(k=0;k<ms.length;k++)if(ms[k].t===0&&ms[k].c===i){choose(ms[k]);return}
+  if(s.sup[s.turn]<=0)note="You have no birds left in hand.";
+  else{var nextTo=false;for(k=0;k<6;k++){o=NB[i*6+k];if(o>=0&&s.b[o]===c)nextTo=true}
+    note=nextTo?"You cannot add a bird next to one of your own birds.":ms.some(function(m){return m.t===1})||adds(s.b,c).free.length?"That point is in a region the opponent controls: no open path to your other birds.":"You cannot add a bird there."}
+  render()}
+function maybeAI(){
+  if(over||sim||!aiSide())return;
+  busy=true;render();
+  setTimeout(function(){
+    var c=cur(),r=aiMove(c,+$("level").value);busy=false;
+    if(!r){c.w=2;c.evt="No legal move: the game is a draw."}else{hist.push(doMove(c,r));redo=[]}
+    render();maybeAI()},60)}
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+function li(x){return"<li>"+x+"</li>"}
+$("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+$("side").innerHTML=GAME.sides.map(function(x,i){return'<option value="'+i+'">You are '+x.name+(i?"":" (first)")+'</option>'}).join("");
+$("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
+$("pass").onclick=function(){if(canHuman()&&!pend&&canPass(cur()))choose({t:2})};
+$("cancel").onclick=function(){if(canHuman()){sel=[];pend=null;note="";render()}};
+document.addEventListener("keydown",function(e){
+  if(e.ctrlKey||e.metaKey||e.altKey||/^(INPUT|SELECT|TEXTAREA)$/.test((e.target||{}).tagName||""))return;
+  if(e.key==="Escape"&&canHuman()&&(sel.length||pend)){sel=[];pend=null;note="";render()}});
+$("new").onclick=start;$("sim").onclick=runSim;$("showHL").onchange=render;
+$("mode").onchange=$("side").onchange=start;
+$("redo").onclick=function(){
+  if(busy||sim)return;sel=[];pend=null;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  hist.push(redo.pop());
+  while(redo.length&&aiSide())hist.push(redo.pop());
+  note="";render()};
+$("undo").onclick=function(){
+  if(busy||sim)return;sel=[];pend=null;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;note="";render();maybeAI()};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+start();
+})();
+
+if(typeof document!=="undefined")document.getElementById("hardT").onchange=function(){this.value=hardSecs()};
+</script>
+</body>
+</html>

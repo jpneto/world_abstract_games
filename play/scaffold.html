@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Scaffold</title>
+<meta name="claude:search" content="Scaffold is a square-grid connection game for two players by Andrew Lannan (2022), played in the browser against other people or the computer at Easy, Medium or Hard level. Place a stone on the Go board, then extra stones fill every point between two of your groups; the page shows the rules, board coordinates, move history with undo and redo, and a computer-vs-computer simulation tool.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--panel:#1f271c;--line:#37422f}
+[hidden]{display:none!important}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1140px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:880px){.layout{grid-template-columns:minmax(0,720px) minmax(290px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:92%;max-width:660px;margin:0 auto;touch-action:manipulation}
+#board .sl{cursor:pointer}
+#board .sl .pv{opacity:0;transition:opacity .08s}
+#board .sl:hover .pv{opacity:.7}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend" id="legend"></p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="size" aria-label="Board size"><option value="11">11×11</option><option value="13">13×13</option><option value="15">15×15</option><option value="19" selected>19×19</option></select>
+  <label class="f"><input type="checkbox" id="pie" checked> Pie rule</label>
+</div>
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <label class="f" title="Maximum thinking time per move for the Hard level, 1 to 60 seconds">Hard time (s) <input id="hardT" type="number" min="1" max="60" step="1" value="5"></label>
+  <select id="side" aria-label="Your side"></select>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar">
+  <button class="ctl" id="reset" hidden>Restart turn</button>
+  <button class="ctl" id="swap" hidden>Swap colours</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+  <label class="f"><input type="checkbox" id="showHL" checked> Show highlights</label>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="status" aria-live="polite"></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening stones <input id="simR" type="number" min="0" max="20" value="2"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+// the Hard level's thinking time comes from the "Hard time (s)" box: 1 to 60 seconds (an empty or invalid box means 5)
+function hardSecs(){var e=typeof document!=="undefined"&&document.getElementById("hardT"),v=e?parseFloat(e.value):5;if(!isFinite(v))v=5;return Math.max(1,Math.min(60,v))}
+function hardMs(){return hardSecs()*1000-300}   // 0.3 s kept back for drawing the move
+var HDL=0,HT0=0,HTO={};   // deadline and start time of the extra, deeper search
+function deepen(L,f,d0,pick,dmax,T){   // after the normal search (depth d0), search one ply deeper at a time while time T (ms) allows
+  var d,i,v,b,bp;HDL=HT0+T;
+  try{for(d=d0+1;d<=dmax;d++){
+      if(Date.now()-HT0>T/3)break;   // the next depth would not finish in time
+      b=-1e9;bp=null;
+      for(i=0;i<L.length;i++){v=f(L[i],d);if(v>b){b=v;bp=L[i]}}
+      pick=bp}}
+  catch(e){if(e!==HTO)throw e}
+  HDL=0;return pick}
+
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - Scaffold rules: square grid, primary placement, cascading secondary placements, pie rule, connection
+   2. ENGINE           - turn-distance evaluation, candidate turns, beam negamax, simulations
+   3. INTERFACE        - Go board (wood, glossy stones), click handling for placement + secondary choices, controls
+   Board: N x N points, p = y*N + x, y = 0 is the top row (row N on the labels). A point holds 0 when empty,
+   1 for a black stone, 2 for a white stone. Colour index 0 is Black (colour 1, top-bottom) and places the first stone;
+   colour index 1 is White (colour 2, left-right).
+   A turn m = {p: primary point, ch: [secondary points the player chose, in order]}, or {swap:true} (pie rule).
+   Secondary placements that do not depend on a choice are made automatically; ch only holds the real choices.
+   A state is {b, turn (colour index to move), n: turns played, sw: the players exchanged colours, d: [Black's, White's]
+   estimated turns to connect, w: winner colour index or -1 (2 = draw, a full board, cannot happen), mv, fills, evt: text}.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var N=19,NN,ORT,SIDE,FAR,PIE=true,BIG=999;
+var GAME={
+  title:"Scaffold",
+  subtitle:function(){return "Andrew Lannan (2022). "+N+"×"+N+" board"+(PIE?", pie rule":"")+". Black joins top and bottom, White joins left and right. Every turn, your stones fill the gaps between your groups."},
+  sides:[{name:"Black",col:"#111",goal:"top–bottom"},{name:"White",col:"#d8dbe2",goal:"left–right"}],
+  rules:[
+  {h:"Board and goal",items:[
+    "Scaffold is played with stones on the intersections of a square grid: 19×19 is recommended (the default here); 11×11, 13×13 and 15×15 are offered for shorter games.",
+    "<b>Black</b> tries to connect the top and bottom edges, <b>White</b> the left and right edges, with a group of <b>orthogonally</b> connected stones of their colour. Corners belong to both adjacent edges.",
+    "A <b>group</b> is a single stone, or any number of stones of one colour joined by a continuous series of orthogonal adjacencies.",
+    "The first player to complete such a group wins. Scaffold cannot end in a draw."]},
+  {h:"Opening and pie rule",items:[
+    "The first player places a single black stone on any point.",
+    "The second player then decides which colour they will play (pie rule): keep White and place a white stone, or press <b>Swap colours</b> to take Black. After a swap the stone stays where it is and the first player, now White, moves next.",
+    "After that the players alternate turns. Untick “Pie rule” to play without the swap."]},
+  {h:"A turn",items:[
+    "Place a stone of your colour on any empty point (the <b>primary placement</b>).",
+    "Then, if possible, place a stone of your colour on an empty point that is orthogonally adjacent to <b>two (or more) different groups</b> of your colour, and keep making such <b>secondary placements</b> until none is possible. They are compulsory.",
+    "A secondary placement merges the groups it touches, and can make new ones possible, so they may cascade.",
+    "When the order matters (two points would join the same two groups, so filling one makes the other unnecessary), you choose: the page shows the possible points as gold dots. Every other secondary placement is made for you.",
+    "Only your own stones are ever placed on your turn, so only the player who moves can win."]},
+  {h:"Patterns",items:[
+    "Two kinds of point always trigger a secondary placement: the corner of a right angle between two groups, and a point flanked by groups on both sides.",
+    "<b>Bridges</b> (safe: one turn to connect, two for the opponent to cut): the <i>long</i> bridge (one column across and three rows along), the <i>diagonal</i> bridge (two diagonal steps apart) and the <i>knight’s</i> bridge (a knight’s move apart).",
+    "<b>Inline patterns</b> (not safe, but they cover distance): two stones with three empty points between them are joined by one stone in the middle; with two empty points between them, by one stone on either.",
+    "The opponent’s stones never cause secondary placements for you, so at the start of your turn no empty point touches two of your groups."]}],
+  stats:function(s,i){var d=s.d[i];return{big:d>=BIG?"–":String(d),text:"turns to connect (est.)"}},
+  describe:function(s){return s.evt||""}
+};
+function col(P){return P+1}
+function build(n,pie){
+  var p,x,y,l,X,Y,k,D=[[1,0],[-1,0],[0,1],[0,-1]];N=n;NN=n*n;PIE=!!pie;ORT=[];
+  for(p=0;p<NN;p++){x=p%N;y=(p-x)/N;l=[];
+    for(k=0;k<4;k++){X=x+D[k][0];Y=y+D[k][1];if(X>=0&&Y>=0&&X<N&&Y<N)l.push(Y*N+X)}ORT[p]=l}
+  SIDE=[null,[[],[]],[[],[]]];FAR=[null,new Uint8Array(NN),new Uint8Array(NN)];
+  for(x=0;x<N;x++){SIDE[1][0].push(x);SIDE[1][1].push(NN-N+x);SIDE[2][0].push(x*N);SIDE[2][1].push(x*N+N-1);FAR[1][NN-N+x]=1;FAR[2][x*N+N-1]=1}
+  MA=new Int16Array(NN);MB=new Int16Array(NN);OA=new Int16Array(NN);OB=new Int16Array(NN);TD=new Int16Array(NN);SC=new Float64Array(NN);DQ=new Int32Array(12*NN+8);
+  LAB=new Int32Array(NN);UF=new Int32Array(NN);TS=null}
+function cn(p){var x=p%N;return String.fromCharCode(97+x+(x>7?1:0))+(N-(p-x)/N)}   // Go letters skip i
+// group labels of colour c: LAB[p] = smallest index of p's group (or -1)
+var LAB,UF;
+function label(b,c){var p,h,st,u,L,i,v;LAB.fill(-1);
+  for(p=0;p<NN;p++)if(b[p]===c&&LAB[p]<0){LAB[p]=p;st=[p];
+    for(h=0;h<st.length;h++){u=st[h];L=ORT[u];for(i=0;i<L.length;i++){v=L[i];if(b[v]===c&&LAB[v]<0){LAB[v]=p;st.push(v)}}}}}
+// empty points orthogonally adjacent to two or more different groups of colour c: [{p, g: group labels}]
+function secCands(b,c){var out=[],p,L,i,g,l;label(b,c);
+  for(p=0;p<NN;p++)if(!b[p]){L=ORT[p];g=[];for(i=0;i<L.length;i++){l=LAB[L[i]];if(l>=0&&g.indexOf(l)<0)g.push(l)}if(g.length>1)out.push({p:p,g:g})}
+  return out}
+function fnd(a){while(UF[a]!==a){UF[a]=UF[UF[a]];a=UF[a]}return a}
+// split the candidates: those in an acyclic cluster (all get filled whatever the order) and those whose order matters
+function classify(C){var i,j,r,G={},E={},auto=[],choose=[];
+  for(i=0;i<C.length;i++)for(j=0;j<C[i].g.length;j++)UF[C[i].g[j]]=C[i].g[j];
+  for(i=0;i<C.length;i++)for(j=1;j<C[i].g.length;j++){var a=fnd(C[i].g[0]),b=fnd(C[i].g[j]);if(a!==b)UF[a]=b}
+  var seen={};
+  for(i=0;i<C.length;i++){r=fnd(C[i].g[0]);E[r]=(E[r]||0)+C[i].g.length-1;
+    for(j=0;j<C[i].g.length;j++)if(!seen[C[i].g[j]]){seen[C[i].g[j]]=1;G[r]=(G[r]||0)+1}}
+  for(i=0;i<C.length;i++){r=fnd(C[i].g[0]);(E[r]===G[r]-1?auto:choose).push(C[i].p)}
+  return{auto:auto,choose:choose}}
+/* Make the secondary placements of colour c on board b (in place). ch: choices to use, in order.
+   pick: function(b,c,options) used when ch runs out, or null to stop and ask.
+   Returns {fills: all secondary points in order, chosen: the choices made, need: options to choose from (or null), err} */
+function resolve(b,c,ch,pick){
+  var fills=[],chosen=[],ci=0,C,k,i,q;
+  for(;;){C=secCands(b,c);if(!C.length)return{fills:fills,chosen:chosen,need:null};
+    k=classify(C);
+    if(k.auto.length){for(i=0;i<k.auto.length;i++){b[k.auto[i]]=c;fills.push(k.auto[i])}continue}
+    if(ch&&ci<ch.length){q=ch[ci++];if(k.choose.indexOf(q)<0)return{fills:fills,chosen:chosen,need:null,err:true}}
+    else if(pick)q=pick(b,c,k.choose);
+    else return{fills:fills,chosen:chosen,need:k.choose};
+    b[q]=c;fills.push(q);chosen.push(q)}}
+// 0-1 BFS: dist[p] = fewest empty points needed to reach p from edge list src through stones of colour c (other colour blocks)
+var MA,MB,OA,OB,TD,SC,DQ;
+function bfs(b,c,src,dist){
+  var o=3-c,hd=6*NN,tl=6*NN,i,s,u,L,v,nd,du;dist.fill(BIG);
+  for(i=0;i<src.length;i++){s=src[i];if(b[s]===o)continue;if(b[s]===c){if(dist[s]>0){dist[s]=0;DQ[--hd]=s}}else if(dist[s]>1){dist[s]=1;DQ[tl++]=s}}
+  while(hd<tl){u=DQ[hd++];du=dist[u];L=ORT[u];
+    for(i=0;i<L.length;i++){v=L[i];if(b[v]===o)continue;nd=du+(b[v]===c?0:1);
+      if(nd<dist[v]){dist[v]=nd;if(b[v]===c)DQ[--hd]=v;else DQ[tl++]=v}}}
+  return dist}
+function sideMin(dist,L){var m=BIG,i;for(i=0;i<L.length;i++)if(dist[L[i]]<m)m=dist[L[i]];return m}
+function cdist(b,c){bfs(b,c,SIDE[c][0],TD);return sideMin(TD,SIDE[c][1])}
+/* Estimated turns for colour c to connect. Along a path, a run of k empty points between two of c's stones takes
+   ceil(k/3) turns (one stone in a 3-gap fills both neighbours, in a 2-gap fills the other point), a run that touches an
+   edge takes ceil(k/2). Shortest path over states (point, run length, run started at an edge?) with a 0-1 deque. */
+var TS,TQ,TF;
+function tdist(b,c){
+  var R=N+1,S=NN*R*2,o=3-c,src=SIDE[c][0],far=FAR[c],H,hd,tl,i,s,idx,d,t,pr,p,r,L,q,ni,nd,k,best=BIG;
+  if(!TS||TS.length!==S){TS=new Int16Array(S);TQ=new Int32Array(S*10);TF=new Uint8Array(S)}
+  TS.fill(BIG);TF.fill(0);H=S*5;hd=H;tl=H;
+  for(i=0;i<src.length;i++){s=src[i];if(b[s]===o)continue;
+    if(b[s]===c){idx=s*R*2+1;TS[idx]=0;TQ[--hd]=idx}else{idx=(s*R+1)*2;if(TS[idx]>1){TS[idx]=1;TQ[tl++]=idx}}}
+  while(hd<tl){idx=TQ[hd++];if(TF[idx])continue;TF[idx]=1;d=TS[idx];if(d>=best)break;
+    t=idx&1;pr=idx>>1;p=(pr/R)|0;r=pr-p*R;
+    if(far[p]){nd=d+(t&&r?Math.ceil(r/2)-Math.ceil(r/3):0);if(nd<best)best=nd;continue}
+    L=ORT[p];
+    for(i=0;i<L.length;i++){q=L[i];if(b[q]===o)continue;
+      if(b[q]===c){ni=q*R*2+1;if(d<TS[ni]){TS[ni]=d;TQ[--hd]=ni}}
+      else{k=r+1;nd=d+(t?(k%3===1?1:0):(k&1));ni=(q*R+Math.min(k,N))*2+t;
+        if(nd<TS[ni]){TS[ni]=nd;if(nd===d)TQ[--hd]=ni;else TQ[tl++]=ni}}}}
+  return best}
+function mkState(b,turn,n,sw){var w=cdist(b,1)===0?0:cdist(b,2)===0?1:-1;
+  return{b:b,turn:turn,n:n,sw:sw,d:[tdist(b,1),tdist(b,2)],w:w,mv:null,fills:[],evt:""}}
+function newState(){return mkState(new Uint8Array(NN),0,0,false)}
+function canSwap(s){return PIE&&s.w<0&&s.n===1&&s.turn===1&&!s.sw}
+// the computer's way of choosing between secondary placements: the one best for c's connection
+function aiPick(b,c,opts){var best=-1e9,bq=opts[0],i,q,v,o=3-c;
+  for(i=0;i<opts.length;i++){q=opts[i];b[q]=c;v=tdist(b,o)*10-tdist(b,c)*10-cdist(b,c)*.1;b[q]=0;if(v>best){best=v;bq=q}}
+  return bq}
+// raw transition (used by the search); fills in the choices of m with aiPick when m.ch runs out
+function apply(s,m){
+  var b=s.b.slice(),ns,c=col(s.turn),r;
+  if(m.swap){ns=mkState(b,1,s.n+1,true);ns.mv=m;return ns}
+  if(!(m.p>=0)||b[m.p])return null;
+  b[m.p]=c;r=resolve(b,c,m.ch||[],aiPick);if(r.err)return null;
+  ns=mkState(b,1-s.turn,s.n+1,s.sw);ns.mv={p:m.p,ch:r.chosen};ns.fills=r.fills;
+  if(ns.w<0&&ns.b.indexOf(0)<0)ns.w=2;
+  return ns}
+// a turn in the real game: also writes the description
+function doMove(s,m){
+  var ns=apply(s,m),sd=GAME.sides,nm=sd[s.turn].name;
+  if(m.swap)ns.evt="The second player swapped colours and now plays Black. The first player, now White, moves next.";
+  else ns.evt=nm+" placed "+cn(m.p)+(ns.fills.length?", then "+ns.fills.length+" secondary stone"+(ns.fills.length>1?"s":"")+": "+ns.fills.map(cn).join(", "):"")+".";
+  if(ns.w===2)ns.evt+=" The board is full: draw.";
+  else if(ns.w>=0)ns.evt+=" "+sd[ns.w].name+" connects "+sd[ns.w].goal.replace("–"," and ")+" and wins.";
+  return ns}
+function randMove(s){
+  var L=[],p;for(p=0;p<NN;p++)if(!s.b[p])L.push(p);
+  return doMove(s,{p:L[Math.floor(Math.random()*L.length)],ch:[]})}
+// the winning group of colour c (touching both of its edges), or []
+function winGroup(b,c){var i,p,g;label(b,c);
+  for(i=0;i<SIDE[c][0].length;i++){g=LAB[SIDE[c][0][i]];if(g<0)continue;
+    for(var j=0;j<SIDE[c][1].length;j++)if(LAB[SIDE[c][1][j]]===g){var out=[];for(p=0;p<NN;p++)if(LAB[p]===g)out.push(p);return out}}
+  return[]}
+
+/* ================================ 2. ENGINE ================================ */
+/* Each side's distance is the estimated number of turns it needs to connect its edges (see tdist), the opponent's
+   stones blocking. A turn is worth (opponent's distance - own distance); an opponent one turn from connecting, with the
+   move, counts as a loss. Candidate points are pre-ranked by how close they lie to both players' shortest chains
+   (plain point-count distances from both edges); the best are played out exactly, with all their secondary placements,
+   and a beam negamax with iterative deepening searches them. */
+function val(dm,dO){if(dm===0)return 1e5;if(dO<=1)return-5e4+dm;return(Math.min(dO,4*N)-Math.min(dm,4*N))*10}
+function cands(s,k,nz){
+  var P=s.turn,c=col(P),o=3-c,b=s.b,out=[],E=[],p,i,vm,vo,Dm,Do,K2,cx=(N-1)/2,ns;
+  if(s.w>=0)return out;
+  bfs(b,c,SIDE[c][0],MA);bfs(b,c,SIDE[c][1],MB);bfs(b,o,SIDE[o][0],OA);bfs(b,o,SIDE[o][1],OB);
+  Dm=sideMin(MA,SIDE[c][1]);Do=sideMin(OA,SIDE[o][1]);
+  K2=Math.max(k,s.d[P]<=2||s.d[1-P]<=2?k+14:k+4);
+  for(p=0;p<NN;p++){
+    if(b[p])continue;
+    vm=MA[p]+MB[p]-1;vo=OA[p]+OB[p]-1;
+    SC[p]=-Math.min(vm-Dm,12)-Math.min(vo-Do,12)-.04*(Math.abs(p%N-cx)+Math.abs((p-p%N)/N-cx))+(nz?Math.random()*nz:0);
+    E.push(p)}
+  E.sort(function(x,y){return SC[y]-SC[x]});
+  for(i=0;i<E.length&&i<K2;i++){ns=apply(s,{p:E[i],ch:[]});
+    out.push({m:ns.mv,ns:ns,v:(ns.w===P?1e5:val(ns.d[P],ns.d[1-P]))+(nz?Math.random()*nz*10:0)})}
+  out.sort(function(x,y){return y.v-x.v});
+  if(out.length>k)out=out.slice(0,k);
+  return out}
+var BEAM=[0,8,8,7,6,6,6,6],NOISE=[0,1.2,.15,.02];
+function rel(ns,d,al,be,P){
+  if(ns.w>=0)return ns.w===2?0:ns.w===P?1e5+d:-1e5-d;
+  return -nega(ns,d,-be,-al)}
+function nega(s,d,al,be){
+  if(HDL&&Date.now()>HDL)throw HTO;
+  var ms=cands(s,BEAM[Math.min(d,BEAM.length-1)],0),best=-1e9,i,v;
+  if(!ms.length)return 0;
+  if(d===1)return ms[0].v;
+  for(i=0;i<ms.length;i++){v=rel(ms[i].ns,d-1,al,be,s.turn);if(v>best)best=v;if(best>al)al=best;if(al>=be)break}
+  return best}
+function edgeD(p){var x=p%N,y=(p-x)/N;return Math.min(x,y,N-1-x,N-1-y)}
+// returns the turn chosen by the computer
+function aiMove(s,lv){
+  HT0=Date.now();
+  var P=s.turn,ms,i,v,best=-1e9,pick=null,nz=NOISE[lv],L,p;
+  if(canSwap(s)){for(p=0;p<NN;p++)if(s.b[p])break;   // swap a strong first stone
+    if(lv===1?Math.random()<.5:edgeD(p)>=Math.min(3,(N-1)/2-1))return{swap:true}}
+  if(s.n===0){L=[];   // the first stone may be swapped: a modest one on the second or third line
+    for(p=0;p<NN;p++)if(lv===1||!PIE?edgeD(p)>=2:(edgeD(p)===1||edgeD(p)===2)&&Math.abs(p%N-(N-1)/2)+Math.abs((p-p%N)/N-(N-1)/2)<N*.6)L.push(p);
+    return{p:L[Math.floor(Math.random()*L.length)],ch:[]}}
+  ms=cands(s,lv===1?6:lv===2?10:14,nz);
+  if(ms[0].v>=1e5||ms.length===1||lv===1)return ms[0].m;
+  HDL=HT0+(lv===2?2700:hardMs());
+  try{for(i=0;i<ms.length;i++){v=rel(ms[i].ns,1,-1e9,1e9,P)+Math.random()*nz;if(v>best){best=v;pick=ms[i]}}}catch(e){if(e!==HTO)throw e}
+  HDL=0;if(!pick)pick=ms[0];
+  pick=deepen(ms,function(c,d){return rel(c.ns,d,-1e9,1e9,P)+Math.random()*nz},1,pick,lv===2?4:12,lv===2?2700:hardMs());
+  return pick.m}
+var sim=null,LOCK=["size","pie","mode","side","level","hardT","new","undo","redo","swap","reset","simN","simR","nFirst","nPrev","nNext","nLast"];
+function runSim(){   // computer vs computer, to look for first/second-player advantage
+  if(sim){sim.stop=true;return}
+  var me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?2:+$("simR").value)),
+      lv=+$("level").value,done=0,fp=[0,0],w=[0,0,0],len=0,sw=0,g=newState(),plies=0,lvName=$("level").options[$("level").selectedIndex].text,nm=GAME.sides.map(function(x){return x.name});
+  LOCK.forEach(function(i){$(i).disabled=true});pend=null;
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function finish(stopped){
+    sim=null;$("sim").textContent="Simulation";
+    LOCK.forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";
+    var dec=fp[0]+fp[1],mg=dec?(196*Math.sqrt((fp[0]/dec)*(1-fp[0]/dec)/dec)).toFixed(1):"0";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games on "+N+"×"+N+(PIE?" with the pie rule":"")+" at "+lvName+" level (computer vs computer), first "+RND+" stones random.\n"+
+      "First player (placed the opening stone) won "+pc(fp[0])+" ("+fp[0]+" games). Second player won "+pc(fp[1])+" ("+fp[1]+" games)."+(w[2]?" Unfinished: "+w[2]+".":"")+" First player’s share of decided games ±"+mg+" points at 95% confidence.\n"+
+      "By colour: "+nm[0]+" "+w[0]+", "+nm[1]+" "+w[1]+". Average length: "+(done?(len/done).toFixed(1):"n/a")+" turns."+(PIE?" The second player swapped in "+sw+" games.":"");
+    render()}
+  function stepSim(){
+    if(me.stop){finish(true);return}
+    var t0=Date.now();
+    while(Date.now()-t0<40){
+      if(g.w>=0||plies>NN){
+        if(g.w===0||g.w===1){w[g.w]++;fp[(g.w===0)!==g.sw?0:1]++;if(g.sw)sw++}else w[2]++;
+        len+=plies;done++;g=newState();plies=0;
+        if(done>=TOTALG){finish(false);return}
+        continue}
+      g=plies<RND&&!canSwap(g)?randMove(g):doMove(g,aiMove(g,lv));plies++}
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG;
+    setTimeout(stepSim,0)}
+  stepSim()}
+if(typeof document==="undefined"){globalThis.SC={build:build,newState:newState,doMove:doMove,apply:apply,aiMove:aiMove,cands:cands,resolve:resolve,secCands:secCands,
+  tdist:tdist,cdist:cdist,randMove:randMove,cn:cn,canSwap:canSwap,winGroup:winGroup};return}
+
+/* =============================== 3. INTERFACE =============================== */
+// pend: the human's turn in progress: {p: primary point, ch: choices made, b: board so far, fills, need: points to choose from}
+var hist,redo=[],view=null,over,busy,note="",pend=null;   // view: null = live position, otherwise the index being reviewed
+var GOLD="#e0a800",SR=.47;
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+// colour index the human plays in a position (the seat chosen in "Your side", flipped after a swap)
+function humanColor(s){return(+$("side").value)^(s.sw?1:0)}
+function humanTurn(){return $("mode").value==="2p"||cur().turn===humanColor(cur())}
+function aiSide(){return $("mode").value==="ai"&&cur().w<0&&cur().turn!==humanColor(cur())}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";pend=null;render()}
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if($("mode").value==="ai"){
+    j=k;while(j>=0&&j<Ln.length&&Ln[j].w<0&&Ln[j].turn!==humanColor(Ln[j]))j+=dir;
+    if(j>=0&&j<Ln.length)k=j}
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";pend=null;over=false;render();maybeAI()}
+function start(){
+  build(+$("size").value,$("pie").checked);
+  $("gsub").textContent=GAME.subtitle();
+  $("legend").textContent="Click an empty point to place a stone; the secondary stones it triggers are placed for you. When you must choose where a secondary stone goes, gold dots show the choices. "+
+    "Hovering shows where your stone would go. Letters name the columns, numbers the rows. The dark edges belong to Black, the light ones to White. A gold dot marks the last primary stone, gold rings its secondary stones. Untick “Show highlights” to show only the board and stones.";
+  hist=[newState()];redo=[];view=null;note="";pend=null;$("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI()}
+var DEFS='<defs><radialGradient id="gB" cx=".35" cy=".3" r=".75"><stop offset="0" stop-color="#6a6a6a"/><stop offset=".35" stop-color="#2a2a2a"/><stop offset="1" stop-color="#0a0a0a"/></radialGradient>'+
+  '<radialGradient id="gW" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#ffffff"/><stop offset=".55" stop-color="#eef0f4"/><stop offset="1" stop-color="#b9bec8"/></radialGradient>'+
+  '<linearGradient id="gWood" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#EDBE78"/><stop offset=".5" stop-color="#E6B26A"/><stop offset="1" stop-color="#DDA65C"/></linearGradient>'+
+  '<filter id="fGrain" x="0" y="0" width="1" height="1"><feTurbulence type="fractalNoise" baseFrequency=".9 .035" numOctaves="2" seed="7"/><feColorMatrix values="0 0 0 0 .45  0 0 0 0 .28  0 0 0 0 .1  0 0 0 .55 -.18"/><feComposite in2="SourceGraphic" operator="in"/></filter>'+
+  '<filter id="fSh" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx=".05" dy=".07" stdDeviation=".05" flood-color="#000" flood-opacity=".4"/></filter></defs>';
+function XX(p){return p%N}
+function YY(p){return(p-p%N)/N}
+function stone(x,y,c,r,extra){return'<circle cx="'+x+'" cy="'+y+'" r="'+(r||SR)+'" fill="url(#'+(c===2?"gW":"gB")+')" stroke="'+(c===2?"#9aa0aa":"#000")+'" stroke-width=".02" filter="url(#fSh)" pointer-events="none"'+(extra||"")+'/>'}
+// continue the human's turn in progress: make secondary placements until a choice is needed or the turn is over
+function advance(s){
+  var c=col(s.turn),b=s.b.slice(),r;b[pend.p]=c;r=resolve(b,c,pend.ch,null);
+  if(r.need){pend.b=b;pend.fills=r.fills;pend.need=r.need;render();return}
+  play(doMove(s,{p:pend.p,ch:pend.ch}))}
+function render(){
+  var br=browsing(),s=shown(),sd=GAME.sides,h=[],P=s.turn,p,i,x,y,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,HL=$("showHL").checked,
+      M=1.25,W=N-1+2*M,canAct,st,b,c=col(P),e=N-1+.55,ai=$("mode").value==="ai";
+  over=s.w>=0;
+  canAct=!br&&!over&&humanTurn()&&!lock;
+  if(!canAct)pend=null;
+  b=pend?pend.b:s.b;
+  h.push('<svg viewBox="'+(-M)+' '+(-M)+' '+W+' '+W+'" role="img" aria-label="Scaffold board" font-family="system-ui,sans-serif">'+DEFS);
+  h.push('<rect x="'+(-M)+'" y="'+(-M)+'" width="'+W+'" height="'+W+'" rx=".2" fill="url(#gWood)" pointer-events="none"/>');
+  h.push('<rect x="'+(-M)+'" y="'+(-M)+'" width="'+W+'" height="'+W+'" rx=".2" fill="#fff" filter="url(#fGrain)" pointer-events="none"/>');
+  if(HL){   // goal edges: dark bars top and bottom (Black), light bars left and right (White)
+    h.push('<line x1="0" y1="-.55" x2="'+(N-1)+'" y2="-.55" stroke="#1a1a1a" stroke-width=".13" stroke-linecap="round" pointer-events="none"/>');
+    h.push('<line x1="0" y1="'+e+'" x2="'+(N-1)+'" y2="'+e+'" stroke="#1a1a1a" stroke-width=".13" stroke-linecap="round" pointer-events="none"/>');
+    h.push('<line x1="-.55" y1="0" x2="-.55" y2="'+(N-1)+'" stroke="#f6f6f8" stroke-width=".13" stroke-linecap="round" pointer-events="none"/>');
+    h.push('<line x1="'+e+'" y1="0" x2="'+e+'" y2="'+(N-1)+'" stroke="#f6f6f8" stroke-width=".13" stroke-linecap="round" pointer-events="none"/>')}
+  for(i=0;i<N;i++){h.push('<line x1="0" y1="'+i+'" x2="'+(N-1)+'" y2="'+i+'" stroke="#6b4a22" stroke-width=".035" pointer-events="none"/>');
+    h.push('<line x1="'+i+'" y1="0" x2="'+i+'" y2="'+(N-1)+'" stroke="#6b4a22" stroke-width=".035" pointer-events="none"/>')}
+  (function(){var o=N<13?2:3,cc=(N-1)/2,a=[o,N-1-o],pts=[[cc,cc]],j,k;
+    for(j=0;j<2;j++)for(k=0;k<2;k++)pts.push([a[j],a[k]]);
+    if(N>=19)pts.push([cc,o],[cc,N-1-o],[o,cc],[N-1-o,cc]);
+    pts.forEach(function(q){h.push('<circle cx="'+q[0]+'" cy="'+q[1]+'" r=".08" fill="#6b4a22" pointer-events="none"/>')})})();
+  if(HL)(function(){function lab(x,y,t){h.push('<text x="'+x+'" y="'+y+'" font-size=".34" text-anchor="middle" dominant-baseline="central" fill="#6b4a22" pointer-events="none">'+t+'</text>')}
+    for(var q=0;q<N;q++){lab(q,N-1+.95,cn(q).replace(/\d+/,""));lab(-.95,q,N-q)}})();
+  for(p=0;p<NN;p++)if(b[p])h.push(stone(XX(p),YY(p),b[p]));
+  if(HL&&over&&s.w<2)winGroup(s.b,col(s.w)).forEach(function(q){h.push('<circle cx="'+XX(q)+'" cy="'+YY(q)+'" r=".5" fill="none" stroke="#e0491b" stroke-width=".06" pointer-events="none"/>')});
+  if(HL&&s.mv&&!s.mv.swap&&!pend){
+    h.push('<circle cx="'+XX(s.mv.p)+'" cy="'+YY(s.mv.p)+'" r=".12" fill="'+GOLD+'" stroke="#5a4500" stroke-width=".02" pointer-events="none"/>');
+    s.fills.forEach(function(q){h.push('<circle cx="'+XX(q)+'" cy="'+YY(q)+'" r=".33" fill="none" stroke="'+GOLD+'" stroke-width=".07" pointer-events="none"/>')})}
+  if(HL&&pend){
+    h.push('<circle cx="'+XX(pend.p)+'" cy="'+YY(pend.p)+'" r=".12" fill="'+GOLD+'" stroke="#5a4500" stroke-width=".02" pointer-events="none"/>');
+    pend.fills.forEach(function(q){h.push('<circle cx="'+XX(q)+'" cy="'+YY(q)+'" r=".33" fill="none" stroke="'+GOLD+'" stroke-opacity=".6" stroke-width=".06" pointer-events="none"/>')})}
+  // choices for a secondary placement: always shown (the turn cannot go on without them)
+  if(pend)pend.need.forEach(function(q){h.push('<circle cx="'+XX(q)+'" cy="'+YY(q)+'" r=".16" fill="'+GOLD+'" stroke="#5a4500" stroke-width=".025" pointer-events="none"/>')});
+  for(p=0;p<NN;p++){x=XX(p);y=YY(p);
+    var pv=HL&&canAct&&!b[p]&&(!pend||pend.need.indexOf(p)>=0);
+    h.push('<g class="sl" data-i="'+p+'">'+(pv?'<g class="pv">'+stone(x,y,c,.44,' fill-opacity=".7"')+'</g>':'')+'<rect x="'+(x-.5)+'" y="'+(y-.5)+'" width="1" height="1" fill="#000" fill-opacity="0"><title>'+cn(p)+'</title></rect></g>')}
+  h.push('</svg>');
+  $("board").innerHTML=h.join("");
+  var names=sd.map(function(x){return x.name}),who=function(i){return ai?(humanColor(s)===i?" (you)":" (computer)"):""};
+  for(i=0;i<2;i++){var t=GAME.stats(s,i);$("s"+i).textContent=t.big;$("d"+i).textContent=t.text;
+    $("p"+i).className="pl"+(!over&&s.turn===i?" on":"");$("p"+i).style.borderLeft="8px solid "+(i?"#c9ced8":"#111");
+    $("n"+i).textContent=names[i]+who(i)}
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)st="Game over: "+(s.w===2?"a draw.":names[s.w]+who(s.w)+" wins.");
+  else if(!humanTurn())st=names[P]+" to move (computer thinking…)";
+  else if(pend)st=names[P]+": choose where your next secondary stone goes: click a gold dot.";
+  else if(s.n===0)st=names[P]+" to move: place the first stone"+(PIE?" (your opponent may then take Black).":".");
+  else st=names[P]+" to move: place a stone.";
+  if(!br&&canSwap(s)&&humanTurn()&&!over&&!lock&&!pend)st+=" Or press Swap colours to take Black and its stone.";
+  $("status").textContent=st;
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("reset").hidden=!(canAct&&pend);
+  $("swap").hidden=!(canAct&&canSwap(s)&&!pend);
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT;
+}
+function play(ns){hist.push(ns);redo=[];note="";pend=null;render();maybeAI()}
+function canHuman(){return!(over||busy||sim||browsing()||!humanTurn())}
+function click(p){
+  if(!canHuman())return;
+  var s=cur();note="";
+  if(pend){
+    if(pend.need.indexOf(p)>=0){pend.ch.push(p);advance(s);return}
+    note="Finish your turn first: click one of the gold dots (or Restart turn).";render();return}
+  if(s.b[p]){note="That point is occupied.";render();return}
+  pend={p:p,ch:[],b:null,fills:[],need:[]};advance(s)}
+function maybeAI(){
+  if(over||sim||!aiSide())return;
+  busy=true;render();
+  setTimeout(function(){
+    var c=cur(),m=aiMove(c,+$("level").value);busy=false;
+    hist.push(doMove(c,m));redo=[];
+    render();maybeAI()},60)}
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+function li(x){return"<li>"+x+"</li>"}
+$("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+$("side").innerHTML='<option value="0">You place the first stone</option><option value="1">You move second</option>';
+$("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
+$("swap").onclick=function(){if(canHuman()&&canSwap(cur())&&!pend)play(doMove(cur(),{swap:true}))};
+$("reset").onclick=function(){if(canHuman()){pend=null;note="";render()}};
+document.addEventListener("keydown",function(e){
+  if(e.ctrlKey||e.metaKey||e.altKey||/^(INPUT|SELECT|TEXTAREA)$/.test((e.target||{}).tagName||""))return;
+  if(e.key==="Escape"&&canHuman()&&pend){pend=null;note="";render()}});
+$("new").onclick=start;$("sim").onclick=runSim;$("showHL").onchange=render;
+$("mode").onchange=$("side").onchange=$("size").onchange=$("pie").onchange=start;
+$("redo").onclick=function(){
+  if(busy||sim)return;pend=null;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  hist.push(redo.pop());
+  while(redo.length&&aiSide())hist.push(redo.pop());
+  note="";render()};
+$("undo").onclick=function(){
+  if(busy||sim)return;pend=null;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;note="";render();maybeAI()};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+start();
+})();
+
+if(typeof document!=="undefined")document.getElementById("hardT").onchange=function(){this.value=hardSecs()};
+</script>
+</body>
+</html>

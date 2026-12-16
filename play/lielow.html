@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Lielow</title>
+<meta name="claude:search" content="Lielow is an abstract strategy board game played in the browser against other people or the computer at Easy, Medium or Hard level. Click stacks or squares on the board to move; the page shows the rules, board coordinates, move history with undo and redo, and a computer-vs-computer simulation tool.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--cell:#dfe3cf;--edge:#b9bfa3;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1080px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:860px){.layout{grid-template-columns:minmax(0,600px) minmax(300px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:100%;max-width:490px;margin:0 auto;touch-action:manipulation}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend">Click one of your stacks, then a green dot. The number on a stack is its size, which is also exactly how far it moves in any of the eight directions. A dot with a ring captures an enemy stack; a green dot on the hatched border takes the stack off the board. The stack with a dotted ring is that player’s king (it carries the crown); a red ring around a king means an enemy stack can capture it right now. The big number next to each player is their stacks on the board. The gold outlines and line mark the last move. Untick “Show highlights” to show only the board and pieces (moves are entered the same way).</p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <label class="f" title="Maximum thinking time per move for the Hard level, 1 to 60 seconds">Hard time (s) <input id="hardT" type="number" min="1" max="60" step="1" value="5"></label>
+  <select id="side" aria-label="Your side"></select>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+  <label class="f"><input type="checkbox" id="showLast" checked> Show highlights</label>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="status" aria-live="polite"></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening moves <input id="simR" type="number" min="0" max="20" value="4"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+// the Hard level's thinking time comes from the "Hard time (s)" box: 1 to 60 seconds (an empty or invalid box means 5)
+function hardSecs(){var e=document.getElementById("hardT"),v=e?parseFloat(e.value):5;if(!isFinite(v))v=5;return Math.max(1,Math.min(60,v))}
+function hardMs(){return hardSecs()*1000-300}   // 0.3 s kept back for drawing the move
+
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - Lielow rules, board geometry, move generation, crowns
+   2. ENGINE           - alpha-beta computer opponent, simulations
+   3. INTERFACE        - SVG board, click handling, controls
+   Board: 8 columns a-h (c = 0..7) by 8 rows 1-8 (r = 0..7, row 1 at the bottom, Red's side).
+   Square index i = r*8 + c. s.b[i]: 0 empty, 1 Red, 2 Blue; s.h[i]: stack size (checkers, crown not counted).
+   s.k[p]: square of player p's king (the stack wearing p's crown), -1 while p has no king.
+   A move is {f:from, t:to (-1 = off the board), x:1 if it captures, d:direction index}.
+   A state is {b, h, k, turn (0 Red, 1 Blue), w:winner (-1 none), ml:cached moves, mv:last move, ev:text}.
+   The game cannot be drawn or go on for ever: the number of stacks never grows, and between two
+   captures or exits the total number of checkers only grows, which a fixed number of stacks cannot do for long.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var W=8,H=8,NSQ=64;
+var DIRS=[[1,0],[1,1],[0,1],[-1,1],[-1,0],[-1,-1],[0,-1],[1,-1]];   // dx (columns), dy (rows)
+var GAME={
+  title:"Lielow",
+  subtitle:function(){return "Michael Amundsen and Alek Erickson (2021). A chessboard, growing stacks and a crown that moves to your tallest stack. Kill the enemy king."},
+  sides:[{name:"Red",fill:"#E8221D"},{name:"Blue",fill:"#3B82C4"}],
+  rules:[
+  {h:"Board",items:[
+    "A chessboard. Red starts with 8 single checkers on a2–h2, Blue with 8 on a7–h7, just where the pawns start in chess. Nobody has a king at the start.",
+    "Red moves first, then the players alternate. Passing is not allowed."]},
+  {h:"Moving",items:[
+    "On your turn, move one of your stacks in a straight line (orthogonally or diagonally) exactly as many squares as the stack has checkers. The crown is not counted.",
+    "Stacks jump: whatever lies on the squares in between does not matter.",
+    "Landing on an empty square: the stack grows by one checker of your colour.",
+    "Landing on an enemy stack: the enemy stack is removed, and your stack shrinks to a single checker (a single checker stays a single checker).",
+    "You may not land on one of your own stacks.",
+    "A stack may jump off the board, which removes it from the game. Click a green dot on the hatched border to do this."]},
+  {h:"The crown (king)",items:[
+    "After every move, by either player, each player checks their own stacks: if their tallest stack is taller than all their others, their crown is put on it. If two or more stacks tie for tallest, the crown stays where it is.",
+    "That is the only way a crown changes stacks. The stack wearing your crown is your king, and the crown travels with it when it moves, even after it shrinks by capturing."]},
+  {h:"End of the game",items:[
+    "You win as soon as your opponent’s king is removed from the board: by capturing it, or because your opponent moves it off the board themselves.",
+    "There are no draws: a player always has a legal move, and every game ends."]}],
+  stats:function(s,i){var n=0,c=0,q;for(q=0;q<NSQ;q++)if(s.b[q]===i+1){n++;c+=s.h[q]}
+    return{big:n,text:"· "+c+" checker"+(c===1?"":"s")+(s.k[i]>=0?", king "+sname(s.k[i])+" ("+s.h[s.k[i]]+")":", no king yet")}},
+  describe:function(s){return s.ev||""}
+};
+function sname(i){return String.fromCharCode(97+i%W)+(Math.floor(i/W)+1)}
+function nameOf(P){return GAME.sides[P].name}
+function mk(b,h,k,turn,mv,ev){return{b:b,h:h,k:k,turn:turn,w:-1,ml:null,mv:mv,ev:ev||""}}
+function newState(){var b=new Int8Array(NSQ),h=new Int8Array(NSQ),c;
+  for(c=0;c<8;c++){b[8+c]=1;h[8+c]=1;b[48+c]=2;h[48+c]=1}
+  return mk(b,h,[-1,-1],0,null,"")}
+// where a stack of size n on square i lands going in direction d: a square, or -1 for off the board
+function dest(i,n,d){var c=i%W+DIRS[d][0]*n,r=Math.floor(i/W)+DIRS[d][1]*n;return(c<0||r<0||c>=W||r>=H)?-1:r*W+c}
+function gen(s){
+  if(s.ml)return s.ml;
+  var b=s.b,h=s.h,me=s.turn+1,out=[],i,d,q,off;
+  for(i=0;i<NSQ;i++){if(b[i]!==me)continue;off=false;
+    for(d=0;d<8;d++){q=dest(i,h[i],d);
+      if(q<0){if(!off){off=true;out.push({f:i,t:-1,x:0,d:d})}continue}   // every exit has the same effect: list it once
+      if(b[q]===me)continue;
+      out.push({f:i,t:q,x:b[q]?1:0,d:d})}}
+  return s.ml=out;
+}
+function crowns(b,h,k){   // after a move: a uniquely tallest stack takes its owner's crown
+  for(var p=0;p<2;p++){var best=0,at=-1,n=0,i;
+    for(i=0;i<NSQ;i++)if(b[i]===p+1){if(h[i]>best){best=h[i];at=i;n=1}else if(h[i]===best)n++}
+    if(n===1)k[p]=at}
+}
+function apply(s,m,quick){
+  var b=s.b.slice(),h=s.h.slice(),k=s.k.slice(),P=s.turn,O=1-P,n=h[m.f],king=k[P]===m.f,w=-1,txt="",ns,old;
+  b[m.f]=0;h[m.f]=0;
+  if(m.t<0){if(king){k[P]=-1;w=O}}
+  else if(m.x){if(k[O]===m.t){k[O]=-1;w=P}b[m.t]=P+1;h[m.t]=1;if(king)k[P]=m.t}
+  else{b[m.t]=P+1;h[m.t]=n+1;if(king)k[P]=m.t}
+  if(w<0){old=k.slice();crowns(b,h,k)}
+  if(!quick){
+    var who=nameOf(P)+(king?"’s king ":"’s stack of "+n+" ");
+    if(m.t<0)txt=who+"on "+sname(m.f)+" jumped off the board.";
+    else if(m.x)txt=who+"on "+sname(m.f)+" captured the "+nameOf(O)+" stack of "+s.h[m.t]+" on "+sname(m.t)+(n>1?" and shrank to 1.":".");
+    else txt=who+"moved "+sname(m.f)+"–"+sname(m.t)+" and grew to "+(n+1)+".";
+    if(w===P)txt+=" That was the "+nameOf(O)+" king: "+nameOf(P)+" wins!";
+    else if(w===O)txt+=" That was the "+nameOf(P)+" king: "+nameOf(O)+" wins!";
+    else for(var p=0;p<2;p++){var was=p===P&&king?m.t:old[p];
+      if(k[p]!==was&&k[p]>=0)txt+=" The "+nameOf(p)+" crown "+(was<0?"is placed":"moves")+" on "+sname(k[p])+" ("+h[k[p]]+").";}
+  }
+  ns=mk(b,h,k,O,{f:m.f,t:m.t,x:m.x,d:m.d,n:n,by:P},txt);ns.w=w;
+  if(w<0){var any=false;for(var i=0;i<NSQ;i++)if(b[i]===O+1){any=true;break}if(!any)ns.w=P}   // cannot happen in practice
+  return ns;
+}
+function legal(s){if(s.w>=0)return[];return gen(s).map(function(m){return{m:m,ns:apply(s,m)}})}
+
+/* ================================ 2. ENGINE ================================ */
+// attack maps: A[p][q] = number of p's stacks that could land on q next move
+var ATT=[new Int8Array(NSQ),new Int8Array(NSQ)];
+function attacks(s){
+  var b=s.b,h=s.h,i,d,q,p;ATT[0].fill(0);ATT[1].fill(0);
+  for(i=0;i<NSQ;i++)if(b[i]){p=b[i]-1;for(d=0;d<8;d++){q=dest(i,h[i],d);if(q>=0)ATT[p][q]++}}
+}
+var AIW={S:1.0,C:.1,KA:.9,HT:.55,HD:.25,TH:.18,KE:.06,T:.15};
+var CEN=new Float32Array(NSQ);(function(){for(var i=0;i<NSQ;i++){var c=i%8,r=(i-c)/8;CEN[i]=(3.5-Math.max(Math.abs(c-3.5),Math.abs(r-3.5)))/3.5}})();
+function ev(s){   // value for the side to move
+  var b=s.b,h=s.h,P=s.turn,O=1-P,v=[0,0],i,p,o,kq;
+  attacks(s);
+  kq=s.k[O];if(kq>=0&&ATT[P][kq])return 900;            // we can take the enemy king now
+  for(i=0;i<NSQ;i++){if(!b[i])continue;p=b[i]-1;o=1-p;
+    v[p]+=AIW.S+AIW.C*h[i]+.05*CEN[i];
+    if(ATT[o][i]&&i!==s.k[p]){                            // a stack under attack
+      var val=AIW.S+AIW.C*h[i];
+      if(o===P)v[p]-=val*(ATT[p][i]?AIW.HD:AIW.HT);        // the enemy is to move: likely lost
+      else v[p]-=val*AIW.TH;}
+  }
+  for(p=0;p<2;p++){kq=s.k[p];if(kq<0)continue;o=1-p;
+    if(ATT[o][kq])v[p]-=AIW.KA;                           // our king is attacked and we must move it
+    // king safety: squares from which enemy stacks of a given size could hit it are counted roughly by how exposed the king is
+    var ex=0;for(i=0;i<NSQ;i++)if(b[i]===o+1){var dc=Math.abs(i%8-kq%8),dr=Math.abs((i>>3)-(kq>>3)),hh=h[i];
+      if((dc===0||dr===0||dc===dr)&&Math.abs(Math.max(dc,dr)-hh)<=1)ex++}
+    v[p]-=AIW.KE*ex;
+  }
+  return v[P]-v[O]+AIW.T;
+}
+var NOISE=[0,.9,.06,.02],TIME=[0,0,2500,1800],MAXD=[0,1,6,30],nodes=0,deadline=1e18,abort=false;
+Object.defineProperty(TIME,3,{get:hardMs});   // Hard: time from the "Hard time (s)" box
+function kingCapture(s){var kq=s.k[1-s.turn],ms,i;if(kq<0)return null;ms=gen(s);for(i=0;i<ms.length;i++)if(ms[i].t===kq)return ms[i];return null}
+function order(s,ms){
+  return ms.map(function(m){var ns=apply(s,m,true);ns.o=ns.w>=0?(ns.w===s.turn?1e4:-1e4):-ev(ns);return ns}).sort(function(a,z){return z.o-a.o});
+}
+function nega(s,d,al,be,ply){
+  if(s.w>=0)return s.w===s.turn?1000-ply:-(1000-ply);
+  if(kingCapture(s))return 1000-ply-1;
+  if(d<=0)return ev(s);
+  if((++nodes&255)===0&&Date.now()>deadline){abort=true;return 0}
+  var ms=gen(s),kids=d>=2?order(s,ms):ms.map(function(m){return apply(s,m,true)}),best=-1e9,i,v;
+  if(d<2)kids.sort(function(a,z){return(z.mv.x-a.mv.x)});
+  for(i=0;i<kids.length;i++){v=-nega(kids[i],d-1,-be,-al,ply+1);if(abort)return 0;
+    if(v>best)best=v;if(best>al)al=best;if(al>=be)break}
+  return best;
+}
+function aiMove(s){
+  var gm=gen(s),lv=+$("level").value,P=s.turn,i,v,best,pick=null,d,kc;
+  if(!gm.length)return null;
+  kc=kingCapture(s);if(kc)return{m:kc,ns:apply(s,kc)};   // a move that wins right now
+  var ms=gm.map(function(m){return{m:m,ns:apply(s,m,true)}});
+  nodes=0;deadline=1e18;abort=false;
+  ms.forEach(function(m){m.v=-nega(m.ns,0,-1e9,1e9,1);m.r=Math.random()*NOISE[lv]});
+  if(lv>1){
+    ms.sort(function(a,z){return z.v-a.v});
+    deadline=Date.now()+TIME[lv];
+    for(d=2;d<=MAXD[lv];d++){
+      var al=-1e9,res=[];
+      for(i=0;i<ms.length;i++){v=-nega(ms[i].ns,d-1,-1e9,-(al-NOISE[lv])+.001,1);if(abort)break;res.push(v);if(v>al)al=v}
+      if(abort){   // keep the part of the unfinished iteration that was searched, if it found something better
+        for(i=0;i<res.length;i++)ms[i].v2=res[i];
+        if(res.length&&res[0]>=ms[0].v-.001)for(i=0;i<res.length;i++)ms[i].v=Math.max(res[i],i?-1e9:res[i]);
+        break}
+      for(i=0;i<ms.length;i++)ms[i].v=res[i];
+      ms.sort(function(a,z){return z.v-a.v});
+      if(al>900||al<-900)break;
+    }
+  }
+  best=-1e9;ms.forEach(function(m){if(m.v+m.r>best){best=m.v+m.r;pick=m}});
+  return{m:pick.m,ns:apply(s,pick.m)};
+}
+var sim=null,LOCK=["mode","side","level","hardT","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast"];
+function runSim(){   // computer vs computer, to look for first/second-player advantage
+  if(sim){sim.stop=true;return}
+  var CAP=600,me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
+      done=0,w=[0,0,0],un=0,g=newState(),plies=0,len=0,lvName=$("level").options[$("level").selectedIndex].text,nm=GAME.sides.map(function(x){return x.name});
+  LOCK.forEach(function(i){$(i).disabled=true});
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function finish(stopped){
+    sim=null;$("sim").textContent="Simulation";
+    ["mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";
+    var mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games at "+lvName+" level (computer vs computer), first "+RND+" moves random.\n"+
+      "First player ("+nm[0]+") won "+pc(w[0])+" ("+w[0]+" games, margin ±"+mg+" points at 95% confidence). Second player ("+nm[1]+") won "+pc(w[1])+" ("+w[1]+" games)."+
+      (done?" Average length "+(len/done).toFixed(1)+" moves.":"")+(un?" Unfinished after "+CAP+" moves: "+un+".":"");
+    render();
+  }
+  function stepSim(){
+    if(me.stop){finish(true);return}
+    var t0=Date.now(),m,ms;
+    while(Date.now()-t0<40){
+      if(g.w>=0||plies>=CAP){
+        if(g.w>=0)w[g.w]++;else un++;
+        done++;len+=plies;g=newState();plies=0;
+        if(done>=TOTALG){finish(false);return}
+        continue;
+      }
+      if(plies<RND){ms=gen(g);m={ns:apply(g,ms[Math.floor(Math.random()*ms.length)],true)}}
+      else m=aiMove(g);
+      g=m.ns;plies++;
+    }
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG;
+    setTimeout(stepSim,0);
+  }
+  stepSim();
+}
+
+/* =============================== 3. INTERFACE =============================== */
+var hist,redo=[],view=null,over,busy,note="",sel=-1;   // sel: the stack picked for the move being entered
+var GREEN="#2e9e4f",GOLD="#e0a800",HI="#e0803a",LIGHT="#FFFFFF",DARK="#C3C3C3",FRAME="#222",DANGER="#d11";
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}   // every position, including those that can still be redone
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";sel=-1;render();
+}
+// Undo/Redo while reviewing: leave review and play on from the reviewed position (in computer mode, from the nearest position where it is the human's turn)
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if($("mode").value==="ai"){
+    j=k;while(j>=0&&j<Ln.length&&Ln[j].w<0&&Ln[j].turn!==+$("side").value)j+=dir;
+    if(j>=0&&j<Ln.length)k=j;
+  }
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";sel=-1;over=false;render();maybeAI();
+}
+function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").value}
+function start(){
+  $("gsub").textContent=GAME.subtitle();
+  hist=[newState()];redo=[];view=null;note="";sel=-1;$("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI();
+}
+function px(i){return i%W+.5}
+function py(i){return H-1-Math.floor(i/W)+.5}
+var BAND=.42,GAP=.1;   // hatched off-board band around the board, like the diagram in the rules
+function offPoint(i,n,d){   // where a stack leaving the board in direction d is shown: on the hatched band
+  var c=i%W+DIRS[d][0]*n,r=Math.floor(i/W)+DIRS[d][1]*n,mid=GAP+BAND/2,x,y;
+  c=Math.max(-1,Math.min(W,c));r=Math.max(-1,Math.min(H,r));
+  x=c<0?-mid:c>=W?W+mid:c+.5;y=r<0?H+mid:r>=H?-mid:H-1-r+.5;
+  return{x:x,y:y,key:c+","+r};
+}
+function stack(h,x,y,p,n,king){
+  var sd=GAME.sides[p];
+  h.push('<g pointer-events="none"><circle cx="'+(x+.02)+'" cy="'+(y+.03)+'" r=".4" fill="#000" fill-opacity=".18"/>'+
+    '<circle cx="'+x+'" cy="'+y+'" r=".4" fill="'+sd.fill+'" stroke="#111" stroke-width=".035"/>'+
+    (king?'<circle cx="'+x+'" cy="'+y+'" r=".3" fill="none" stroke="#111" stroke-width=".055" stroke-dasharray=".045 .045"/>':'')+
+    '<text x="'+x+'" y="'+(y+.015)+'" font-family="\'Times New Roman\',Times,serif" font-size="'+(n>9?.4:.5)+'" text-anchor="middle" dominant-baseline="central" fill="#111">'+n+'</text></g>');
+}
+function render(){
+  var br=browsing(),s=shown(),h=[],P=s.turn,i,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,mv=s.mv,M=1.15,HL=$("showLast").checked;
+  over=s.w>=0;
+  h.push('<svg viewBox="'+(-M)+' '+(-M)+' '+(W+2*M)+' '+(H+2*M)+'" role="img" aria-label="Lielow board">');
+  h.push('<defs><pattern id="hatch" width=".16" height=".16" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width=".16" height=".16" fill="#fff"/><rect width=".05" height=".16" fill="#555"/></pattern></defs>');
+  (function(){   // coordinates: letters = columns (top and bottom), numbers = rows (left and right), row 1 at the bottom
+    function lab(x,y,t){h.push('<text x="'+x+'" y="'+y+'" font-size=".34" font-family="\'Times New Roman\',Times,serif" text-anchor="middle" dominant-baseline="central" fill="var(--mute)" pointer-events="none">'+t+'</text>')}
+    var o=GAP+BAND+.3;
+    for(var c=0;c<W;c++){var Lt=String.fromCharCode(97+c);lab(c+.5,-o,Lt);lab(c+.5,H+o,Lt)}
+    for(var r=0;r<H;r++){lab(-o,H-r-.5,r+1);lab(W+o,H-r-.5,r+1)}
+  })();
+  // the hatched off-board strips
+  [[0,-GAP-BAND,W,BAND],[0,H+GAP,W,BAND],[-GAP-BAND,0,BAND,H],[W+GAP,0,BAND,H]].forEach(function(a){
+    h.push('<rect x="'+a[0]+'" y="'+a[1]+'" width="'+a[2]+'" height="'+a[3]+'" fill="url(#hatch)" stroke="'+FRAME+'" stroke-width=".03"/>')});
+  for(i=0;i<NSQ;i++){var c=i%W,r=(i-c)/W;h.push('<rect x="'+c+'" y="'+(H-1-r)+'" width="1" height="1" fill="'+((c+r)%2===0?DARK:LIGHT)+'"/>')}
+  h.push('<rect x="0" y="0" width="'+W+'" height="'+H+'" fill="none" stroke="'+FRAME+'" stroke-width=".04"/>');
+  if(mv&&HL){   // last move: gold outlines on the squares and a line between them
+    var tx,ty;
+    if(mv.t>=0){tx=px(mv.t);ty=py(mv.t);h.push('<rect x="'+(mv.t%W+.05)+'" y="'+(py(mv.t)-.45)+'" width=".9" height=".9" rx=".06" fill="none" stroke="'+GOLD+'" stroke-width=".07"/>')}
+    else{var op=offPoint(mv.f,mv.n,mv.d);tx=op.x;ty=op.y;h.push('<circle cx="'+tx+'" cy="'+ty+'" r=".17" fill="none" stroke="'+GOLD+'" stroke-width=".07"/>')}
+    h.push('<rect x="'+(mv.f%W+.05)+'" y="'+(py(mv.f)-.45)+'" width=".9" height=".9" rx=".06" fill="none" stroke="'+GOLD+'" stroke-width=".07"/>');
+    h.push('<line x1="'+px(mv.f)+'" y1="'+py(mv.f)+'" x2="'+tx+'" y2="'+ty+'" stroke="'+GOLD+'" stroke-width=".07" stroke-linecap="round" stroke-opacity=".8"/>');
+  }
+  var canAct=!br&&!over&&humanTurn()&&!busy,dots=[],offs=[];
+  if(canAct&&sel>=0){
+    if(HL)h.push('<rect x="'+(sel%W+.05)+'" y="'+(py(sel)-.45)+'" width=".9" height=".9" rx=".06" fill="'+HI+'" fill-opacity=".22" stroke="'+HI+'" stroke-width=".06"/>');
+    dots=gen(s).filter(function(m){return m.f===sel&&m.t>=0});
+    var seen={};for(var d=0;d<8;d++)if(dest(sel,s.h[sel],d)<0){var o=offPoint(sel,s.h[sel],d);if(!seen[o.key]){seen[o.key]=1;offs.push(o)}}
+  }
+  if(HL&&!over){attacks(s);   // red ring: a king the opponent could capture right now
+    for(var p=0;p<2;p++){var kq=s.k[p];if(kq>=0&&ATT[1-p][kq])h.push('<circle cx="'+px(kq)+'" cy="'+py(kq)+'" r=".47" fill="none" stroke="'+DANGER+'" stroke-width=".06"/>')}}
+  for(i=0;i<NSQ;i++){if(!s.b[i])continue;stack(h,px(i),py(i),s.b[i]-1,s.h[i],s.k[s.b[i]-1]===i)}
+  if(HL){dots.forEach(function(m){var q=m.t;
+      if(m.x)h.push('<circle cx="'+px(q)+'" cy="'+py(q)+'" r=".45" fill="none" stroke="'+GREEN+'" stroke-width=".07" pointer-events="none"/>');
+      h.push('<circle cx="'+px(q)+'" cy="'+py(q)+'" r=".12" fill="'+GREEN+'" fill-opacity=".9" stroke="#fff" stroke-opacity=".7" stroke-width=".02" pointer-events="none"/>')});
+    offs.forEach(function(o){h.push('<circle cx="'+o.x+'" cy="'+o.y+'" r=".14" fill="'+GREEN+'" stroke="#fff" stroke-width=".03" pointer-events="none"/>')});}
+  for(i=0;i<NSQ;i++)h.push('<rect data-i="'+i+'" x="'+(i%W)+'" y="'+(py(i)-.5)+'" width="1" height="1" fill="#000" fill-opacity="0" style="cursor:pointer"/>');
+  offs.forEach(function(o){h.push('<circle data-o="'+o.key+'" cx="'+o.x+'" cy="'+o.y+'" r=".32" fill="#000" fill-opacity="0" style="cursor:pointer"/>')});
+  h.push('</svg>');
+  $("board").innerHTML=h.join("");
+  var names=GAME.sides.map(function(x){return x.name}),st;
+  for(i=0;i<2;i++){var t=GAME.stats(s,i);$("s"+i).textContent=t.big;$("d"+i).textContent=t.text;
+    $("p"+i).className="pl"+(!over&&s.turn===i?" on":"")}
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)st="Game over: "+names[s.w]+" wins.";
+  else if(!humanTurn())st=names[P]+" to move (computer thinking…)";
+  else if(sel>=0)st=names[P]+": choose where the stack on "+sname(sel)+" goes.";
+  else st=names[P]+" to move: pick one of your stacks.";
+  $("status").textContent=st;
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT;
+}
+function play(ns){hist.push(ns);redo=[];note="";sel=-1;render();maybeAI()}
+function clickOff(key){   // a green dot on the hatched border: the selected stack leaves the board that way
+  if(over||busy||browsing()||!humanTurn()||sel<0)return;
+  var s=cur(),d;
+  for(d=0;d<8;d++)if(dest(sel,s.h[sel],d)<0&&offPoint(sel,s.h[sel],d).key===key){play(apply(s,{f:sel,t:-1,x:0,d:d}));return}
+}
+function click(i){
+  if(over||busy||browsing()||!humanTurn())return;
+  var s=cur(),P=s.turn,ms=gen(s),k;note="";
+  if(sel>=0){
+    if(i===sel){sel=-1;render();return}
+    for(k=0;k<ms.length;k++)if(ms[k].f===sel&&ms[k].t===i){play(apply(s,ms[k]));return}
+  }
+  if(s.b[i]===P+1)sel=i;
+  else note=sel>=0?"That is not a legal move for the stack on "+sname(sel)+".":s.b[i]?"That stack belongs to "+nameOf(s.b[i]-1)+".":"Click one of your stacks first.";
+  render();
+}
+function maybeAI(){
+  if(over||$("mode").value!=="ai"||cur().turn===+$("side").value)return;
+  busy=true;render();
+  setTimeout(function(){
+    var c=cur(),m=aiMove(c);busy=false;
+    if(m){hist.push(m.ns);redo=[]}
+    render();maybeAI();
+  },60);
+}
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+function li(x){return"<li>"+(typeof x==="string"?x:x.t+"<ul>"+x.sub.map(li).join("")+"</ul>")+"</li>"}
+$("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+$("side").innerHTML=GAME.sides.map(function(x,i){return'<option value="'+i+'">You are '+x.name+(i?"":" (first)")+'</option>'}).join("");
+for(var i=0;i<2;i++)$("n"+i).textContent=GAME.sides[i].name;
+$("board").onclick=function(e){var t=e.target.closest("[data-o]");if(t){clickOff(t.getAttribute("data-o"));return}
+  t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
+$("new").onclick=start;$("sim").onclick=runSim;$("showLast").onchange=render;
+$("mode").onchange=$("side").onchange=start;
+function aiSide(){return $("mode").value==="ai"&&cur().turn!==+$("side").value}
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  hist.push(redo.pop());
+  while(redo.length&&aiSide())hist.push(redo.pop());
+  note="";sel=-1;render();
+};
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;note="";sel=-1;render();maybeAI();
+};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+start();
+})();
+
+document.getElementById("hardT").onchange=function(){this.value=hardSecs()};
+</script>
+</body>
+</html>

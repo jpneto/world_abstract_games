@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Asli</title>
+<meta name="claude:search" content="Asli is a territory game for two players by Luis Bolaños Mures (2023), played in the browser against other people or the computer at Easy, Medium or Hard level. Place stones on a Go board; groups stay alive only through free paths to other friendly groups, dead groups go to the prison, prisoners can be spent as holds, and the last player able to act wins. The page shows the rules, territory markers, board coordinates, move history with undo and redo, and a computer-vs-computer simulation tool.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--panel:#1f271c;--line:#37422f}
+[hidden]{display:none!important}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1140px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:880px){.layout{grid-template-columns:minmax(0,720px) minmax(290px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:92%;max-width:660px;margin:0 auto;touch-action:manipulation}
+#board .sl{cursor:pointer}
+#board .sl .pv{opacity:0;transition:opacity .08s}
+#board .sl:hover .pv{opacity:.7}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend" id="legend"></p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="size" aria-label="Board size"><option value="9">9×9</option><option value="13" selected>13×13</option><option value="15">15×15</option><option value="19">19×19</option><option value="23">23×23</option></select>
+  <label class="f" title="Black stones placed in the prison before the game: each one lets White hold once">Black stones in prison <input id="komi" type="number" min="0" max="40" step="1" value="0"></label>
+</div>
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <label class="f" title="Maximum thinking time per move for the Hard level, 1 to 60 seconds">Hard time (s) <input id="hardT" type="number" min="1" max="60" step="1" value="5"></label>
+  <select id="side" aria-label="Your side"></select>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar">
+  <button class="ctl" id="hold" hidden>Hold (free a prisoner)</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+  <label class="f"><input type="checkbox" id="showHL" checked> Show highlights</label>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="prison" class="legend" style="margin:0 0 4px"></div>
+<div id="status" aria-live="polite"></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening stones <input id="simR" type="number" min="0" max="20" value="2"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+// the Hard level's thinking time comes from the "Hard time (s)" box: 1 to 60 seconds (an empty or invalid box means 5)
+function hardSecs(){var e=typeof document!=="undefined"&&document.getElementById("hardT"),v=e?parseFloat(e.value):5;if(!isFinite(v))v=5;return Math.max(1,Math.min(60,v))}
+function hardMs(){return hardSecs()*1000-300}   // 0.3 s kept back for drawing the move
+var HDL=0,HT0=0,HTO={};   // deadline and start time of the extra, deeper search
+function deepen(L,f,d0,pick,dmax,T){   // after the normal search (depth d0), search one ply deeper at a time while time T (ms) allows
+  var d,i,v,b,bp;HDL=HT0+T;
+  try{for(d=d0+1;d<=dmax;d++){
+      if(Date.now()-HT0>T/3)break;   // the next depth would not finish in time
+      b=-1e9;bp=null;
+      for(i=0;i<L.length;i++){v=f(L[i],d);if(v>b){b=v;bp=L[i]}}
+      pick=bp}}
+  catch(e){if(e!==HTO)throw e}
+  HDL=0;return pick}
+
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - Asli rules: square grid, live/dead groups by free paths, prison, holds, minimal incursions
+   2. ENGINE           - territory evaluation (nearest stone), candidate turns, alpha-beta with iterative deepening, simulations
+   3. INTERFACE        - Go board (wood, glossy stones), territory squares, click handling, Hold button, controls
+   Board: N x N points, p = y*N + x, y = 0 is the top row (row N on the labels). A point holds 0 when empty,
+   1 for a black stone, 2 for a white stone. Colour index 0 is Black (colour 1) and moves first; colour index 1 is White.
+   The prison is one signed number pr: pr > 0 means pr black stones are in it, pr < 0 means -pr white stones
+   (pairs of opposite colours cancel, so only one colour can be there). Black may hold while pr < 0, White while pr > 0.
+   A turn m = {p: point} (play) or {hold: true}.
+   A state is {b, turn (colour index to move), n: turns played, pr, mf: [Black, White] has ever had more than one group,
+   mi: the last action was a minimal incursion, mv, cap: points captured by the last play, prev: previous state,
+   h1/h2: position hash (real game only), w: winner colour index, 2 = draw, -1 = going on, evt: text}.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var N=13,NN,ORT,KOMI=0,BIG=1e6,KDEF=+(typeof document!=="undefined"&&document.getElementById("komi").defaultValue)||0;
+var GAME={
+  title:"Asli",
+  subtitle:function(){return "Luis Bolaños Mures (2023). "+N+"×"+N+" board, "+(KOMI?KOMI+" black stone"+(KOMI>1?"s":"")+" in the prison at the start":"empty prison at the start")+". Keep every group linked to a friend by a free path; the last player able to act wins."},
+  sides:[{name:"Black",col:"#111"},{name:"White",col:"#d8dbe2"}],
+  rules:[
+  {h:"Board and pieces",items:[
+    "Asli is a territory game for two players, Black and White, played with stones on the intersections (points) of an initially empty square grid. Choose 9×9, 13×13, 15×15, 19×19 or 23×23 here.",
+    "There is also an off-board place called the <b>prison</b>. Asli is based on Lifeline."]},
+  {h:"Definitions",items:[
+    "A <b>group</b> is a stone with all stones that can be reached from it by steps onto orthogonally adjacent stones of its colour.",
+    "A group is <b>alive</b> if there is a <b>free path</b> along the lines of the board (through empty points, orthogonal steps, not necessarily straight) between it and another group of its colour. A group is also alive if there has never been more than one group of its colour on the board. A group that is not alive is <b>dead</b>.",
+    "A <b>territory</b> is an empty point with all empty points reachable from it by orthogonal steps onto empty points. You <b>own</b> a territory if all stones orthogonally adjacent to it are yours. Owned territories are shown with small squares of the owner’s colour.",
+    "An <b>incursion</b> is a placement in a territory owned by the opponent. It is <b>minimal</b> if it turns exactly one live enemy group into a dead group."]},
+  {h:"Play",items:[
+    "Black plays first, then turns alternate. On your turn, do exactly one of these:",
+    "<b>Hold</b>: remove an enemy stone from the prison (press the Hold button).",
+    "<b>Play</b>: place a stone of your colour on an empty point, then move all dead enemy groups to the prison. If the prison then holds stones of both colours, pairs of opposite-coloured stones are removed until at most one colour remains.",
+    "At the end of your turn there must be no dead friendly groups on the board (such placements are refused).",
+    "You cannot make a minimal incursion if your opponent has just made a minimal incursion anywhere on the board."]},
+  {h:"End of the game",items:[
+    "The <b>last player to perform an action wins</b>: a player who can neither hold nor play loses.",
+    "If a play recreates any earlier end-of-turn board position with the same player to move, the game ends in a draw (possible in theory, but it probably needs colluding players)."]},
+  {h:"Fairness",items:[
+    "In the original rules, before the game the first player puts a number of black stones in the prison, and the second player then chooses sides. Here you set that number with “Black stones in prison” and pick your side directly. Each black stone in the prison is one hold for White."]}],
+  stats:function(s,i){var t=terr(s.b),h=holds(s,i);return{big:String(t[i]),text:"territory"+(h?" · "+h+" hold"+(h>1?"s":""):"")}},
+  describe:function(s){return s.evt||""}
+};
+function build(n,k){
+  var p,x,y,l,X,Y,j,D=[[1,0],[-1,0],[0,1],[0,-1]];N=n;NN=n*n;KOMI=k;ORT=[];
+  for(p=0;p<NN;p++){x=p%N;y=(p-x)/N;l=[];
+    for(j=0;j<4;j++){X=x+D[j][0];Y=y+D[j][1];if(X>=0&&Y>=0&&X<N&&Y<N)l.push(Y*N+X)}ORT[p]=l}
+  GL=new Int32Array(NN);RL=new Int32Array(NN);STK=new Int32Array(NN+4);GCOL=new Uint8Array(NN+1);GALV=new Uint8Array(NN+1);GMK=new Int32Array(NN+1);
+  RF=new Int32Array(2*NN+2);RM=new Uint8Array(2*NN+2);RT=new Uint8Array(NN+1);RS=new Int32Array(NN+1);VIS=new Int32Array(NN);VST=0;
+  DB=new Int32Array(NN);DW=new Int32Array(NN);DQ=new Int32Array(NN);SC=new Float64Array(NN);
+  Z1=new Int32Array(2*NN);Z2=new Int32Array(2*NN);
+  for(p=0;p<2*NN;p++){Z1[p]=(Math.random()*4294967296)|0;Z2[p]=(Math.random()*4294967296)|0}}
+function cn(p){var x=p%N;return String.fromCharCode(97+x+(x>7?1:0))+(N-(p-x)/N)}   // Go letters skip i
+var GL,RL,STK,GCOL,GALV,GMK,RF,RM,RT,RS,VIS,VST,NG,NR,AF=[false,false],DB,DW,DQ,SC,Z1,Z2;
+/* Label groups (GL) and territories (RL) of board b, and work out which groups are alive (GALV), given mf:
+   [Black, White] has had more than one group before. AF gets the updated flags (more than one group now counts too).
+   RT[r] = colours (bit 1 Black, bit 2 White) of the stones next to territory r, RS[r] = its size.
+   RF/RM: for territory r and colour index ci, the first group of that colour seen next to it, and whether there are two or more. */
+function analyze(b,mf){
+  var p,top,u,L,i,v,c,g,r,k,cnt0=0,cnt1=0;
+  GL.fill(-1);RL.fill(-1);NG=0;NR=0;
+  for(p=0;p<NN;p++){
+    if(b[p]){if(GL[p]>=0)continue;c=b[p];g=NG++;GCOL[g]=c;if(c===1)cnt0++;else cnt1++;GL[p]=g;top=0;STK[top++]=p;
+      while(top){u=STK[--top];L=ORT[u];for(i=0;i<L.length;i++){v=L[i];if(b[v]===c&&GL[v]<0){GL[v]=g;STK[top++]=v}}}}
+    else{if(RL[p]>=0)continue;r=NR++;RT[r]=0;RS[r]=0;RF[2*r]=RF[2*r+1]=-1;RM[2*r]=RM[2*r+1]=0;RL[p]=r;top=0;STK[top++]=p;
+      while(top){u=STK[--top];RS[r]++;L=ORT[u];for(i=0;i<L.length;i++){v=L[i];if(!b[v]&&RL[v]<0){RL[v]=r;STK[top++]=v}}}}}
+  AF[0]=mf[0]||cnt0>1;AF[1]=mf[1]||cnt1>1;
+  for(g=0;g<NG;g++)GALV[g]=AF[GCOL[g]-1]?0:1;
+  for(p=0;p<NN;p++)if(!b[p]){r=RL[p];L=ORT[p];
+    for(i=0;i<L.length;i++){v=L[i];c=b[v];if(!c)continue;RT[r]|=c;k=2*r+c-1;g=GL[v];
+      if(RF[k]<0)RF[k]=g;else if(RF[k]!==g)RM[k]=1}}
+  for(p=0;p<NN;p++)if(!b[p]){r=RL[p];L=ORT[p];
+    for(i=0;i<L.length;i++){v=L[i];c=b[v];if(c&&RM[2*r+c-1])GALV[GL[v]]=1}}}
+// owner of the territory that contains empty point p: 1 or 2 when all stones next to it are that colour, else 0
+function owner(b,p){var top=0,u,L,i,v,m=0;VST++;VIS[p]=VST;STK[top++]=p;
+  while(top){u=STK[--top];L=ORT[u];for(i=0;i<L.length;i++){v=L[i];if(b[v])m|=b[v];else if(VIS[v]!==VST){VIS[v]=VST;STK[top++]=v}}}
+  return m===1||m===2?m:0}
+// owned territory points [Black's, White's], and the owner of each empty point (for the squares)
+function terr(b,own){var t=[0,0],p,r,m;analyze(b,[true,true]);
+  for(p=0;p<NN;p++)if(!b[p]){m=RT[RL[p]];if(m===1||m===2){t[m-1]++;if(own)own[p]=m}}
+  return t}
+function holds(s,i){return i===0?(s.pr<0?-s.pr:0):(s.pr>0?s.pr:0)}
+function canHold(s){return s.w<0&&holds(s,s.turn)>0}
+function mk(b,turn,n,pr,mf,mi,mv,cap,prev){return{b:b,turn:turn,n:n,pr:pr,mf:mf,mi:mi,mv:mv,cap:cap,prev:prev,w:-1,evt:""}}
+function newState(){var s=mk(new Uint8Array(NN),0,0,KOMI,[false,false],false,null,[],null);hash(s);return s}
+// a play by the player to move at p: the new state, or {err: reason}
+function tryPlay(s,p){
+  var b=s.b,c=s.turn+1,o=3-c,nb,inc,k=0,cap=[],q,mf,mi,g;
+  if(b[p])return{err:"occupied"};
+  inc=owner(b,p)===o;
+  nb=b.slice();nb[p]=c;
+  analyze(nb,s.mf);mf=[AF[0],AF[1]];
+  for(q=0;q<NN;q++)if(nb[q]===o){g=GL[q];if(!GALV[g]){cap.push(q);if(GMK[g]!==-7){GMK[g]=-7;k++}}}
+  for(g=0;g<NG;g++)GMK[g]=0;
+  mi=inc&&k===1;
+  if(mi&&s.mi)return{err:"mi"};
+  if(cap.length){for(q=0;q<cap.length;q++)nb[cap[q]]=0;analyze(nb,mf)}
+  for(q=0;q<NN;q++)if(nb[q]===c&&!GALV[GL[q]])return{err:"dead"};
+  return mk(nb,1-s.turn,s.n+1,s.pr+(o===1?cap.length:-cap.length),mf,mi,{p:p},cap,s)}
+function doHold(s){return mk(s.b,1-s.turn,s.n+1,s.pr+(s.turn===0?1:-1),s.mf,false,{hold:true},[],s)}
+// raw transition (used by the search); null if illegal
+function apply(s,m){if(m.hold)return canHold(s)?doHold(s):null;var ns=tryPlay(s,m.p);return ns.err?null:ns}
+function hasAction(s){if(holds(s,s.turn)>0)return true;
+  for(var p=0;p<NN;p++)if(!s.b[p]&&!tryPlay(s,p).err)return true;
+  return false}
+function hash(s){var a=s.turn?0x5bd1e995:0,c=s.turn?0x27d4eb2f:0,p;
+  for(p=0;p<NN;p++)if(s.b[p]){a^=Z1[2*p+s.b[p]-1];c^=Z2[2*p+s.b[p]-1]}
+  s.h1=a;s.h2=c}
+function sameBoard(a,b){for(var i=0;i<NN;i++)if(a[i]!==b[i])return false;return true}
+// a turn in the real game: also checks the end of the game and writes the description
+function doMove(s,m){
+  var ns=apply(s,m),sd=GAME.sides,nm=sd[s.turn].name,t;
+  hash(ns);
+  if(m.hold)ns.evt=nm+" held: one "+sd[1-s.turn].name.toLowerCase()+" stone left the prison.";
+  else{ns.evt=nm+" played "+cn(m.p)+(ns.mi?" (a minimal incursion)":"")+(ns.cap.length?", capturing "+ns.cap.length+" "+sd[1-s.turn].name.toLowerCase()+" stone"+(ns.cap.length>1?"s":"")+" into the prison":"")+".";
+    for(t=s;t;t=t.prev)if(t.n>0&&t.turn===ns.turn&&t.h1===ns.h1&&t.h2===ns.h2&&sameBoard(t.b,ns.b)){ns.w=2;break}}
+  if(ns.w===2)ns.evt+=" That position has been seen before with the same player to move: the game is a draw.";
+  else if(!hasAction(ns)){ns.w=s.turn;ns.evt+=" "+sd[ns.turn].name+" can neither hold nor play, so "+nm+" made the last action and wins."}
+  return ns}
+function randMove(s){
+  var L=[],p;for(p=0;p<NN;p++)if(!s.b[p]&&!tryPlay(s,p).err)L.push(p);
+  if(!L.length)return doMove(s,{hold:true});
+  return doMove(s,{p:L[Math.floor(Math.random()*L.length)]})}
+// why a play is refused, in words
+function errText(e,s){var nm=GAME.sides;
+  if(e==="occupied")return"That point is occupied.";
+  if(e==="mi")return nm[1-s.turn].name+" has just made a minimal incursion, so you cannot answer with one.";
+  return"Refused: after that play one of your groups would be dead (no free path to another of your groups).";}
+
+/* ================================ 2. ENGINE ================================ */
+/* Asli is won by the player who can still act at the end, so it is scored like area Go: every empty point that will
+   end up yours is one future play, every enemy stone in the prison is one future hold. The evaluation gives each empty
+   point to the colour whose nearest stone (along free paths) is closer, adds the holds, and takes half a point off the
+   side to move (with equal counts the side to move runs out first). Candidate points are pre-ranked cheaply (contested
+   points near both colours first, narrow points in enemy territory that may capture, own territory last); the best are
+   played out exactly and an alpha-beta search with iterative deepening looks ahead. */
+function dist(b,c,D){var hd=0,tl=0,p,u,L,i,v;D.fill(BIG);
+  for(p=0;p<NN;p++)if(b[p]===c){D[p]=0;DQ[tl++]=p}
+  while(hd<tl){u=DQ[hd++];L=ORT[u];for(i=0;i<L.length;i++){v=L[i];if(!b[v]&&D[v]===BIG){D[v]=D[u]+1;DQ[tl++]=v}}}}
+function evalS(s){var b=s.b,tb=0,tw=0,p,d;dist(b,1,DB);dist(b,2,DW);
+  for(p=0;p<NN;p++)if(!b[p]){if(DB[p]<DW[p])tb++;else if(DW[p]<DB[p])tw++}
+  d=(tb+holds(s,0))-(tw+holds(s,1));
+  return(s.turn===0?d:-d)*10-5}
+function cands(s,k,nz){
+  var P=s.turn,c=P+1,o=3-c,b=s.b,E=[],out=[],p,i,r,t,ne,L,j,dm,dn,cx=(N-1)/2,x,y,ns,K2=3*k,tested=0,stones=0;
+  if(s.w>=0)return out;
+  analyze(b,s.mf);dist(b,c,DB);dist(b,o,DW);
+  for(p=0;p<NN;p++){
+    if(b[p]){stones++;continue}
+    r=RL[p];t=RT[r];L=ORT[p];ne=0;for(j=0;j<L.length;j++)if(!b[L[j]])ne++;
+    x=p%N;y=(p-x)/N;
+    if(t===0)SC[p]=-.5*(Math.abs(x-cx)+Math.abs(y-cx));
+    else if(t===c)SC[p]=-30-ne;
+    else if(t===o)SC[p]=ne<=2||RS[r]<=4?3-ne:-40;
+    else{dm=DB[p];dn=DW[p];SC[p]=12-Math.min(Math.abs(dm-dn),6)-.8*Math.max(Math.min(dm,dn)-1,0)+(ne===4?.3:0)-(x===0||y===0||x===N-1||y===N-1?.6:0)}
+    if(nz)SC[p]+=Math.random()*nz;
+    E.push(p)}
+  E.sort(function(a,z){return SC[z]-SC[a]});
+  for(i=0;i<E.length;i++){
+    if(out.length>=K2||(tested>=3*K2&&out.length))break;
+    ns=tryPlay(s,E[i]);tested++;
+    if(!ns.err)out.push({m:ns.mv,ns:ns,v:-evalS(ns)+(nz?Math.random()*nz*4:0)})}
+  if(canHold(s)){ns=doHold(s);out.push({m:{hold:true},ns:ns,v:-evalS(ns)+(nz?Math.random()*nz*4:0)})}
+  out.sort(function(a,z){return z.v-a.v});
+  if(out.length>k)out=out.slice(0,k);
+  return out}
+var BEAM=[0,8,8,7,6,6,6,6],NOISE=[0,6,.5,.05];
+function rel(ns,d,al,be){return -nega(ns,d,-be,-al)}
+function nega(s,d,al,be){
+  if(HDL&&Date.now()>HDL)throw HTO;
+  var ms=cands(s,BEAM[Math.min(d,BEAM.length-1)],0),best=-1e9,i,v;
+  if(!ms.length)return -1e5-d;   // no action left: the player to move loses
+  if(d===1)return ms[0].v;
+  for(i=0;i<ms.length;i++){v=rel(ms[i].ns,d-1,al,be);if(v>best)best=v;if(best>al)al=best;if(al>=be)break}
+  return best}
+// returns the turn chosen by the computer (the game must not be over)
+function aiMove(s,lv){
+  HT0=Date.now();
+  var ms,i,v,best=-1e9,pick=null,nz=NOISE[lv],L,p,x,y,cx=(N-1)/2,T;
+  if(s.n<2&&s.b.indexOf(1)<0&&s.b.indexOf(2)<0){L=[];   // first stone: somewhere central
+    for(p=0;p<NN;p++){x=p%N;y=(p-x)/N;if(Math.abs(x-cx)<=Math.max(1,N/6)&&Math.abs(y-cx)<=Math.max(1,N/6))L.push(p)}
+    return{p:L[Math.floor(Math.random()*L.length)]}}
+  ms=cands(s,lv===1?6:lv===2?10:14,nz);
+  if(!ms.length)return{hold:true};
+  if(ms.length===1||lv===1)return ms[0].m;
+  T=lv===2?2700:hardMs();
+  HDL=HT0+T;
+  try{for(i=0;i<ms.length;i++){v=rel(ms[i].ns,1,-1e9,1e9)+Math.random()*nz;if(v>best){best=v;pick=ms[i]}}}catch(e){if(e!==HTO)throw e}
+  HDL=0;if(!pick)pick=ms[0];
+  pick=deepen(ms,function(c,d){return rel(c.ns,d,-1e9,1e9)+Math.random()*nz},1,pick,lv===2?4:12,T);
+  return pick.m}
+var sim=null,LOCK=["size","komi","mode","side","level","hardT","new","undo","redo","hold","simN","simR","nFirst","nPrev","nNext","nLast"];
+function runSim(){   // computer vs computer, to look for first/second-player advantage
+  if(sim){sim.stop=true;return}
+  var me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?2:+$("simR").value)),
+      lv=+$("level").value,done=0,w=[0,0,0,0],len=0,g=newState(),plies=0,lvName=$("level").options[$("level").selectedIndex].text,nm=GAME.sides.map(function(x){return x.name});
+  LOCK.forEach(function(i){$(i).disabled=true});
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function finish(stopped){
+    sim=null;$("sim").textContent="Simulation";
+    LOCK.forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";
+    var dec=w[0]+w[1],mg=dec?(196*Math.sqrt((w[0]/dec)*(1-w[0]/dec)/dec)).toFixed(1):"0";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games on "+N+"×"+N+" with "+KOMI+" black stone"+(KOMI===1?"":"s")+" in the prison at "+lvName+" level (computer vs computer), first "+RND+" stones random.\n"+
+      nm[0]+" (first player) won "+pc(w[0])+" ("+w[0]+" games). "+nm[1]+" won "+pc(w[1])+" ("+w[1]+" games)."+(w[2]?" Draws: "+w[2]+".":"")+(w[3]?" Unfinished: "+w[3]+".":"")+" Black’s share of decided games ±"+mg+" points at 95% confidence.\n"+
+      "Average length: "+(done?(len/done).toFixed(1):"n/a")+" turns.";
+    render()}
+  function stepSim(){
+    if(me.stop){finish(true);return}
+    var t0=Date.now();
+    while(Date.now()-t0<40){
+      if(g.w>=0||plies>4*NN){
+        w[g.w>=0?g.w:3]++;len+=plies;done++;g=newState();plies=0;
+        if(done>=TOTALG){finish(false);return}
+        continue}
+      g=plies<RND?randMove(g):doMove(g,aiMove(g,lv));plies++}
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG;
+    setTimeout(stepSim,0)}
+  stepSim()}
+if(typeof document==="undefined"){globalThis.AS={build:build,newState:newState,doMove:doMove,apply:apply,aiMove:aiMove,cands:cands,tryPlay:tryPlay,
+  hasAction:hasAction,randMove:randMove,cn:cn,terr:terr,evalS:evalS,canHold:canHold,holds:holds};return}
+
+/* =============================== 3. INTERFACE =============================== */
+var hist,redo=[],view=null,over,busy,note="";   // view: null = live position, otherwise the index being reviewed
+var GOLD="#e0a800",SR=.47;
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function humanColor(){return +$("side").value}
+function humanTurn(){return $("mode").value==="2p"||cur().turn===humanColor()}
+function aiSide(){return $("mode").value==="ai"&&cur().w<0&&cur().turn!==humanColor()}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";render()}
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if($("mode").value==="ai"){
+    j=k;while(j>=0&&j<Ln.length&&Ln[j].w<0&&Ln[j].turn!==humanColor())j+=dir;
+    if(j>=0&&j<Ln.length)k=j}
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";over=false;render();maybeAI()}
+function komiVal(){var v=parseInt($("komi").value,10);if(!isFinite(v))v=KDEF;v=Math.max(0,Math.min(40,v));$("komi").value=v;return v}
+function start(){
+  build(+$("size").value,komiVal());
+  $("gsub").textContent=GAME.subtitle();
+  $("legend").textContent="Click an empty point to place a stone; plays that would leave one of your groups dead are refused. Press Hold to spend an enemy stone from the prison instead of playing. "+
+    "Small squares mark owned territories (empty areas touched by one colour only). Hovering shows where your stone would go. Letters name the columns, numbers the rows. A gold dot marks the last stone, gold rings the points just captured. Untick “Show highlights” to show only the board and stones.";
+  hist=[newState()];redo=[];view=null;note="";$("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI()}
+var DEFS='<defs><radialGradient id="gB" cx=".35" cy=".3" r=".75"><stop offset="0" stop-color="#6a6a6a"/><stop offset=".35" stop-color="#2a2a2a"/><stop offset="1" stop-color="#0a0a0a"/></radialGradient>'+
+  '<radialGradient id="gW" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#ffffff"/><stop offset=".55" stop-color="#eef0f4"/><stop offset="1" stop-color="#b9bec8"/></radialGradient>'+
+  '<linearGradient id="gWood" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#EDBE78"/><stop offset=".5" stop-color="#E6B26A"/><stop offset="1" stop-color="#DDA65C"/></linearGradient>'+
+  '<filter id="fGrain" x="0" y="0" width="1" height="1"><feTurbulence type="fractalNoise" baseFrequency=".9 .035" numOctaves="2" seed="7"/><feColorMatrix values="0 0 0 0 .45  0 0 0 0 .28  0 0 0 0 .1  0 0 0 .55 -.18"/><feComposite in2="SourceGraphic" operator="in"/></filter>'+
+  '<filter id="fSh" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx=".05" dy=".07" stdDeviation=".05" flood-color="#000" flood-opacity=".4"/></filter></defs>';
+function XX(p){return p%N}
+function YY(p){return(p-p%N)/N}
+function stone(x,y,c,r,extra){return'<circle cx="'+x+'" cy="'+y+'" r="'+(r||SR)+'" fill="url(#'+(c===2?"gW":"gB")+')" stroke="'+(c===2?"#9aa0aa":"#000")+'" stroke-width=".02" filter="url(#fSh)" pointer-events="none"'+(extra||"")+'/>'}
+function render(){
+  var br=browsing(),s=shown(),sd=GAME.sides,h=[],P=s.turn,p,i,x,y,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,HL=$("showHL").checked,
+      M=1.25,W=N-1+2*M,canAct,st,b=s.b,c=P+1,ai=$("mode").value==="ai",own=new Uint8Array(NN),T;
+  over=s.w>=0;
+  canAct=!br&&!over&&humanTurn()&&!lock;
+  T=terr(b,own);
+  h.push('<svg viewBox="'+(-M)+' '+(-M)+' '+W+' '+W+'" role="img" aria-label="Asli board" font-family="system-ui,sans-serif">'+DEFS);
+  h.push('<rect x="'+(-M)+'" y="'+(-M)+'" width="'+W+'" height="'+W+'" rx=".2" fill="url(#gWood)" pointer-events="none"/>');
+  h.push('<rect x="'+(-M)+'" y="'+(-M)+'" width="'+W+'" height="'+W+'" rx=".2" fill="#fff" filter="url(#fGrain)" pointer-events="none"/>');
+  for(i=0;i<N;i++){h.push('<line x1="0" y1="'+i+'" x2="'+(N-1)+'" y2="'+i+'" stroke="#6b4a22" stroke-width=".035" pointer-events="none"/>');
+    h.push('<line x1="'+i+'" y1="0" x2="'+i+'" y2="'+(N-1)+'" stroke="#6b4a22" stroke-width=".035" pointer-events="none"/>')}
+  (function(){var o=N<13?2:3,cc=(N-1)/2,a=[o,N-1-o],pts=[[cc,cc]],j,k;
+    for(j=0;j<2;j++)for(k=0;k<2;k++)pts.push([a[j],a[k]]);
+    if(N>=19)pts.push([cc,o],[cc,N-1-o],[o,cc],[N-1-o,cc]);
+    pts.forEach(function(q){h.push('<circle cx="'+q[0]+'" cy="'+q[1]+'" r=".08" fill="#6b4a22" pointer-events="none"/>')})})();
+  if(HL)(function(){function lab(x,y,t){h.push('<text x="'+x+'" y="'+y+'" font-size=".34" text-anchor="middle" dominant-baseline="central" fill="#6b4a22" pointer-events="none">'+t+'</text>')}
+    for(var q=0;q<N;q++){lab(q,N-1+.9,cn(q).replace(/\d+/,""));lab(-.9,q,N-q)}})();
+  if(HL)for(p=0;p<NN;p++)if(own[p])h.push('<rect x="'+(XX(p)-.14)+'" y="'+(YY(p)-.14)+'" width=".28" height=".28" rx=".03" fill="'+(own[p]===1?"#161616":"#f7f8fa")+'" stroke="'+(own[p]===1?"#000":"#7d838e")+'" stroke-width=".025" pointer-events="none"/>');
+  for(p=0;p<NN;p++)if(b[p])h.push(stone(XX(p),YY(p),b[p]));
+  if(HL&&s.mv&&!s.mv.hold){
+    h.push('<circle cx="'+XX(s.mv.p)+'" cy="'+YY(s.mv.p)+'" r=".12" fill="'+GOLD+'" stroke="#5a4500" stroke-width=".02" pointer-events="none"/>');
+    s.cap.forEach(function(q){h.push('<circle cx="'+XX(q)+'" cy="'+YY(q)+'" r=".3" fill="none" stroke="'+GOLD+'" stroke-width=".07" pointer-events="none"/>')})}
+  for(p=0;p<NN;p++){x=XX(p);y=YY(p);
+    var pv=HL&&canAct&&!b[p];
+    h.push('<g class="sl" data-i="'+p+'">'+(pv?'<g class="pv">'+stone(x,y,c,.44,' fill-opacity=".7"')+'</g>':'')+'<rect x="'+(x-.5)+'" y="'+(y-.5)+'" width="1" height="1" fill="#000" fill-opacity="0"><title>'+cn(p)+'</title></rect></g>')}
+  h.push('</svg>');
+  $("board").innerHTML=h.join("");
+  var names=sd.map(function(x){return x.name}),who=function(i){return ai?(humanColor()===i?" (you)":" (computer)"):""};
+  for(i=0;i<2;i++){var hd=holds(s,i);$("s"+i).textContent=String(T[i]);$("d"+i).textContent="territory"+(hd?" · "+hd+" hold"+(hd>1?"s":""):"");
+    $("p"+i).className="pl"+(!over&&s.turn===i?" on":"");$("p"+i).style.borderLeft="8px solid "+(i?"#c9ced8":"#111");
+    $("n"+i).textContent=names[i]+who(i)}
+  $("prison").textContent="Prison: "+(s.pr===0?"empty.":Math.abs(s.pr)+" "+(s.pr>0?"black":"white")+" stone"+(Math.abs(s.pr)>1?"s":"")+" ("+(s.pr>0?"White":"Black")+" may hold).");
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)st="Game over: "+(s.w===2?"a draw.":names[s.w]+who(s.w)+" wins.");
+  else if(!humanTurn())st=names[P]+" to move (computer thinking…)";
+  else st=names[P]+" to move: place a stone"+(canHold(s)?" or hold":"")+"."+(s.mi?" "+names[1-P]+" has just made a minimal incursion, so you cannot answer with one.":"");
+  $("status").textContent=st;
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("hold").hidden=!(canAct&&canHold(s));
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT;
+}
+function play(ns){hist.push(ns);redo=[];note="";render();maybeAI()}
+function canHuman(){return!(over||busy||sim||browsing()||!humanTurn())}
+function click(p){
+  if(!canHuman())return;
+  var s=cur(),r=tryPlay(s,p);note="";
+  if(r.err){note=errText(r.err,s);render();return}
+  play(doMove(s,{p:p}))}
+function maybeAI(){
+  if(over||sim||!aiSide())return;
+  busy=true;render();
+  setTimeout(function(){
+    var c=cur(),m=aiMove(c,+$("level").value);busy=false;
+    hist.push(doMove(c,m));redo=[];
+    render();maybeAI()},60)}
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+function li(x){return"<li>"+x+"</li>"}
+$("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+$("side").innerHTML='<option value="0">You play Black (first)</option><option value="1">You play White</option>';
+$("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
+$("hold").onclick=function(){if(canHuman()&&canHold(cur()))play(doMove(cur(),{hold:true}))};
+$("new").onclick=start;$("sim").onclick=runSim;$("showHL").onchange=render;
+$("mode").onchange=$("side").onchange=$("size").onchange=$("komi").onchange=start;
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  hist.push(redo.pop());
+  while(redo.length&&aiSide())hist.push(redo.pop());
+  note="";render()};
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;note="";render();maybeAI()};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+start();
+})();
+
+if(typeof document!=="undefined")document.getElementById("hardT").onchange=function(){this.value=hardSecs()};
+</script>
+</body>
+</html>

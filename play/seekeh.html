@@ -1,0 +1,623 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Seekeh</title>
+<meta name="claude:search" content="Seekeh is an abstract strategy game for two players, played in the browser against other people or the computer at Easy, Medium or Hard level. Place hexagon tiles around a neutral tile, shift one of your groups, and be first to close a loop; the page shows the rules, coordinates, move history with undo and redo, and a computer-vs-computer simulation tool.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#edf2ef;--ink:#1f2a2c;--mute:#5a6866;--cell:#dfe6e2;--edge:#b9c4bf;--hi:#e0803a;--panel:#fff;--line:#c5cec9;--nstroke:none;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#15191b;--ink:#e6ecea;--mute:#98a6a2;--cell:#262d2f;--edge:#3a4446;--panel:#1d2325;--line:#353f41;--nstroke:#8a93a8}}
+:root[data-theme="dark"]{--bg:#15191b;--ink:#e6ecea;--mute:#98a6a2;--cell:#262d2f;--edge:#3a4446;--panel:#1d2325;--line:#353f41;--nstroke:#8a93a8}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1080px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:860px){.layout{grid-template-columns:minmax(0,600px) minmax(300px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+.sw{display:inline-block;width:.8em;height:.8em;border-radius:2px;margin-right:4px;vertical-align:-1px}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:100%;max-width:600px;margin:0 auto;touch-action:manipulation}
+#board .sl{cursor:pointer}
+#board .sl .pv{opacity:0;transition:opacity .08s}
+#board .sl:hover .pv{opacity:.5}
+#board .tl{cursor:pointer}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend">There is no board: the view follows the tiles. Click an empty hex touching the tiles (small dots) to place a tile. After your placements, click one of your tiles to pick it for shifting, then click a target dot to move it one step. To move a straight line of tiles, click one end and then the other end, then click a target dot beyond either end. Selected tiles are drawn in a lighter shade and the chosen group is outlined. Press End turn when you are done shifting. The gold outline marks the tiles placed or moved in the last turn (dashed gold: the hexes they left). Untick Show highlights to hide every marker. Column letters are on the top and bottom; row numbers on the sides line up with the even columns (b, d, f…), while odd columns sit half a row lower.</p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <label class="f" title="Maximum thinking time per move for the Hard level, 1 to 60 seconds">Hard time (s) <input id="hardT" type="number" min="1" max="60" step="1" value="5"></label>
+  <select id="side" aria-label="Your side"></select>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+  <label class="f"><input type="checkbox" id="showHL" checked> Show highlights</label>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="status" aria-live="polite"></div>
+<div class="bar" style="margin:4px 0"><button class="ctl" id="endT">End turn</button><button class="ctl" id="clrSel">Clear selection</button></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening moves <input id="simR" type="number" min="0" max="20" value="4"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+// the Hard level's thinking time comes from the "Hard time (s)" box: 1 to 60 seconds (an empty or invalid box means 5)
+function hardSecs(){var e=document.getElementById("hardT"),v=e?parseFloat(e.value):5;if(!isFinite(v))v=5;return Math.max(1,Math.min(60,v))}
+function hardMs(){return hardSecs()*1000-300}   // 0.3 s kept back for drawing the move
+
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - Seekeh rules, hex geometry, loop test, placements and shifts
+   2. ENGINE           - turn planner (wins, threat templates, greedy shifts, safety check), simulations
+   3. INTERFACE        - SVG board, click handling, controls
+   Geometry: flat-topped hexes in axial coordinates (q,r), kept in a 31×31 window (columns a–z then aa–ae, rows 1–31)
+   around the neutral tile at p16. Cell ids index Int8Arrays: 0 empty, 1 Blue, 2 Yellow, 3 neutral.
+   One history step = one placement or one shift. A state is {e, turn, res:[tiles left], left:placements left this turn,
+   ph:0 placing / 1 shifting, grp:cells of the chosen group (null until the first shift), first:opening turn,
+   w:winner (-1 none, 0 Blue, 1 Yellow, 2 draw), lt:{to,from} cells of the current/last turn, cur:lt is this turn's, ring, ev}.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var R0=15,WD=2*R0+1,NC=WD*WD,TILES=30,S3=Math.sqrt(3);
+var DQ=[1,1,0,-1,-1,0],DR=[0,-1,-1,0,1,1];   // the six neighbour directions; d and d+3 are opposite
+var CQ=new Int8Array(NC),CR=new Int8Array(NC),CO=new Int8Array(NC),NB=new Int16Array(NC*6),BORDER=[],CENTER;
+function fl2(q){return Math.floor(q/2)}
+function cid(q,r){var ro=r+fl2(q);if(q<-R0||q>R0||ro<-R0||ro>R0)return -1;return (ro+R0)*WD+q+R0}
+(function(){var ro,q,c,d;
+  for(ro=-R0;ro<=R0;ro++)for(q=-R0;q<=R0;q++){c=(ro+R0)*WD+q+R0;CQ[c]=q;CO[c]=ro;CR[c]=ro-fl2(q)}
+  for(c=0;c<NC;c++){var bd=false;for(d=0;d<6;d++){NB[c*6+d]=cid(CQ[c]+DQ[d],CR[c]+DR[d]);if(NB[c*6+d]<0)bd=true}if(bd)BORDER.push(c)}
+  CENTER=cid(0,0);
+})();
+function px(c){return 1.5*CQ[c]}
+function py(c){return S3*(CR[c]+CQ[c]/2)}
+function colName(k){return k<26?String.fromCharCode(97+k):"a"+String.fromCharCode(97+k-26)}   // a…z, then aa…ae
+function cname(c){return colName(CQ[c]+R0)+(R0+1-CO[c])}
+var GAME={
+  title:"Seekeh",
+  subtitle:function(){return "A loop-building game by MoyoMonkey (2021). No board: hexagon tiles are placed around a neutral tile and shifted. "+TILES+" tiles each; the first closed loop wins."},
+  sides:[{name:"Blue",color:"#57c4e5",light:"#aee3f3"},{name:"Yellow",color:"#d1d646",light:"#e9ec9e"}],
+  neutral:"#212738",
+  rules:[
+  {h:"Setup",items:[
+    "Seekeh is played without a board. Each player has a set of hexagon tiles in their colour ("+TILES+" each here: Blue and Yellow), and there is one neutral tile (dark), placed alone on the table before the game.",
+    "Here the tiles stay within a 31×31 hex area centred on the neutral tile (columns a–ae, rows 1–31), much more room than a game uses."]},
+  {h:"Play",items:[
+    "To start the game, Blue (Player 1) places one of their tiles touching the neutral tile.",
+    "From then on, starting with Yellow, the players take turns. On your turn you must place two tiles. They may go anywhere as long as each touches a tile already in play (the second may touch the first).",
+    "After placing, you may (optionally) enter the shift phase and shift the tiles of one of your groups."]},
+  {h:"Shift phase",items:[
+    "Choose one of your groups (a set of your tiles joined edge to edge; a single tile is a group too). Only that group's tiles may be shifted this turn, and as many shifts as you like may be made.",
+    "A shift moves tiles one step into empty adjacent space: either one tile in any direction, or a straight line of two or more adjacent tiles of the group, moved together one step along the line's own length.",
+    "No tile of either colour (nor the neutral tile) may be left disconnected from the others after a shift: no islands.",
+    "If a shift splits the chosen group, or merges it with another of your groups, your turn ends right after that shift. Otherwise you may keep shifting the same group, or end your turn."]},
+  {h:"Winning",items:[
+    "The first player to make a closed loop of their own tiles wins at once, whether the loop is made by a placement or by a shift. The neutral tile does not count toward a loop.",
+    "A loop must enclose at least one hex: an empty hex, the neutral tile, opponent tiles, or even one of your own tiles (a ring of six of your tiles around one of yours counts).",
+    "If the player to move has no tiles left and nobody has made a loop, the game is a draw."]}],
+  stats:function(s,i){return{big:s.res[i],text:"· tiles left:"}},
+  describe:function(s){return s.ev||""}
+};
+function nameOf(P){return GAME.sides[P].name}
+function groups(e,own){var seen=new Uint8Array(NC),n=0,c,q,h,d,x;
+  for(c=0;c<NC;c++)if(e[c]===own&&!seen[c]){n++;seen[c]=1;q=[c];for(h=0;h<q.length;h++)for(d=0;d<6;d++){x=NB[q[h]*6+d];if(x>=0&&e[x]===own&&!seen[x]){seen[x]=1;q.push(x)}}}
+  return n}
+var MK=new Int32Array(NC),MKS=0,STK=new Int16Array(NC);
+// are all tiles (both colours and the neutral one) joined in one piece?
+function connected(e){
+  var c,n=0,st=-1,h=0,t=0,d,x,k;
+  for(c=0;c<NC;c++)if(e[c]){n++;st=c}
+  if(n<2)return true;
+  MKS++;MK[st]=MKS;STK[t++]=st;
+  while(h<t){k=STK[h++];for(d=0;d<6;d++){x=NB[k*6+d];if(x>=0&&e[x]&&MK[x]!==MKS){MK[x]=MKS;STK[t++]=x}}}
+  return t===n;
+}
+// own tiles joined to start
+function comp(e,own,start){
+  var out=[start],h,d,x;MKS++;MK[start]=MKS;
+  for(h=0;h<out.length;h++)for(d=0;d<6;d++){x=NB[out[h]*6+d];if(x>=0&&e[x]===own&&MK[x]!==MKS){MK[x]=MKS;out.push(x)}}
+  return out;
+}
+// a closed loop of player own's tiles: the enclosed cells, or null
+function loopOf(e,own){
+  var t=0,h=0,i,c,d,x,k,out=[];MKS++;
+  for(i=0;i<BORDER.length;i++){c=BORDER[i];if(e[c]!==own){MK[c]=MKS;STK[t++]=c}}
+  while(h<t){k=STK[h++];for(d=0;d<6;d++){x=NB[k*6+d];if(x>=0&&e[x]!==own&&MK[x]!==MKS){MK[x]=MKS;STK[t++]=x}}}
+  for(c=0;c<NC;c++)if(e[c]!==own&&MK[c]!==MKS)out.push(c);
+  if(out.length)return out;
+  for(c=0;c<NC;c++)if(e[c]===own){for(d=0;d<6;d++){x=NB[c*6+d];if(x<0||e[x]!==own)break}if(d===6)return[c]}
+  return null;
+}
+function ringOf(e,own,enc){   // own tiles that touch the enclosed area
+  var r={},out=[];enc.forEach(function(c){for(var d=0;d<6;d++){var x=NB[c*6+d];if(x>=0&&e[x]===own&&enc.indexOf(x)<0&&!r[x]){r[x]=1;out.push(x)}}});return out}
+function canPlaceAt(e,c){if(e[c])return false;for(var d=0;d<6;d++){var x=NB[c*6+d];if(x>=0&&e[x])return true}return false}
+function placeCells(e){var out=[];for(var c=0;c<NC;c++)if(canPlaceAt(e,c))out.push(c);return out}
+function ownNb(e,c,own){var n=0;for(var d=0;d<6;d++){var x=NB[c*6+d];if(x>=0&&e[x]===own)n++}return n}
+function mk(e,turn,res){return{e:e,turn:turn,res:res,left:0,ph:0,grp:null,first:false,w:-1,lt:{to:[],from:[]},cur:false,ring:null,ev:""}}
+function cp(s){var n=mk(s.e,s.turn,s.res);n.left=s.left;n.ph=s.ph;n.grp=s.grp;n.first=s.first;n.w=s.w;n.lt=s.lt;n.cur=s.cur;n.ev=s.ev;return n}
+function newState(){var e=new Int8Array(NC);e[CENTER]=3;var s=mk(e,0,[TILES,TILES]);s.left=1;s.first=true;return s}
+// pass the turn on (no extra history step: the returned state replaces the last one)
+function endTurn(s,why){
+  var Q=1-s.turn,n=cp(s);n.turn=Q;n.ph=0;n.grp=null;n.first=false;n.cur=false;n.left=Math.min(2,s.res[Q]);
+  if(why)n.ev=(s.ev+" "+why).trim();
+  if(s.res[Q]<=0){n.w=2;n.left=0;n.ev=(n.ev+" "+nameOf(Q)+" has no tile left and nobody has a loop: the game is a draw.").trim()}
+  return n;
+}
+function checkWin(n,P,txt){var enc=loopOf(n.e,P+1);if(enc){n.w=P;n.ring=ringOf(n.e,P+1,enc);n.ev=txt+" "+nameOf(P)+" closes a loop and wins!";return true}return false}
+function place(s,c){
+  var P=s.turn,o=s.e.slice(),res=s.res.slice(),n,txt=nameOf(P)+" placed a tile at "+cname(c)+".";
+  o[c]=P+1;res[P]--;
+  n=mk(o,P,res);n.first=s.first;n.cur=true;
+  n.lt=s.cur?{to:s.lt.to.concat([c]),from:s.lt.from}:{to:[c],from:[]};
+  n.ev=s.cur&&s.ev&&s.ph===0?s.ev+" "+txt:txt;
+  if(checkWin(n,P,n.ev))return n;
+  n.left=s.left-1;
+  if(n.left>0&&res[P]>0)return n;
+  if(s.first)return endTurn(n);
+  n.left=0;n.ph=1;
+  if(!shiftMoves(n).length)return endTurn(n,"No shift is possible.");
+  return n;
+}
+// every legal shift for the player to move: {rem: cell vacated, add: cell filled, run: tiles that move (back to front)}
+function shiftMovesRaw(e,own,cands){
+  var out=[],i,c,d,a,b,run,m,ok=[];
+  for(i=0;i<cands.length;i++){c=cands[i];
+    for(d=0;d<6;d++){a=NB[c*6+d];if(a<0||e[a])continue;
+      out.push({rem:c,add:a,run:[c],d:d});
+      run=[c];b=NB[c*6+(d+3)%6];
+      while(b>=0&&e[b]===own){run.unshift(b);out.push({rem:b,add:a,run:run.slice(),d:d});b=NB[b*6+(d+3)%6]}}}
+  for(i=0;i<out.length;i++){m=out[i];e[m.rem]=0;e[m.add]=own;if(connected(e))ok.push(m);e[m.add]=0;e[m.rem]=own}
+  return ok;
+}
+function ownTiles(e,own){var out=[];for(var c=0;c<NC;c++)if(e[c]===own)out.push(c);return out}
+function shiftMoves(s){if(s.w>=0||s.ph!==1)return[];var own=s.turn+1;return shiftMovesRaw(s.e,own,s.grp?Array.from(s.grp):ownTiles(s.e,own))}
+function mvText(m){return m.run.length===1?cname(m.rem)+" → "+cname(m.add):"the line "+cname(m.run[0])+"–"+cname(m.run[m.run.length-1])+" one step ("+cname(m.rem)+" → "+cname(m.add)+")"}
+function doShift(s,m){
+  var P=s.turn,own=P+1,o=s.e.slice(),G=s.grp?Array.from(s.grp):comp(s.e,own,m.run[0]),i,C,n,txt,split;
+  o[m.rem]=0;o[m.add]=own;
+  var NG=[];for(i=0;i<G.length;i++)if(G[i]!==m.rem)NG.push(G[i]);NG.push(m.add);
+  C=comp(o,own,m.add);
+  split=C.length!==NG.length;
+  if(!split){MKS++;for(i=0;i<NG.length;i++)MK[NG[i]]=MKS;for(i=0;i<C.length;i++)if(MK[C[i]]!==MKS){split=true;break}}
+  n=mk(o,P,s.res);n.cur=true;n.ph=1;n.grp=Int16Array.from(NG);
+  var to=s.lt.to.filter(function(x){return x!==m.rem}),fr=s.lt.from.filter(function(x){return x!==m.add});
+  if(s.lt.to.indexOf(m.rem)<0)fr.push(m.rem);to.push(m.add);
+  n.lt={to:to,from:fr};
+  txt=nameOf(P)+" shifted "+mvText(m)+".";
+  n.ev=s.ph===1&&s.grp?s.ev+" "+txt:(s.ev?s.ev+" ":"")+txt;
+  if(checkWin(n,P,n.ev))return n;
+  if(split)return endTurn(n,C.length<NG.length?"That split the group, so the turn ends.":"That merged the group with another, so the turn ends.");
+  return n;
+}
+
+/* ================================ 2. ENGINE ================================ */
+/* Threat templates: the small rings (around 1 hex, 2 hexes, a triangle of 3 or a line of 3). A template's cost is the
+   number of its empty ring cells; one with an opponent or neutral tile on the ring is dead. The evaluation sums a
+   weight per live template for each side; an opponent template of cost ≤ 2 means a loss next turn. */
+var TB=[],TS=[],TPLC=[];
+(function(){
+  var lists=[],c,d,n,n2;
+  function add(reg){var b=[],i,k,x;
+    for(i=0;i<reg.length;i++)for(k=0;k<6;k++){x=NB[reg[i]*6+k];if(x<0)return;if(reg.indexOf(x)<0&&b.indexOf(x)<0)b.push(x)}
+    lists.push(b)}
+  for(c=0;c<NC;c++){
+    add([c]);
+    for(d=0;d<3;d++){n=NB[c*6+d];if(n<0)continue;add([c,n]);n2=NB[n*6+d];if(n2>=0)add([c,n,n2])}
+    n=NB[c*6];if(n>=0){if(NB[c*6+1]>=0)add([c,n,NB[c*6+1]]);if(NB[c*6+5]>=0)add([c,n,NB[c*6+5]])}
+  }
+  for(c=0;c<NC;c++)TPLC.push([]);
+  lists.forEach(function(b,t){TS.push(TB.length);b.forEach(function(x){TB.push(x);TPLC[x].push(t)})});
+  TS.push(TB.length);TB=Int16Array.from(TB);
+})();
+var TST=new Int32Array(TS.length),TSS=0,LMAX=3,CNT=[0,0,0,0,0,0,0,0,0,0,0,0];
+var EW={me:[1000,60,14,3,.6,.1,0],op:[1000,150,60,15,3,.3,0],dbl:15,o3:8};   // template weights: own (opponent to move) and opponent's
+function tscan(e,own,list){   // counts live templates by cost in CNT; list: optional array receiving {t,miss} for templates of cost ≤ LMAX
+  var min=99,c1=0,c2=0,c,i,t,j,m,v,ok,A;TSS++;CNT.fill(0);
+  for(c=0;c<NC;c++)if(e[c]===own){A=TPLC[c];
+    for(i=0;i<A.length;i++){t=A[i];if(TST[t]===TSS)continue;TST[t]=TSS;
+      m=0;ok=true;for(j=TS[t];j<TS[t+1];j++){v=e[TB[j]];if(!v)m++;else if(v!==own){ok=false;break}}
+      if(!ok)continue;CNT[m]++;if(m<min)min=m;if(m===1)c1++;else if(m===2)c2++;
+      if(list&&m<=LMAX){var miss=[];for(j=TS[t];j<TS[t+1];j++)if(!e[TB[j]])miss.push(TB[j]);list.push({t:t,miss:miss})}}}
+  return{min:min,c1:c1,c2:c2,n:CNT.slice(0,7)};
+}
+// value for player P of a position where the opponent is about to start a turn
+function evalEnd(e,P,res){
+  var A=tscan(e,P+1),B=tscan(e,2-P),op=1-P,v=0,k;
+  if(res[op]>0&&B.min<=Math.min(2,res[op]))return -800-B.c1*5-B.c2;
+  for(k=1;k<7;k++)v+=EW.me[k]*A.n[k]-EW.op[k]*B.n[k];
+  if(A.c1+A.c2>=3)v+=EW.dbl;
+  if(B.min===3)v-=EW.o3;
+  return v;
+}
+function stVal(n,P){return n.w>=0?(n.w===2?0:n.w===P?5000:-5000):evalEnd(n.e,P,n.res)}
+// place the given cells in a legal order; returns the list of states or null
+function placeSeq(s,cells){
+  var orders=cells.length===2?[[cells[0],cells[1]],[cells[1],cells[0]]]:[cells],o,i,st,seq;
+  for(o=0;o<orders.length;o++){st=s;seq=[];
+    for(i=0;i<orders[o].length;i++){if(st.w>=0||st.ph!==0||st.turn!==s.turn||!canPlaceAt(st.e,orders[o][i])){seq=null;break}st=place(st,orders[o][i]);seq.push(st)}
+    if(seq&&seq.length)return seq}
+  return null;
+}
+// a turn that wins right away for the player to move (s at the start of its turn), or null
+function winFind(s,DL,deep){
+  var P=s.turn,own=P+1,L1=placeCells(s.e),i,j,n,n2,L2;
+  for(i=0;i<L1.length;i++){if(ownNb(s.e,L1[i],own)<2)continue;n=place(s,L1[i]);if(n.w===P)return[n]}
+  if(s.left>=2){
+    for(i=0;i<L1.length;i++){if(!ownNb(s.e,L1[i],own))continue;n=place(s,L1[i]);if(n.w>=0||n.ph!==0)continue;L2=placeCells(n.e);
+      for(j=0;j<L2.length;j++){if(ownNb(n.e,L2[j],own)<2)continue;n2=place(n,L2[j]);if(n2.w===P)return[n,n2]}}
+  }
+  if(s.first||s.left<1)return null;
+  // templates finished by placements plus one shift into the last gap
+  var list=[],tried={},SH=deep?2:1;LMAX=s.left+SH;tscan(s.e,own,list);LMAX=3;
+  function fillBy(st,gaps,bset,k){   // shift own tiles (not from the ring) into the remaining gaps, at most k shifts
+    var ms=shiftMoves(st),q,n;
+    for(q=0;q<ms.length;q++){if(gaps.indexOf(ms[q].add)<0||bset[ms[q].rem])continue;n=doShift(st,ms[q]);
+      if(n.w===P)return[n];
+      if(k>1&&n.turn===P&&n.ph===1){var r=fillBy(n,gaps.filter(function(y){return y!==ms[q].add}),bset,k-1);if(r)return[n].concat(r)}}
+    return null}
+  for(i=0;i<list.length;i++){
+    if(DL&&Date.now()>DL)break;
+    var miss=list[i].miss,t=list[i].t,bset={};for(j=TS[t];j<TS[t+1];j++)bset[TB[j]]=1;
+    var splits=[];
+    for(j=0;j<miss.length;j++)splits.push([miss[j]]);
+    if(SH>1)for(j=0;j<miss.length;j++)for(var j2=j+1;j2<miss.length;j2++)splits.push([miss[j],miss[j2]]);
+    for(j=0;j<splits.length;j++){
+      var xs=splits[j],x=xs.join("+"),pl=miss.filter(function(y){return xs.indexOf(y)<0});
+      if(pl.length>s.left)continue;
+      var fills=[pl];
+      if(pl.length<s.left){fills=[];var ex=L1.filter(function(y){return !bset[y]}).slice(0,8);
+        if(pl.length===0){for(var a=0;a<ex.length;a++)for(var b=a+1;b<ex.length;b++)fills.push([ex[a],ex[b]])}
+        else ex.forEach(function(y){fills.push(pl.concat([y]))})}
+      for(var f=0;f<fills.length;f++){
+        var key=fills[f].slice().sort().join(",")+">"+x;if(tried[key])continue;tried[key]=1;
+        var seq=placeSeq(s,fills[f]);if(!seq)continue;var last=seq[seq.length-1];
+        if(last.w===P)return seq;if(last.ph!==1||last.turn!==P)continue;
+        var r=fillBy(last,xs,bset,xs.length);if(r)return seq.concat(r);
+      }
+    }
+  }
+  return null;
+}
+var BUDGET=[0,300,2800];
+/* The computer's turn. 1) A winning turn (placements, plus up to two shifts at Medium/Hard) is played at once.
+   2) Every pair of placements is scored with the template evaluation (Easy: only pairs among its best few cells).
+   3) The best candidates try greedy shifts (Easy none, Medium up to 2, Hard up to 3) that raise the score.
+   4) Medium/Hard: candidates are taken in score order and the first one after which the opponent has no winning
+      turn (as far as winFind sees) is played. Hard first collects several safe candidates and keeps the one whose
+      position holds up best against the opponent's strongest replies (2-ply). */
+function aiTurn(s,simMode){
+  var t0=Date.now(),lv=+$("level").value,P=s.turn,op=1-P,DL,bud=lv===3?hardMs():BUDGET[lv],i,j,n;
+  if(simMode)bud=Math.min(bud,lv===3?900:lv===2?450:150);
+  DL=t0+bud;
+  function fin(seq){var l=seq[seq.length-1];if(l.w<0&&l.turn===P)seq[seq.length-1]=endTurn(l);return seq}
+  function after(seq){var l=seq[seq.length-1];return l.w<0&&l.turn===P?endTurn(l):l}
+  var w=winFind(s,DL,lv>=2);if(w)return fin(w);
+  var NZ=[0,6,.3,.05][lv],SD=[0,0,2,3][lv],M=[0,4,8,12][lv];
+  var L1=placeCells(s.e),cand=[],seen={};
+  function addC(seq){if(!seq)return;var l=seq[seq.length-1],key=l.lt.to.slice().sort().join(",");if(seen[key])return;seen[key]=1;cand.push({seq:seq,v:stVal(l,P)+Math.random()*NZ})}
+  if(s.left<2||lv===1){
+    var sc=L1.map(function(c){return{c:c,v:stVal(place(s,c),P)+Math.random()*NZ}}).sort(function(a,b){return b.v-a.v}),top=sc.slice(0,6).map(function(x){return x.c});
+    if(s.left<2)top.forEach(function(c){addC([place(s,c)])});
+    else for(i=0;i<top.length;i++)for(j=i+1;j<top.length;j++)addC(placeSeq(s,[top[i],top[j]]));
+  }else{
+    for(i=0;i<L1.length;i++){var n1=place(s,L1[i]);if(n1.w>=0||n1.ph!==0)continue;var L2=placeCells(n1.e);
+      for(j=0;j<L2.length;j++)addC([n1,place(n1,L2[j])])}
+  }
+  if(!cand.length)return fin([place(s,L1[0])]);
+  cand.sort(function(a,b){return b.v-a.v});
+  // greedy shifts for the best few
+  var nsh=Math.min(M,cand.length);
+  for(i=0;i<nsh;i++){
+    if(i>0&&Date.now()>t0+bud*.4)break;
+    var c=cand[i],st=c.seq[c.seq.length-1],cv=c.v,steps=0;
+    while(st.ph===1&&st.turn===P&&st.w<0){
+      var ms=shiftMoves(st),bm=null,bmv=-1e9;
+      for(j=0;j<ms.length;j++){n=doShift(st,ms[j]);if(n.w===P){c.seq.push(n);return fin(c.seq)}
+        if(steps>=SD)continue;var vv=stVal(n,P)+Math.random()*NZ;if(vv>bmv){bmv=vv;bm=n}}
+      if(bm&&bmv>cv+.5){c.alt=c.seq.slice();c.altv=cv;st=bm;c.seq=c.seq.concat([bm]);cv=bmv;steps++}else break;
+    }
+    c.v=cv;
+  }
+  cand.sort(function(a,b){return b.v-a.v});
+  if(lv===1)return fin(cand[0].seq);
+  // safety check in score order
+  var safe=[],want=lv===3?6:1,soft=t0+bud*(lv===3?.55:.9);
+  for(i=0;i<cand.length;i++){
+    if(safe.length&&(safe.length>=want||Date.now()>soft))break;
+    if(Date.now()>DL&&i>0)break;
+    var e2=after(cand[i].seq);
+    if(e2.w>=0){safe.push(cand[i]);continue}
+    if(!winFind(e2,0,true)){safe.push(cand[i]);continue}
+    if(cand[i].alt){var e3=after(cand[i].alt);if(e3.w>=0||!winFind(e3,0,true)){safe.push({seq:cand[i].alt,v:cand[i].altv})}}
+  }
+  if(!safe.length)return fin(cand[0].seq);
+  if(lv<3||safe.length===1)return fin(safe[0].seq);
+  // Hard: 2-ply among the safe candidates: the opponent answers with its best-scored placement pairs
+  var best=null,bv=-1e9;
+  for(i=0;i<safe.length;i++){
+    if(i>0&&Date.now()>DL)break;
+    var o=after(safe[i].seq),worst=1e9,L=placeCells(o.e),rs=[];
+    for(j=0;j<L.length;j++){var a=place(o,L[j]);if(a.w>=0||a.ph!==0)continue;rs.push({n:a,v:stVal(a,op)})}
+    rs.sort(function(x,y){return y.v-x.v});rs=rs.slice(0,6);
+    for(j=0;j<rs.length;j++){var L3=placeCells(rs[j].n.e),bb=-1e9,bn=null;
+      for(var k=0;k<L3.length;k++){var b=place(rs[j].n,L3[k]),vb=stVal(b,op);if(vb>bb){bb=vb;bn=b}}
+      if(bn){var vm=bn.w===op?-5000:-bb;if(vm<worst)worst=vm}}
+    var tot=(worst===1e9?safe[i].v:worst)+safe[i].v*.25;
+    if(tot>bv){bv=tot;best=safe[i]}
+  }
+  return fin((best||safe[0]).seq);
+}
+function randTurn(s){   // used for random opening moves in simulations
+  var seq=[],st=s,P=s.turn;
+  while(st.w<0&&st.turn===P&&st.ph===0){var L=placeCells(st.e);st=place(st,L[Math.floor(Math.random()*L.length)]);seq.push(st)}
+  var l=seq[seq.length-1];if(l.w<0&&l.turn===P)seq[seq.length-1]=endTurn(l);
+  return seq;
+}
+var sim=null,LOCK=["mode","side","level","hardT","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast","endT","clrSel"];
+function runSim(){   // computer vs computer, to look for first/second-player advantage
+  if(sim){sim.stop=true;return}
+  var CAP=2*TILES+4,me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
+      done=0,w=[0,0,0],un=0,g=newState(),turns=0,lvName=$("level").options[$("level").selectedIndex].text,nm=GAME.sides.map(function(x){return x.name});
+  LOCK.forEach(function(i){$(i).disabled=true});
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function finish(stopped){
+    sim=null;$("sim").textContent="Simulation";
+    ["mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";
+    var mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games at "+lvName+" level (computer vs computer, shorter thinking time), first "+RND+" turns random.\n"+
+      "First player ("+nm[0]+") won "+pc(w[0])+" ("+w[0]+" games, margin ±"+mg+" points at 95% confidence). Second player ("+nm[1]+") won "+pc(w[1])+" ("+w[1]+" games)."+(w[2]?" Draws: "+w[2]+".":"")+(un?" Unfinished: "+un+".":"");
+    render();
+  }
+  function stepSim(){
+    if(me.stop){finish(true);return}
+    var t0=Date.now(),seq;
+    while(Date.now()-t0<40){
+      if(g.w>=0||turns>=CAP){
+        if(g.w>=0)w[g.w]++;else un++;
+        done++;g=newState();turns=0;
+        if(done>=TOTALG){finish(false);return}
+        continue;
+      }
+      seq=turns<RND?randTurn(g):aiTurn(g,true);
+      g=seq[seq.length-1];turns++;
+    }
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG;
+    setTimeout(stepSim,0);
+  }
+  stepSim();
+}
+
+/* =============================== 3. INTERFACE =============================== */
+var hist,redo=[],view=null,over,busy,note="",sel=null,selS=null;   // view: null = live position; sel: {a,b} selected run for shifting
+var GOLD="#e0a800",GREEN="#2e9e4f";
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";render();
+}
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if($("mode").value==="ai"){
+    j=k;while(j>=0&&j<Ln.length&&Ln[j].w<0&&Ln[j].turn!==+$("side").value)j+=dir;
+    if(j>=0&&j<Ln.length)k=j;
+  }
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";over=false;render();maybeAI();
+}
+function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").value}
+function start(){
+  hist=[newState()];redo=[];view=null;note="";sel=null;$("gsub").textContent=GAME.subtitle();
+  $("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI();
+}
+function hexPts(x,y,r){var p=[];for(var k=0;k<6;k++){var a=Math.PI/3*k;p.push((x+r*Math.cos(a)).toFixed(3)+","+(y+r*Math.sin(a)).toFixed(3))}return p.join(" ")}
+// cells of the run between a and b (same line, all own tiles), or null
+function runCells(e,own,a,b){
+  if(a===b)return[a];
+  for(var d=0;d<6;d++){var out=[a],x=a;while(true){x=NB[x*6+d];if(x<0||e[x]!==own)break;out.push(x);if(x===b)return out}}
+  return null;
+}
+function selMoves(s){
+  if(!sel)return[];
+  var own=s.turn+1,run=runCells(s.e,own,sel.a,sel.b);if(!run)return[];
+  var key=run.slice().sort().join(",");
+  return shiftMoves(s).filter(function(m){return m.run.length===run.length&&m.run.slice().sort().join(",")===key});
+}
+function render(){
+  var br=browsing(),s=shown(),sd=GAME.sides,h=[],P=s.turn,own=P+1,i,c,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,HL=$("showHL").checked;
+  over=s.w>=0;
+  if(selS!==s){sel=null;selS=s}
+  var canAct=!br&&!over&&humanTurn()&&!busy&&!sim;
+  // view box: tiles plus one ring of hexes around them, at least 4 hexes from the centre each way
+  var x0=-6,x1=6,y0=-6,y1=6;
+  for(c=0;c<NC;c++)if(s.e[c]){var x=px(c),y=py(c);x0=Math.min(x0,x-2.6);x1=Math.max(x1,x+2.6);y0=Math.min(y0,y-2.6);y1=Math.max(y1,y+2.6)}
+  var wv=x1-x0,hv=y1-y0;if(wv<hv){x0-=(hv-wv)/2;x1+=(hv-wv)/2}else{y0-=(wv-hv)/2;y1+=(wv-hv)/2}
+  var PADL=1.1;
+  h.push('<svg viewBox="'+(x0-PADL).toFixed(2)+' '+(y0-PADL).toFixed(2)+' '+(x1-x0+2*PADL).toFixed(2)+' '+(y1-y0+2*PADL).toFixed(2)+'" role="img" aria-label="Seekeh tiles">');
+  // coordinates
+  var fs=Math.max(.45,(x1-x0)/36);
+  function lab(x,y,t){h.push('<text x="'+x.toFixed(2)+'" y="'+y.toFixed(2)+'" font-size="'+fs.toFixed(2)+'" text-anchor="middle" dominant-baseline="central" fill="var(--mute)" pointer-events="none">'+t+'</text>')}
+  for(var q=-R0;q<=R0;q++){var xx=1.5*q;if(xx<x0+.5||xx>x1-.5)continue;lab(xx,y0-PADL/2,colName(q+R0));lab(xx,y1+PADL/2,colName(q+R0))}
+  for(var ro=-R0;ro<=R0;ro++){var yy=S3*ro;if(yy<y0+.5||yy>y1-.5)continue;lab(x0-PADL/2,yy,R0+1-ro);lab(x1+PADL/2,yy,R0+1-ro)}
+  var ms=canAct&&s.ph===1?shiftMoves(s):[],tg=canAct&&s.ph===1?selMoves(s):[],tgm={},runSet={},grpSet={},ltTo={},ltFrom={},ringSet={},movable={};
+  tg.forEach(function(m){tgm[m.add]=m});
+  ms.forEach(function(m){m.run.forEach(function(x){movable[x]=1})});
+  if(sel){var rc=runCells(s.e,own,sel.a,sel.b)||[];rc.forEach(function(x){runSet[x]=1})}
+  if(s.grp&&s.ph===1&&s.w<0)Array.prototype.forEach.call(s.grp,function(x){grpSet[x]=1});
+  else if(sel&&s.ph===1)comp(s.e,own,sel.a).forEach(function(x){grpSet[x]=1});
+  s.lt.to.forEach(function(x){ltTo[x]=1});s.lt.from.forEach(function(x){ltFrom[x]=1});
+  if(s.ring)s.ring.forEach(function(x){ringSet[x]=1});
+  var placing=canAct&&s.ph===0;
+  for(c=0;c<NC;c++){
+    var X=px(c),Y=py(c);if(X<x0-1||X>x1+1||Y<y0-1||Y>y1+1)continue;
+    var v=s.e[c];
+    if(v){
+      var col=v===3?GAME.neutral:(runSet[c]&&HL?sd[v-1].light:sd[v-1].color);
+      h.push('<g class="tl" data-i="'+c+'"><polygon points="'+hexPts(X,Y,.95)+'" fill="'+col+'"'+(v===3?' stroke="var(--nstroke)" stroke-width=".05"':'')+'/>');
+      if(HL&&ringSet[c])h.push('<polygon points="'+hexPts(X,Y,.78)+'" fill="none" stroke="var(--ink)" stroke-width=".12" pointer-events="none"/>');
+      if(HL&&ltTo[c])h.push('<polygon points="'+hexPts(X,Y,.83)+'" fill="none" stroke="'+GOLD+'" stroke-width=".1" pointer-events="none"/>');
+      if(HL&&grpSet[c])h.push('<polygon points="'+hexPts(X,Y,.95)+'" fill="none" stroke="var(--ink)" stroke-width=".06" stroke-opacity=".6" pointer-events="none"/>');
+      if(HL&&canAct&&s.ph===1&&!sel&&movable[c])h.push('<circle cx="'+X+'" cy="'+Y+'" r=".1" fill="var(--ink)" fill-opacity=".35" pointer-events="none"/>');
+      h.push('</g>');
+    }else{
+      var lg=placing&&canPlaceAt(s.e,c),t=!!tgm[c];
+      if(HL&&ltFrom[c])h.push('<polygon points="'+hexPts(X,Y,.84)+'" fill="none" stroke="'+GOLD+'" stroke-width=".09" stroke-dasharray=".25 .18" pointer-events="none"/>');
+      if(HL&&s.ring&&s.w>=0&&!v){}
+      h.push('<g class="sl" data-i="'+c+'">'+(lg||t?'<polygon class="pv" points="'+hexPts(X,Y,.95)+'" fill="'+sd[P].color+'"/>':'')+
+        '<polygon points="'+hexPts(X,Y,1)+'" fill="#000" fill-opacity="0"/>'+
+        (HL&&lg?'<circle cx="'+X+'" cy="'+Y+'" r=".13" fill="var(--mute)" fill-opacity=".55" pointer-events="none"/>':'')+
+        (HL&&t?'<circle cx="'+X+'" cy="'+Y+'" r=".26" fill="'+sd[P].color+'" stroke="var(--ink)" stroke-width=".06" pointer-events="none"/>':'')+'</g>');
+    }
+  }
+  h.push('</svg>');
+  $("board").innerHTML=h.join("");
+  var names=sd.map(function(x){return x.name}),st;
+  for(i=0;i<2;i++){var tt=GAME.stats(s,i);$("s"+i).textContent=tt.big;$("d"+i).textContent=tt.text;$("p"+i).className="pl"+(!over&&s.turn===i?" on":"")}
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)st=s.w===2?"Game over: draw.":"Game over: "+names[s.w]+" wins.";
+  else if(!humanTurn())st=names[P]+" to move (computer thinking…)";
+  else if(s.ph===0)st=names[P]+" to move: place "+(s.first?"your first tile touching the neutral tile.":s.left===2?"two tiles (first of two).":"one more tile.");
+  else if(!sel)st=names[P]+": shift phase. "+(s.grp?"Click a tile of your chosen group to shift it, or End turn.":"Click one of your tiles to shift its group, or End turn.");
+  else st=names[P]+": click a target dot to shift"+(sel.a===sel.b?" this tile":" this line")+(sel.a===sel.b?", or click another tile in a straight line to select a line.":".");
+  $("status").textContent=st;
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT;
+  $("endT").disabled=!(canAct&&s.ph===1);
+  $("clrSel").disabled=!(canAct&&s.ph===1&&sel);
+}
+function play(ns){hist.push(ns);redo=[];note="";sel=null;render();maybeAI()}
+function click(c){
+  if(over||busy||sim||browsing()||!humanTurn())return;
+  var s=cur(),P=s.turn,own=P+1,v=s.e[c];note="";
+  if(s.ph===0){
+    if(v)note="That hex is taken.";
+    else if(!canPlaceAt(s.e,c))note="A tile must touch a tile already in play.";
+    else{play(place(s,c));return}
+    render();return;
+  }
+  // shift phase
+  if(!v&&sel){var m=selMoves(s).filter(function(x){return x.add===c})[0];
+    if(m){play(doShift(s,m));return}
+    note="The selection cannot move there."}
+  else if(!v)note="Select one of your tiles first.";
+  else if(v!==own)note="You can only shift your own tiles.";
+  else if(s.grp&&Array.prototype.indexOf.call(s.grp,c)<0)note="This turn you can only shift the group you already chose.";
+  else if(sel&&c===sel.a&&sel.a===sel.b)sel=null;
+  else if(sel&&c!==sel.a&&runCells(s.e,own,sel.a,c))sel={a:sel.a,b:c};
+  else sel={a:c,b:c};
+  if(sel&&!selMoves(s).length)note="The selection has no legal shift (it would leave a tile disconnected or the hexes beyond are taken).";
+  render();
+}
+function maybeAI(){
+  if(over||sim||$("mode").value!=="ai"||cur().turn===+$("side").value)return;
+  busy=true;render();
+  setTimeout(function(){
+    var seq=aiTurn(cur(),false);busy=false;
+    seq.forEach(function(x){hist.push(x)});redo=[];
+    render();maybeAI();
+  },60);
+}
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+$("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(function(x){return"<li>"+x+"</li>"}).join("")+"</ul></li>"}).join("");
+$("side").innerHTML=GAME.sides.map(function(x,i){return'<option value="'+i+'">You are '+x.name+(i?"":" (first)")+'</option>'}).join("");
+for(var i=0;i<2;i++)$("n"+i).innerHTML='<span class="sw" style="background:'+GAME.sides[i].color+'"></span>'+GAME.sides[i].name;
+$("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
+$("new").onclick=start;$("sim").onclick=runSim;
+$("mode").onchange=$("side").onchange=start;
+$("showHL").onchange=render;
+$("endT").onclick=function(){
+  if(over||busy||sim||browsing()||!humanTurn())return;var s=cur();if(s.ph!==1)return;
+  hist[hist.length-1]=endTurn(s);redo=[];note="";sel=null;render();maybeAI();
+};
+$("clrSel").onclick=function(){sel=null;note="";render()};
+function aiSide(){return $("mode").value==="ai"&&cur().turn!==+$("side").value}
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  hist.push(redo.pop());
+  while(redo.length&&aiSide())hist.push(redo.pop());
+  note="";render();
+};
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;note="";render();maybeAI();
+};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+start();
+})();
+
+document.getElementById("hardT").onchange=function(){this.value=hardSecs()};
+</script>
+</body>
+</html>

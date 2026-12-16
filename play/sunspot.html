@@ -1,0 +1,544 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sunspot</title>
+<meta name="claude:search" content="Sunspot is an abstract loop-forming board game by Hoembla played in the browser against other people or the computer at Easy, Medium or Hard level. Click cells to place stones and enemy stones to flip them; the page shows the rules, board coordinates, move history with undo and redo, and a computer-vs-computer simulation tool.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--panel:#1f271c;--line:#37422f}
+[hidden]{display:none!important}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1140px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:880px){.layout{grid-template-columns:minmax(0,720px) minmax(290px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:92%;max-width:680px;margin:0 auto;touch-action:manipulation}
+#board .sl{cursor:pointer}
+#board .sl .pv{opacity:0;transition:opacity .08s}
+#board .sl:hover .pv{opacity:.6}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+</style>
+
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend" id="legend"></p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="size" aria-label="Board size"><option value="5">Hexhex 5 · 61 cells</option><option value="6">Hexhex 6 · 91 cells</option><option value="7" selected>Hexhex 7 · 127 cells</option><option value="8">Hexhex 8 · 169 cells</option></select>
+  <select id="pie" aria-label="Pie rule"><option value="1" selected>Pie rule</option><option value="0">No pie rule</option></select>
+</div>
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <label class="f" title="Maximum thinking time per turn for the Hard level, 1 to 60 seconds">Hard time (s) <input id="hardT" type="number" min="1" max="60" step="1" value="5"></label>
+  <select id="side" aria-label="Your side"></select>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar">
+  <button class="ctl" id="endt">End turn (no flip)</button>
+  <button class="ctl" id="swap">Swap colours</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+  <label class="f"><input type="checkbox" id="showHL" checked> Show highlights</label>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="status" aria-live="polite"></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening moves <input id="simR" type="number" min="0" max="20" value="2"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+// the Hard level's thinking time comes from the "Hard time (s)" box: 1 to 60 seconds (an empty or invalid box means 5)
+function hardSecs(){var e=document.getElementById("hardT"),v=e?parseFloat(e.value):5;if(!isFinite(v))v=5;return Math.max(1,Math.min(60,v))}
+function hardMs(){return hardSecs()*1000-300}   // 0.3 s kept back for drawing the move
+
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - Sunspot rules, hexhex geometry, edge/interior stones, groups, flips, loop test
+   2. ENGINE           - turn generation (placement + optional flip + subgroup choice), alpha-beta search
+                         with beams and iterative deepening under a time limit, ring-based evaluation, simulations
+   3. INTERFACE        - SVG board with checker stones, click handling, controls
+   Board: hexhex of side B in axial coordinates (q,r), s=-q-r, |q|,|r|,|s| <= M = B-1; cell c indexes Q[c],R[c].
+   Cells b[c]: 0 empty, 1 Black, 2 White. Player P (0 Black, 1 White) owns colour P+1.
+   Edge stone: on a boundary cell, or seeing the boundary along one of the 6 straight lines through empty cells only.
+   Interior stone: any other stone. Emptiness alone decides this, so flipping never changes it.
+   Loop of player P: a cell that is not P's cannot be reached from a boundary cell through cells that are not P's.
+   A turn is split into history steps so a human can play it with clicks:
+     phase 0  start of turn: place a stone (or, on a full board, flip: mandatory)
+     phase 1  after placing: flip an enemy stone (optional; End turn skips)
+     phase 2  after a flip that joins a combined group of the mover: choose the edge subgroup that flips back
+   A history entry is {S, mv, lt, ev}: S = {b, turn, ph, tn (turn number), opts (phase 2 choices), w, sw}, lt = cells changed this turn.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var B=7,M=6,NN,Q,R,IDX,NB,NBS,EDGE,DIST,RAY,RS,CORNERS,PIE=1,
+    TG,TGS,RG,RGS,   // ring targets: target cells and the ring of cells around them (holes of 1 or 2 cells)
+    DQ=[1,0,-1,-1,0,1],DR=[0,1,1,0,-1,-1];
+var GAME={
+  title:"Sunspot",
+  subtitle:function(){return "Hoembla’s loop-forming game (2024). Hexhex-"+B+" board, "+NN+" cells"+(PIE?", pie rule":"")+". Surround an enemy stone or an empty cell with a loop of your stones."},
+  sides:[{name:"Black",c:"#2a2a2c",d:"#000000",h:"#5b5b60",ring:"#4a4a4f"},
+         {name:"White",c:"#f3efe6",d:"#8d877a",h:"#ffffff",ring:"#c9c2b2"}],
+  rules:function(){return[
+  {h:"Board",items:[
+    "A hexagonal board of hexagonal cells, 7 per side (127 cells) by default; 5, 6 and 8 per side are options. The rules recommend size 5 or larger; the rules’ pictures show size 5.",
+    "Black and White place stones of their colour; stones can later be flipped to the other colour. The board starts empty.",
+    "Black moves first."+(PIE?" Pie rule: after Black’s first stone, White may press Swap colours instead of playing. The stone turns white (White takes over Black’s opening) and Black moves next.":"")]},
+  {h:"Goal",items:[
+    "Form a loop of your stones around at least one enemy stone or empty cell. The loop may use the board edge only as a place for its stones: the surrounded cells must be cut off from the edge by your stones.",
+    "The game always ends with a winning loop."]},
+  {h:"Definitions",items:[
+    "Edge stone: a stone on the edge of the board, or a stone that can see the edge along a straight line of empty cells (in any of the 6 directions).",
+    "Interior stone: a stone that is not an edge stone.",
+    "A group is a set of connected stones of one colour. It is an edge group (only edge stones), an interior group (only interior stones) or a combined group (both).",
+    "A combined group has one or more edge subgroups: sets of edge stones of the group that are connected to each other."]},
+  {h:"Your turn",items:[
+    "Placement: place one stone of your colour on an empty cell. This is mandatory as long as the board is not full.",
+    "Flip: flip an interior enemy stone that is part of a combined group to your colour. After a placement the flip is optional; when the board is full there is no placement and the flip is mandatory. There is no passing.",
+    "If the flipped stone is now part of a combined group of your colour, you must choose one edge subgroup of that group and flip all its stones to the opponent’s colour.",
+    "Loops are only checked when the whole turn is done: a loop you make and then break again in the same turn does not count.",
+    "If at the end of your turn you have a loop, you win, even if your opponent has one too. If only your opponent has a loop, your opponent wins."]},
+  {h:"On this page",items:[
+    "If your placement already closes a loop, the turn ends at once and you win (a flip could only spoil it).",
+    "If no enemy stone can be flipped after your placement, the turn ends by itself; if the flipped stone leaves you only one edge subgroup to give back, it flips back automatically.",
+    "Should the player to move ever have no legal action at all (the rules say this cannot happen in practice), the game is declared a draw."]}]},
+  stats:function(s,i){var n=0,k=0,ES=edgeFlags(s.S.b);for(var c=0;c<NN;c++)if(s.S.b[c]===i+1){n++;if(!ES[c])k++}
+    return{big:n,text:"stones · "+k+" interior"}},
+  describe:function(s){return s.ev||""}
+};
+function build(b){
+  B=b;M=b-1;Q=[];R=[];IDX={};var q,r,c,d,x,y,n,i;
+  for(r=-M;r<=M;r++)for(q=Math.max(-M,-M-r);q<=Math.min(M,M-r);q++){IDX[q+","+r]=Q.length;Q.push(q);R.push(r)}
+  NN=Q.length;CORNERS=[];EDGE=new Uint8Array(NN);DIST=new Int8Array(NN);
+  var nb=[],ray=[];NBS=new Int32Array(NN+1);RS=new Int32Array(NN*6+1);
+  for(c=0;c<NN;c++){var s=-Q[c]-R[c];DIST[c]=Math.max(Math.abs(Q[c]),Math.abs(R[c]),Math.abs(s));EDGE[c]=DIST[c]===M?1:0;
+    if((Math.abs(Q[c])===M)+(Math.abs(R[c])===M)+(Math.abs(s)===M)>=2)CORNERS.push(c);
+    NBS[c]=nb.length;
+    for(d=0;d<6;d++){n=id(Q[c]+DQ[d],R[c]+DR[d]);if(n>=0)nb.push(n)}
+    for(d=0;d<6;d++){RS[c*6+d]=ray.length;x=Q[c]+DQ[d];y=R[c]+DR[d];while((n=id(x,y))>=0){ray.push(n);x+=DQ[d];y+=DR[d]}}}
+  NBS[NN]=nb.length;RS[NN*6]=ray.length;NB=Int16Array.from(nb);RAY=Int16Array.from(ray);
+  // ring targets for the evaluation: every inner cell (ring = its 6 neighbours) and every pair of adjacent inner cells (ring of 8)
+  var tg=[],rg=[];TGS=[0];RGS=[0];
+  for(c=0;c<NN;c++){if(EDGE[c])continue;
+    tg.push(c);TGS.push(tg.length);for(i=NBS[c];i<NBS[c+1];i++)rg.push(NB[i]);RGS.push(rg.length);
+    for(i=NBS[c];i<NBS[c+1];i++){n=NB[i];if(n<c||EDGE[n])continue;
+      tg.push(c,n);TGS.push(tg.length);
+      var set={},j;
+      for(j=NBS[c];j<NBS[c+1];j++)if(NB[j]!==n)set[NB[j]]=1;
+      for(j=NBS[n];j<NBS[n+1];j++)if(NB[j]!==c)set[NB[j]]=1;
+      Object.keys(set).forEach(function(k){rg.push(+k)});RGS.push(rg.length)}}
+  TG=Int16Array.from(tg);RG=Int16Array.from(rg);
+  QU=new Int16Array(NN);MK=new Int32Array(NN);MK2=new Int32Array(NN);STAMP=1}
+function id(q,r){var v=IDX[q+","+r];return v===undefined?-1:v}
+function cn(c){return String.fromCharCode(97+Q[c]+M)+(M-R[c]+1)}
+var QU,MK,MK2,STAMP=1;   // scratch: BFS queue and visit marks (a mark equal to the current stamp means visited)
+function stamp(){if(++STAMP>2e9){MK.fill(0);MK2.fill(0);STAMP=1}return STAMP}
+// edge-stone flags of every stone (1 = edge stone, 0 = interior stone or empty)
+function edgeFlags(b){var ES=new Uint8Array(NN),c,d,k,e,ok;
+  for(c=0;c<NN;c++){if(!b[c])continue;if(EDGE[c]){ES[c]=1;continue}
+    for(d=0;d<6;d++){k=RS[c*6+d];e=RS[c*6+d+1];ok=1;for(;k<e;k++)if(b[RAY[k]]){ok=0;break}if(ok){ES[c]=1;break}}}
+  return ES}
+// does player X (0/1) have a loop? With out given, the surrounded cells are pushed into it
+function hasLoop(b,X,out){
+  var col=X+1,st=stamp(),h=0,t=0,c,i,n;
+  for(c=0;c<NN;c++)if(EDGE[c]&&b[c]!==col){MK[c]=st;QU[t++]=c}
+  while(h<t){c=QU[h++];for(i=NBS[c];i<NBS[c+1];i++){n=NB[i];if(MK[n]!==st&&b[n]!==col){MK[n]=st;QU[t++]=n}}}
+  var any=false;
+  for(c=0;c<NN;c++)if(b[c]!==col&&MK[c]!==st){any=true;if(out)out.push(c);else return true}
+  return any}
+function anyEmpty(b){for(var c=0;c<NN;c++)if(!b[c])return true;return false}
+// the enemy stones player P may flip: interior stones of combined enemy groups
+function flippables(b,P,ES){
+  var oc=2-P,st=stamp(),out=[],c,h,t,i,n,e,ins;
+  ES=ES||edgeFlags(b);
+  for(c=0;c<NN;c++){if(b[c]!==oc||MK[c]===st)continue;
+    h=0;t=0;QU[t++]=c;MK[c]=st;e=0;ins=0;
+    while(h<t){var x=QU[h++];if(ES[x])e++;else ins++;
+      for(i=NBS[x];i<NBS[x+1];i++){n=NB[i];if(b[n]===oc&&MK[n]!==st){MK[n]=st;QU[t++]=n}}}
+    if(e&&ins)for(i=0;i<t;i++)if(!ES[QU[i]])out.push(QU[i])}
+  return out}
+// after player P flipped f (b already shows f in P's colour): the edge subgroups of f's group (empty if f's group has no edge stone)
+function flipOpts(b,P,f,ES){
+  var col=P+1,st=stamp(),h=0,t=0,i,n,x,edge=[],out=[];
+  QU[t++]=f;MK[f]=st;
+  while(h<t){x=QU[h++];if(ES[x])edge.push(x);
+    for(i=NBS[x];i<NBS[x+1];i++){n=NB[i];if(b[n]===col&&MK[n]!==st){MK[n]=st;QU[t++]=n}}}
+  if(!edge.length)return out;
+  var s2=stamp(),inG={};edge.forEach(function(x){inG[x]=1});
+  edge.forEach(function(e0){if(MK2[e0]===s2)return;var comp=[e0],k;MK2[e0]=s2;
+    for(k=0;k<comp.length;k++){x=comp[k];for(i=NBS[x];i<NBS[x+1];i++){n=NB[i];if(inG[n]&&MK2[n]!==s2){MK2[n]=s2;comp.push(n)}}}
+    out.push(comp)});
+  return out}
+function newState(){return{S:{b:new Int8Array(NN),turn:0,ph:0,tn:0,opts:null,w:-1,sw:false},mv:null,lt:[],ev:""}}
+function cloneS(S){return{b:S.b.slice(),turn:S.turn,ph:S.ph,tn:S.tn,opts:null,w:S.w,sw:S.sw}}
+function nm(P){return GAME.sides[P].name}
+// finish the turn of S.turn: loops decide the game, otherwise the opponent moves
+function endTurn(S,txt){
+  var P=S.turn,me=hasLoop(S.b,P),op=hasLoop(S.b,1-P);
+  S.ph=0;S.opts=null;
+  if(me){S.w=P;return txt+" "+nm(P)+" has a loop and wins!"}
+  if(op){S.w=1-P;return txt+" That closes a loop for "+nm(1-P)+", who wins!"}
+  S.turn=1-P;S.tn++;
+  if(!anyEmpty(S.b)&&!flippables(S.b,S.turn).length){S.w=2;txt+=" The board is full and "+nm(S.turn)+" has no stone to flip: the game is a draw."}
+  return txt}
+function canSwap(S){return PIE&&S.w<0&&S.tn===1&&S.ph===0&&S.turn===1&&!S.sw}
+function swapStep(st){var S=cloneS(st.S),c;
+  for(c=0;c<NN;c++)if(S.b[c])S.b[c]=3-S.b[c];
+  S.turn=0;S.tn++;S.sw=true;
+  return{S:S,mv:{a:"swap",by:1},lt:st.lt.slice(),ev:"White swapped colours: the opening stone is now White’s, and Black moves."}}
+function placeStep(st,c){var S=cloneS(st.S),P=S.turn,txt=nm(P)+" placed a stone on "+cn(c)+".";
+  S.b[c]=P+1;
+  if(hasLoop(S.b,P))txt=endTurn(S,txt);
+  else if(!flippables(S.b,P).length)txt=endTurn(S,txt+" No enemy stone can be flipped.");
+  else S.ph=1;
+  return{S:S,mv:{a:"place",c:c,by:P},lt:[c],ev:txt}}
+function endStep(st){var S=cloneS(st.S),P=S.turn;
+  return{S:S,mv:{a:"end",by:P},lt:st.lt.slice(),ev:endTurn(S,nm(P)+" ended the turn without flipping.")}}
+function flipStep(st,f){var S=cloneS(st.S),P=S.turn,ES=edgeFlags(S.b),lt=(st.S.ph===0?[]:st.lt.slice()).concat([f]),
+    txt=nm(P)+" flipped the "+nm(1-P).toLowerCase()+" stone on "+cn(f)+".",opts;
+  S.b[f]=P+1;opts=flipOpts(S.b,P,f,ES);
+  if(!opts.length)txt=endTurn(S,txt+" It is not part of a combined group of "+nm(P)+", so nothing flips back.");
+  else if(opts.length===1){opts[0].forEach(function(c){S.b[c]=2-P;lt.push(c)});
+    txt=endTurn(S,txt+" Its group’s only edge subgroup ("+opts[0].map(cn).join(", ")+") flips to "+nm(1-P)+".")}
+  else{S.ph=2;S.opts=opts}
+  return{S:S,mv:{a:"flip",c:f,by:P},lt:lt,ev:txt}}
+function subStep(st,k){var S=cloneS(st.S),P=S.turn,o=st.S.opts[k],lt=st.lt.slice();
+  o.forEach(function(c){S.b[c]=2-P;lt.push(c)});
+  return{S:S,mv:{a:"sub",k:k,by:P},lt:lt,ev:endTurn(S,nm(P)+" gave the edge subgroup "+o.map(cn).join(", ")+" to "+nm(1-P)+".")}}
+
+/* ================================ 2. ENGINE ================================ */
+/* A turn is generated whole: each placement, followed by no flip or by each possible flip and each choice of
+   edge subgroup to give back. Negamax with alpha-beta over turns; children are ordered by the static evaluation
+   and only the best few are searched below the first ply. The evaluation counts, for both players, the rings
+   (around one cell or two adjacent cells) still free of enemy stones, weighted by how few empty cells they still need.
+   A player to move with a ring one stone short wins; two such rings of the opponent are close to lost.
+   Interior stones in combined groups (flip targets) count a little against their owner. */
+var WIN=100000,INF=1e9,TL=0,HTO={},NODES=0,RW=[0,0,9,2.2,.55,.14,.04,.01,0];
+function genTurns(b,P){
+  var out=[],col=P+1,oc=2-P,c,full=!anyEmpty(b);
+  function fin(nb,p,f,k){var w=hasLoop(nb,P)?P:hasLoop(nb,1-P)?1-P:-1;out.push({p:p,f:f,k:k,b:nb,w:w})}
+  function flips(b1,p){var ES=edgeFlags(b1),fl=flippables(b1,P,ES),i,j;
+    for(i=0;i<fl.length;i++){var f=fl[i],b2=b1.slice();b2[f]=col;var op=flipOpts(b2,P,f,ES);
+      if(!op.length)fin(b2,p,f,-1);
+      else for(j=0;j<op.length;j++){var b3=b2.slice();op[j].forEach(function(x){b3[x]=oc});fin(b3,p,f,j)}}}
+  if(full){flips(b,-1);return out}
+  for(c=0;c<NN;c++){if(b[c])continue;var b1=b.slice();b1[c]=col;
+    if(hasLoop(b1,P)){out.push({p:c,f:-1,k:-1,b:b1,w:P});continue}
+    out.push({p:c,f:-1,k:-1,b:b1,w:-1});flips(b1,c)}
+  return out}
+// ring score of player X: [weighted rings, number of distinct empty cells that would close a ring]
+var THR;
+function rings(b,X){var col=X+1,oc=2-X,i,j,e,last,ok,sc=0,nt=0,st=stamp();
+  for(i=0;i+1<TGS.length;i++){ok=1;
+    for(j=TGS[i];j<TGS[i+1];j++)if(b[TG[j]]===col){ok=0;break}
+    if(!ok)continue;e=0;last=-1;
+    for(j=RGS[i];j<RGS[i+1];j++){var v=b[RG[j]];if(v===oc){ok=0;break}if(!v){e++;last=RG[j]}}
+    if(!ok)continue;
+    if(e===1){if(MK[last]!==st){MK[last]=st;nt++}}
+    else sc+=RW[e]||0}
+  THR=nt;return sc}
+// static value of b for player P, who is to move
+function evalB(b,P){
+  var a=rings(b,P),ta=THR,o=rings(b,1-P),to=THR;
+  if(ta)return 5000;
+  var v=a-o-6*to;
+  if(to>=2)v-=2500;
+  var ES=edgeFlags(b);v+=.5*(flippables(b,P,ES).length-flippables(b,1-P,ES).length);
+  return v}
+function nega(b,P,d,al,be,beam){
+  if((++NODES&63)===0&&Date.now()>TL)throw HTO;
+  var T=genTurns(b,P),i,t,v,best=-INF;
+  if(!T.length)return 0;
+  for(i=0;i<T.length;i++)if(T[i].w===P)return WIN+d;
+  for(i=0;i<T.length;i++){t=T[i];t.v=t.w>=0?-WIN:-evalB(t.b,1-P)}
+  if(d<=1){for(i=0;i<T.length;i++)if(T[i].v>best)best=T[i].v;return best}
+  T.sort(function(x,y){return y.v-x.v});
+  for(i=0;i<T.length&&i<beam;i++){t=T[i];
+    v=t.w>=0?t.v:-nega(t.b,1-P,d-1,-be,-al,beam);
+    if(v>best){best=v;if(v>al){al=v;if(al>=be)break}}}
+  return best}
+// best whole turn for the side to move: level 1 = one ply with noise, 2 = two plies (≈2.7 s cap), 3 = deepening within the Hard time
+function bestTurn(S,lv){
+  var b=S.b,P=S.turn,T=genTurns(b,P),i,t,d,ms=lv===1?400:lv===2?2700:hardMs(),T0=Date.now(),maxd=lv===1?1:lv===2?3:12,pick;
+  if(!T.length)return null;
+  for(i=0;i<T.length;i++)if(T[i].w===P)return T[i];
+  for(i=0;i<T.length;i++){t=T[i];t.v=(t.w>=0?-WIN:-evalB(t.b,1-P))+(lv===1?Math.random()*4:Math.random()*.05)}
+  T.sort(function(x,y){return y.v-x.v});pick=T[0];
+  TL=T0+ms;NODES=0;
+  for(d=2;d<=maxd;d++){
+    var rb=d===2?24:14,ib=d<=3?10:7,al=-INF,res=[],best=null;
+    try{for(i=0;i<T.length&&i<rb;i++){t=T[i];
+        var v=t.w>=0?t.v:-nega(t.b,1-P,d-1,-INF,-al,ib);v+=Math.random()*.05;
+        res.push([v,t]);if(v>al){al=v;best=t}}}
+    catch(e){if(e!==HTO)throw e;break}
+    res.sort(function(x,y){return y[0]-x[0]});
+    T=res.map(function(x){return x[1]}).concat(T.slice(res.length));pick=best;
+    if(al>=WIN||al<=-WIN)break;
+    if(Date.now()-T0>ms*.3)break}
+  return pick}
+// the history steps of the computer's turn
+function aiTurn(st){
+  var S=st.S,lv=+$("level").value,seq=[],c,t;
+  if(S.w>=0)return seq;
+  if(canSwap(S)){var c0=-1;for(c=0;c<NN;c++)if(S.b[c])c0=c;
+    if(c0>=0&&DIST[c0]<=M-2){seq.push(swapStep(st));return seq}}
+  if(PIE&&S.tn===0){var cs=[];for(c=0;c<NN;c++)if(DIST[c]===M-1)cs.push(c);
+    seq.push(placeStep(st,cs[Math.floor(Math.random()*cs.length)]));return seq}
+  t=bestTurn(S,lv);if(!t)return seq;
+  if(t.p>=0){st=placeStep(st,t.p);seq.push(st)}
+  if(st.S.w>=0||st.S.turn!==S.turn)return seq;
+  if(t.f<0){seq.push(endStep(st));return seq}
+  st=flipStep(st,t.f);seq.push(st);
+  if(st.S.ph===2)seq.push(subStep(st,t.k));
+  return seq}
+function randTurn(st){var S=st.S,e=[],c;for(c=0;c<NN;c++)if(!S.b[c])e.push(c);
+  if(!e.length)return aiTurn(st);
+  st=placeStep(st,e[Math.floor(Math.random()*e.length)]);var seq=[st];
+  if(st.S.ph===1)seq.push(endStep(st));
+  return seq}
+var sim=null,LOCK=["size","pie","mode","side","level","hardT","new","undo","redo","endt","swap","simN","simR","nFirst","nPrev","nNext","nLast"];
+function runSim(){   // computer vs computer, to look for first/second-player advantage
+  if(sim){sim.stop=true;return}
+  var me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?2:+$("simR").value)),
+      done=0,w=[0,0,0],un=0,sw=0,g=newState(),turns=0,len=0,CAP=NN*3,lvName=$("level").options[$("level").selectedIndex].text,names=GAME.sides.map(function(x){return x.name});
+  LOCK.forEach(function(i){$(i).disabled=true});
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function fin(stopped){
+    sim=null;$("sim").textContent="Simulation";
+    ["size","pie","mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";
+    var mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games on hexhex "+B+(PIE?" with the pie rule":"")+" at "+lvName+" level (computer vs computer), first "+RND+" turns after the opening random.\n"+
+      names[0]+" won "+pc(w[0])+" ("+w[0]+" games, margin ±"+mg+" points at 95% confidence). "+names[1]+" won "+pc(w[1])+" ("+w[1]+" games)."+(w[2]?" Draws: "+w[2]+".":"")+(un?" Unfinished (over "+CAP+" turns): "+un+".":"")+
+      (PIE?" White swapped in "+sw+" games.":"")+" Average length: "+(done?(len/done).toFixed(1):"n/a")+" turns.";
+    render()}
+  function stepSim(){
+    if(me.stop){fin(true);return}
+    var t0=Date.now(),seq;
+    while(Date.now()-t0<40){
+      if(g.S.w>=0||turns>=CAP){
+        if(g.S.w>=0)w[g.S.w]++;else un++;
+        done++;len+=turns;g=newState();turns=0;
+        if(done>=TOTALG){fin(false);return}
+        continue}
+      if(g.S.tn>=(PIE?2:1)&&turns<RND+(PIE?2:1)&&!canSwap(g.S))seq=randTurn(g);
+      else{seq=aiTurn(g);if(seq.length&&seq[0].mv.a==="swap")sw++}
+      if(!seq.length){g.S.w=2;continue}
+      g=seq[seq.length-1];turns++}
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG;
+    setTimeout(stepSim,0)}
+  stepSim()}
+
+/* =============================== 3. INTERFACE =============================== */
+var hist,redo=[],view=null,over,busy,note="";   // view: null = live position, otherwise the index being reviewed
+var GOLD="#ffd21f",GREEN="#1f9e4a",HH=Math.sqrt(3)/2,CELL="#e8883a",CELLE="#1d1a17",HR=1/Math.sqrt(3),LOOPF="#ffe08a",
+    SUBC=["#2f7fd8","#d23c8f","#16a3a3","#8a56d6","#d9572b","#4f9a2a"];
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";render()}
+function aiMode(){return $("mode").value==="ai"}
+function humanStart(s){return s.S.w<0&&s.S.turn===+$("side").value&&s.S.ph===0}
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if(aiMode()){
+    j=k;while(j>=0&&j<Ln.length&&Ln[j].S.w<0&&!humanStart(Ln[j]))j+=dir;
+    if(j>=0&&j<Ln.length)k=j}
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";over=false;render();maybeAI()}
+function humanTurn(){return $("mode").value==="2p"||cur().S.turn===+$("side").value}
+function start(){
+  PIE=+$("pie").value;build(+$("size").value);
+  $("gsub").textContent=GAME.subtitle();
+  $("rules").innerHTML=GAME.rules().map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+  $("legend").textContent=legendText();
+  hist=[newState()];redo=[];view=null;note="";$("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI()}
+function legendText(){
+  return "Click an empty cell to place a stone; hovering shows it. Then you may click an enemy stone with a green ring to flip it (or press End turn). "+
+    "If the flipped stone joins one of your combined groups, the edge subgroups you may give back are lettered in colour: click any stone of the one to give away. "+
+    "A small grey dot marks an interior stone. Gold rings mark the stones placed or flipped in the latest turn, and a winning loop’s surrounded cells turn yellow. "+
+    "Letters name the slanting rows (read along the bottom edges), numbers the horizontal rows (left edges). Untick “Show highlights” to show only the board and stones."}
+function px(q,r){return q+r/2}
+function py(r){return r*HH}
+function X(c){return px(Q[c],R[c])}
+function Y(c){return py(R[c])}
+function f3(v){return Math.round(v*1000)/1000}
+function hexPts(x,y,rr){var p=[],k,a;for(k=0;k<6;k++){a=Math.PI/180*(60*k-90);p.push(f3(x+rr*Math.cos(a))+","+f3(y+rr*Math.sin(a)))}return p.join(" ")}
+// a checkers-like stone: shadow, rim, body and two grooved rings
+function stone(x,y,v,cls){var k=GAME.sides[v-1],g=[];
+  g.push('<g'+(cls?' class="'+cls+'"':'')+' pointer-events="none">');
+  g.push('<circle cx="'+f3(x+.025)+'" cy="'+f3(y+.05)+'" r=".39" fill="#000" fill-opacity=".35"/>');
+  g.push('<circle cx="'+f3(x)+'" cy="'+f3(y)+'" r=".39" fill="url(#sg'+v+')" stroke="'+k.d+'" stroke-width=".03"/>');
+  g.push('<circle cx="'+f3(x)+'" cy="'+f3(y)+'" r=".285" fill="none" stroke="'+k.ring+'" stroke-width=".035"/>');
+  g.push('<circle cx="'+f3(x)+'" cy="'+f3(y)+'" r=".17" fill="none" stroke="'+k.ring+'" stroke-width=".03"/>');
+  g.push('</g>');return g.join("")}
+function swatch(v){var k=GAME.sides[v-1];return'<svg viewBox="-1 -1 2 2" aria-hidden="true" style="width:18px;height:18px;vertical-align:-3px"><circle r=".85" fill="'+k.c+'" stroke="'+k.d+'" stroke-width=".12"/><circle r=".55" fill="none" stroke="'+k.ring+'" stroke-width=".1"/></svg>'}
+function render(){
+  var br=browsing(),s=shown(),S=s.S,sd=GAME.sides,g=[],P=S.turn,c,i,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,HL=$("showHL").checked,
+      W=M,x0=-W-1.9,y0=-M*HH-1.35,canAct,st,full=!anyEmpty(S.b);
+  over=S.w>=0;
+  canAct=!br&&!over&&humanTurn()&&!lock;
+  g.push('<svg viewBox="'+f3(x0)+' '+f3(y0)+' '+f3(2*W+3.6)+' '+f3(2*M*HH+2.95)+'" role="img" aria-label="Sunspot board" font-family="system-ui,sans-serif"><defs>');
+  for(var v=1;v<=2;v++){var kc=sd[v-1];
+    g.push('<radialGradient id="sg'+v+'" cx=".38" cy=".32" r=".8"><stop offset="0" stop-color="'+kc.h+'"/><stop offset=".65" stop-color="'+kc.c+'"/><stop offset="1" stop-color="'+kc.c+'"/></radialGradient>')}
+  g.push('</defs>');
+  var enc=[];if(over&&S.w<2&&HL)hasLoop(S.b,S.w,enc);
+  var encS={};enc.forEach(function(c){encS[c]=1});
+  for(c=0;c<NN;c++)g.push('<polygon points="'+hexPts(X(c),Y(c),HR)+'" fill="'+(encS[c]?LOOPF:CELL)+'" stroke="'+CELLE+'" stroke-width=".045" stroke-linejoin="round" pointer-events="none"/>');
+  if(HL)(function(){var tx=function(x,y,t){g.push('<text x="'+f3(x)+'" y="'+f3(y)+'" font-size=".34" text-anchor="middle" dominant-baseline="central" fill="var(--mute)" pointer-events="none">'+t+'</text>')},q,r,o=1.15;
+    for(q=-M;q<=M;q++){r=Math.min(M,M-q);tx(px(q,r)+.5*o,py(r)+HH*o,String.fromCharCode(97+q+M))}
+    for(r=-M;r<=M;r++){q=Math.max(-M,-M-r);tx(px(q,r)-o,py(r),M-r+1)}})();
+  // what the side to move may click now
+  var flipSet={},subOf={},placeOK=canAct&&S.ph===0&&!full;
+  if(!over&&(S.ph===1||(S.ph===0&&full)))flippables(S.b,P).forEach(function(c){flipSet[c]=1});
+  if(!over&&S.ph===2)S.opts.forEach(function(o,k){o.forEach(function(c){subOf[c]=k})});
+  var ES=edgeFlags(S.b);
+  for(c=0;c<NN;c++){
+    var body=S.b[c]?stone(X(c),Y(c),S.b[c]):"",ok=false,pv="";
+    if(canAct){if(placeOK)ok=!S.b[c];else if(S.ph===2)ok=subOf[c]!==undefined;else ok=!!flipSet[c]}
+    if(ok&&placeOK&&HL)pv=stone(X(c),Y(c),P+1,"pv");
+    g.push('<g'+(ok?' class="sl"':'')+' data-i="'+c+'">'+body+pv+'<polygon points="'+hexPts(X(c),Y(c),HR)+'" fill="#000" fill-opacity="0"/></g>')}
+  if(HL){
+    for(c=0;c<NN;c++)if(S.b[c]&&!ES[c])g.push('<circle cx="'+f3(X(c))+'" cy="'+f3(Y(c))+'" r=".065" fill="#8c8c8c" stroke="'+(S.b[c]===1?"#000":"#fff")+'" stroke-width=".02" pointer-events="none"/>');
+    s.lt.forEach(function(c){g.push('<circle cx="'+f3(X(c))+'" cy="'+f3(Y(c))+'" r=".44" fill="none" stroke="#3a2a00" stroke-width=".11" pointer-events="none"/><circle cx="'+f3(X(c))+'" cy="'+f3(Y(c))+'" r=".44" fill="none" stroke="'+GOLD+'" stroke-width=".06" pointer-events="none"/>')});
+    Object.keys(flipSet).forEach(function(k){c=+k;g.push('<circle cx="'+f3(X(c))+'" cy="'+f3(Y(c))+'" r=".47" fill="none" stroke="'+GREEN+'" stroke-width=".07" stroke-dasharray=".13 .08" pointer-events="none"/>')});
+    if(S.ph===2&&!over)S.opts.forEach(function(o,k){var col=SUBC[k%SUBC.length],lt=String.fromCharCode(97+k);
+      o.forEach(function(c){g.push('<circle cx="'+f3(X(c))+'" cy="'+f3(Y(c))+'" r=".47" fill="none" stroke="'+col+'" stroke-width=".08" pointer-events="none"/>'+
+        '<text x="'+f3(X(c))+'" y="'+f3(Y(c)+.01)+'" font-size=".36" font-weight="700" text-anchor="middle" dominant-baseline="central" fill="'+col+'" stroke="'+(S.b[c]===1?"#000":"#fff")+'" stroke-width=".05" paint-order="stroke" pointer-events="none">'+lt+'</text>')})})}
+  g.push('</svg>');
+  $("board").innerHTML=g.join("");
+  var names=sd.map(function(x){return x.name});
+  for(i=0;i<2;i++){var t=GAME.stats(s,i);$("s"+i).textContent=t.big;$("d"+i).textContent=t.text;
+    $("p"+i).className="pl"+(!over&&P===i?" on":"");
+    $("n"+i).innerHTML=swatch(i+1)+' '+names[i]}
+  $("endt").hidden=!(canAct&&S.ph===1);$("endt").disabled=lock;
+  $("swap").hidden=!(canAct&&canSwap(S));$("swap").disabled=lock;
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)st=S.w===2?"Game over: draw.":"Game over: "+names[S.w]+" wins with a loop.";
+  else if(!humanTurn())st=names[P]+" to move (computer thinking…)";
+  else if(S.ph===0&&full)st=names[P]+" to move: the board is full, so flip an enemy interior stone of a combined group (green rings).";
+  else if(S.ph===0)st=names[P]+" to move: place a stone on an empty cell"+(canSwap(S)?", or swap colours":"")+".";
+  else if(S.ph===1)st=names[P]+": flip an enemy stone with a green ring, or end the turn.";
+  else st=names[P]+": choose the edge subgroup ("+S.opts.map(function(o,k){return String.fromCharCode(97+k)}).join(", ")+") to give to "+names[1-P]+": click one of its stones.";
+  $("status").textContent=st;
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT;
+}
+function play(ns){hist.push(ns);redo=[];note="";render();maybeAI()}
+function click(i){
+  if(over||busy||sim||browsing()||!humanTurn())return;
+  var s=cur(),S=s.S,P=S.turn,full=!anyEmpty(S.b);note="";
+  if(S.ph===0&&!full){if(!S.b[i]){play(placeStep(s,i));return}note="Place your stone on an empty cell first.";render();return}
+  if(S.ph===2){for(var k=0;k<S.opts.length;k++)if(S.opts[k].indexOf(i)>=0){play(subStep(s,k));return}
+    note="Click a stone of one of the lettered edge subgroups.";render();return}
+  if(flippables(S.b,P).indexOf(i)>=0){play(flipStep(s,i));return}
+  var ES=edgeFlags(S.b);
+  note=!S.b[i]?(full?"The board is full.":"You have already placed this turn.")+" Flip an enemy stone with a green ring"+(S.ph===1?", or press End turn.":"."):
+    S.b[i]===P+1?"You can only flip enemy stones.":ES[i]?"That is an edge stone: only interior stones can be flipped.":"That interior stone’s group has no edge stone, so it cannot be flipped.";
+  render()}
+function maybeAI(){
+  if(over||sim||!aiMode()||cur().S.w>=0||cur().S.turn===+$("side").value)return;
+  busy=true;render();
+  setTimeout(function(){
+    var seq=aiTurn(cur());busy=false;
+    if(seq.length){seq.forEach(function(x){hist.push(x)});redo=[]}
+    else{var c=cur();c.S.w=2;c.ev="No legal action: the game is a draw."}
+    render();maybeAI()},60)}
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+function li(x){return"<li>"+x+"</li>"}
+$("side").innerHTML=GAME.sides.map(function(x,i){return'<option value="'+i+'">You are '+x.name+(i?"":" (first)")+'</option>'}).join("");
+$("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
+$("endt").onclick=function(){var s=cur();if(!over&&!busy&&!sim&&!browsing()&&humanTurn()&&s.S.ph===1)play(endStep(s))};
+$("swap").onclick=function(){var s=cur();if(!over&&!busy&&!sim&&!browsing()&&humanTurn()&&canSwap(s.S))play(swapStep(s))};
+$("new").onclick=start;$("sim").onclick=runSim;$("showHL").onchange=render;
+$("mode").onchange=$("side").onchange=$("pie").onchange=$("size").onchange=start;
+// Undo: one step in two-player mode; otherwise back to the start of your previous turn
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  if(aiMode())while(hist.length>1&&!humanStart(cur()))redo.push(hist.pop());
+  over=false;note="";render();maybeAI()};
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  hist.push(redo.pop());
+  if(aiMode())while(redo.length&&cur().S.w<0&&!humanStart(cur()))hist.push(redo.pop());
+  note="";render()};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+start();
+})();
+
+document.getElementById("hardT").onchange=function(){this.value=hardSecs()};
+</script>
+</body>
+</html>
