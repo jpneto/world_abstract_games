@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>The Well</title>
+<meta name="claude:search" content="The Well is an abstract strategy board game played in the browser against other people or the computer at Easy, Medium or Hard level. Click cells on the board to place black or white stones; the page shows the rules, board coordinates, move history with undo and redo, and a computer-vs-computer simulation tool.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--panel:#1f271c;--line:#37422f}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1080px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:860px){.layout{grid-template-columns:minmax(0,600px) minmax(300px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f,span.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.ctl[aria-pressed="true"]{border-color:var(--hi);box-shadow:inset 0 0 0 1px var(--hi);font-weight:600}
+.dot{display:inline-block;width:.85em;height:.85em;border-radius:50%;vertical-align:-.08em;margin-right:5px;border:1px solid #777;box-sizing:border-box}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:100%;max-width:600px;margin:0 auto;touch-action:manipulation}
+#board .sl{cursor:pointer}
+#board .sl .pv{opacity:0;transition:opacity .08s}
+#board .sl:hover .pv{opacity:.7}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend">Choose the stone colour with the Black and White buttons (or the keys 1 and 2), then click an empty cell; hovering shows the stone. Right-click a cell to place the other colour at once. The red disk is the well: nobody plays there. The gold dot marks the last stone, the darker outer ring of cells is the frontier, and green rings mark the frontier stones that currently score (frontier stones joined to the well by a path of their colour). Untick “Show highlights” to see only the board and stones; tick “Show coordinates” for cell names (letters name the slanting columns, numbers the rows).</p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <label class="f" title="Maximum thinking time per move for the Hard level, 1 to 60 seconds">Hard time (s) <input id="hardT" type="number" min="1" max="60" step="1" value="5"></label>
+  <select id="side" aria-label="Your side"></select>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+</div>
+<div class="bar" role="group" aria-label="Stone colour to place">
+  <span class="f">Place:</span>
+  <button class="ctl" id="pc1" aria-pressed="true" title="Key 1"><span class="dot" style="background:#1a1a1a"></span>Black stone</button>
+  <button class="ctl" id="pc2" aria-pressed="false" title="Key 2"><span class="dot" style="background:#f4f4f4"></span>White stone</button>
+</div>
+<div class="bar">
+  <label class="f"><input type="checkbox" id="showHL" checked> Show highlights</label>
+  <label class="f"><input type="checkbox" id="showCO"> Show coordinates</label>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span class="dot" style="background:#1a1a1a"></span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span class="dot" style="background:#f4f4f4"></span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="status" aria-live="polite"></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening moves <input id="simR" type="number" min="0" max="20" value="4"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+// the Hard level's thinking time comes from the "Hard time (s)" box: 1 to 60 seconds (an empty or invalid box means 5)
+function hardSecs(){var e=typeof document!=="undefined"&&document.getElementById("hardT"),v=e?parseFloat(e.value):5;if(!isFinite(v))v=5;return Math.max(1,Math.min(60,v))}
+function hardMs(){return hardSecs()*1000-300}   // 0.3 s kept back for drawing the move
+
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - The Well rules, hexhex-5 geometry, the well, the frontier, paths and scoring
+   2. ENGINE           - Monte Carlo tree search with RAVE (all-moves-as-first) statistics, simulations
+   3. INTERFACE        - SVG board (wood and Go stones), colour choice, click handling, controls
+   Board: hexhex of side 5 in axial coordinates (q,r), |q|,|r|,|q+r| <= 4; cell c indexes Q[c],R[c]. 61 cells.
+   The well is the centre cell WELL (never played); the frontier is the outer ring of 24 cells, RING in cyclic order.
+   Cells hold 0 empty, 1 Black, 2 White (3 marks the well). Black moves first; player P owns colour value P+1.
+   A move is {c: cell, v: colour value}. A state is {b, turn, n: stones on the board, w: -1 running, 0 Black wins,
+   1 White wins, 2 draw, mv: {to:[c], v, by}, ev}. Every stone is one history step; the game lasts exactly 60 moves.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var S=5,M=4,NN,NC,Q,R,NBL,IDX,WELL,WN,RING,FR,DQ=[1,0,-1,-1,0,1],DR=[0,1,1,0,-1,-1],SEEN,STK;
+var GAME={
+  title:"The Well",
+  subtitle:function(){return "Afonso Oliveira’s connection game (2026). Hexhex-5 board, 60 playable cells around the well. Stones of either colour may be played; join the well to as many separate stretches of the frontier as you can."},
+  sides:[{name:"Black",v:1},{name:"White",v:2}],
+  rules:[
+  {h:"Board",items:[
+    "A hexagonal board of hexagonal cells, 5 cells per side (61 cells). It starts empty.",
+    "The well is the centre cell, shown as a red disk; no stone may ever be placed on it.",
+    "The frontier is the outer ring of the board: its 24 cells.",
+    "A path is a group of connected stones of one colour in which at least one stone is next to the well and at least one stone is on the frontier."]},
+  {h:"Play",items:[
+    "Black moves first. On the first turn, Black must place a black stone (a stone of their own colour).",
+    "On every later turn, the player to move places one stone of either colour, black or white, on any empty cell.",
+    "Stones never move and are never removed. The game ends when the board is full, after 60 stones."]},
+  {h:"Scoring",items:[
+    "Each player scores with the stones of their own colour: Black with black stones, White with white stones.",
+    "Look only at a player’s frontier stones that belong to one of their paths. Those stones form one or more groups along the frontier (frontier stones next to each other belong to the same group). The player with more such groups wins.",
+    "If both have the same number of groups, the player with fewer stones of their own colour on the whole board wins. If that is equal too, the game is a draw.",
+    "Example from the rule sheet: Black has two scoring groups on the frontier and White has three, so White wins."]},
+  {h:"Strategy",items:[
+    "Placing the opponent’s colour is as strong as placing your own: an enemy stone can cut one of your paths, or fill the gap between two of the opponent’s scoring frontier groups and merge them into one.",
+    "Along the frontier the two colours alternate, so both players have the same number of frontier stretches when the board is full; what decides the game is how many of them each player joins to the well."]}],
+  stats:function(s,i){var sc=scores(s.b);return{big:sc.g[i],text:"· "+sc.k[i]+" stone"+(sc.k[i]===1?"":"s")+" · groups"}},
+  describe:function(s){return s.ev||""}
+};
+function build(){
+  Q=[];R=[];IDX={};var q,r,c,i,x,l;
+  for(r=-M;r<=M;r++)for(q=Math.max(-M,-M-r);q<=Math.min(M,M-r);q++){IDX[q+","+r]=Q.length;Q.push(q);R.push(r)}
+  NN=Q.length;NC=NN-1;NBL=[];FR=new Uint8Array(NN);
+  for(c=0;c<NN;c++){l=[];for(i=0;i<6;i++){x=id(Q[c]+DQ[i],R[c]+DR[i]);if(x>=0)l.push(x)}NBL[c]=l;
+    if(Math.max(Math.abs(Q[c]),Math.abs(R[c]),Math.abs(Q[c]+R[c]))===M)FR[c]=1}
+  WELL=id(0,0);WN=NBL[WELL].slice();
+  RING=[];for(c=0;c<NN;c++)if(FR[c])RING.push(c);
+  RING.sort(function(a,b){return Math.atan2(R[a]*.866,Q[a]+R[a]/2)-Math.atan2(R[b]*.866,Q[b]+R[b]/2)});
+  SEEN=new Uint8Array(NN);STK=new Int32Array(NN)}
+function id(q,r){var v=IDX[q+","+r];return v===undefined?-1:v}
+function cn(c){return String.fromCharCode(97+Q[c]+M)+(M-R[c]+1)}
+function cname(v){return v===1?"black":"white"}
+// mark in SEEN (bit v) every stone of colour v joined to the well
+function reach(b,v){
+  var t=0,i,c,L,y,h,bit=v;
+  for(i=0;i<6;i++){c=WN[i];if(b[c]===v&&!(SEEN[c]&bit)){SEEN[c]|=bit;STK[t++]=c}}
+  for(h=0;h<t;h++){L=NBL[STK[h]];for(i=0;i<L.length;i++){y=L[i];if(b[y]===v&&!(SEEN[y]&bit)){SEEN[y]|=bit;STK[t++]=y}}}}
+// scoring groups (runs of path stones along the frontier ring) and stone counts of both colours
+function scores(b){
+  SEEN.fill(0);reach(b,1);reach(b,2);
+  var g=[0,0],k=[0,0],i,c,p,v,n=RING.length;
+  for(c=0;c<NN;c++)if(b[c]===1)k[0]++;else if(b[c]===2)k[1]++;
+  for(v=1;v<=2;v++){var all=true;
+    for(i=0;i<n;i++){c=RING[i];p=RING[(i+n-1)%n];
+      var on=b[c]===v&&(SEEN[c]&v),pon=b[p]===v&&(SEEN[p]&v);
+      if(!on)all=false;else if(!pon)g[v-1]++}
+    if(all)g[v-1]=1}
+  return{g:g,k:k}}
+function scoring(b){SEEN.fill(0);reach(b,1);reach(b,2);var o=new Uint8Array(NN);for(var c=0;c<NN;c++)if(FR[c]&&b[c]&&b[c]<3&&(SEEN[c]&b[c]))o[c]=1;return o}
+// winner of a full board: 0 Black, 1 White, 2 draw
+function winner(b){var s=scores(b);
+  if(s.g[0]!==s.g[1])return s.g[0]>s.g[1]?0:1;
+  if(s.k[0]!==s.k[1])return s.k[0]<s.k[1]?0:1;
+  return 2}
+function newState(){var b=new Uint8Array(NN);b[WELL]=3;return{b:b,turn:0,n:0,w:-1,mv:null,ev:""}}
+function canPlace(s,c,v){return s.w<0&&c!==WELL&&!s.b[c]&&(s.n>0||v===s.turn+1)}
+function place(s,c,v){
+  var b=s.b.slice(),P=s.turn,ns;b[c]=v;
+  ns={b:b,turn:1-P,n:s.n+1,w:-1,mv:{to:[c],v:v,by:P},ev:GAME.sides[P].name+" placed a "+cname(v)+" stone on "+cn(c)+"."};
+  if(ns.n>=NC){var sc=scores(b),w=winner(b);ns.w=w;
+    ns.ev+=" The board is full. Scoring groups: Black "+sc.g[0]+", White "+sc.g[1]+"."+
+      (sc.g[0]===sc.g[1]?" Tied, so own stones count: Black "+sc.k[0]+", White "+sc.k[1]+".":"")+
+      (w===2?" The game is a draw.":" "+GAME.sides[w].name+" wins!")}
+  return ns}
+function legal(s){var o=[],c,v;if(s.w>=0)return o;for(c=0;c<NN;c++)for(v=1;v<=2;v++)if(canPlace(s,c,v))o.push({c:c,v:v});return o}
+
+/* ================================ 2. ENGINE ================================ */
+// Every finished game depends only on the final colour of each cell, so the all-moves-as-first statistic
+// "cell c ended up colour v" is exact in meaning whoever placed the stone; it is blended with the normal UCT value.
+var MC={K:400,C:.25};
+function Node(b,P,n){
+  this.P=P;this.N=0;var ms=[],c;
+  for(c=0;c<NN;c++)if(!b[c]){if(n>0||P===0)ms.push(2*c);if(n>0||P===1)ms.push(2*c+1)}
+  this.ms=ms;this.cN=new Float32Array(2*NN);this.cW=new Float32Array(2*NN);
+  this.aN=new Float32Array(2*NN);this.aW=new Float32Array(2*NN);this.kids={}}
+var PB=new Uint8Array(64),EMP=new Int32Array(64),PATH=[];
+function mcts(s,limitMs,limitIt){
+  var t0=Date.now(),root=new Node(s.b,s.turn,s.n),it=0,b=PB,i,j,k,m,node,n,P,ne,res,r,best,bv,ms,c,v,q,a,be,lg;
+  if(b.length!==NN)b=PB=new Uint8Array(NN);
+  while(true){
+    if((it&31)===0&&(limitMs&&Date.now()-t0>limitMs))break;
+    if(limitIt&&it>=limitIt)break;
+    it++;b.set(s.b);node=root;n=s.n;P=s.turn;PATH.length=0;
+    while(n<NC){
+      ms=node.ms;best=-1;bv=-1e9;lg=Math.log(node.N+1);
+      for(j=0;j<ms.length;j++){m=ms[j];var cn_=node.cN[m];
+        q=cn_?node.cW[m]/cn_:.5;a=node.aN[m]?node.aW[m]/node.aN[m]:.5;be=Math.sqrt(MC.K/(3*cn_+MC.K));
+        v=(1-be)*q+be*a+MC.C*Math.sqrt(lg/(cn_+1))+Math.random()*1e-6;
+        if(v>bv){bv=v;best=m}}
+      PATH.push(node,best);b[best>>1]=(best&1)+1;n++;P^=1;
+      if(node.kids[best])node=node.kids[best];
+      else{if(n<NC){var kid=new Node(b,P,n);node.kids[best]=kid;node=kid}break}}
+    // playout: fill every empty cell with a random colour
+    ne=0;for(c=0;c<NN;c++)if(!b[c])EMP[ne++]=c;
+    for(i=0;i<ne;i++)b[EMP[i]]=Math.random()<.5?1:2;
+    r=winner(b);res=r===2?.5:r===0?1:0;   // result for Black
+    if(n<NC||PATH.length===0||PATH[PATH.length-2]!==node)PATH.push(node,-1);
+    for(k=0;k<PATH.length;k+=2){node=PATH[k];m=PATH[k+1];var rw=node.P===0?res:1-res;node.N++;
+      if(m>=0){node.cN[m]++;node.cW[m]+=rw}
+      for(c=0;c<NN;c++)if(c!==WELL){j=2*c+b[c]-1;node.aN[j]++;node.aW[j]+=rw}}}
+  return{root:root,it:it}}
+function aiMove(s,lv){
+  if(s.w>=0)return null;
+  lv=lv||+$("level").value;
+  var t=lv===1?{ms:0,it:600}:lv===2?{ms:1500,it:0}:{ms:hardMs(),it:0},
+      R0=mcts(s,t.ms,t.it).root,ms=R0.ms,best=-1,bv=-1,j,m,v;
+  for(j=0;j<ms.length;j++){m=ms[j];v=R0.cN[m]+(lv===1?Math.random()*R0.cN[m]*.8:0)+Math.random()*1e-3;if(v>bv){bv=v;best=m}}
+  return place(s,best>>1,(best&1)+1)}
+var sim=null,LOCK=["mode","side","level","hardT","new","undo","redo","simN","simR","nFirst","nPrev","nNext","nLast","pc1","pc2"];
+function runSim(){   // computer vs computer, to look for first/second-player advantage
+  if(sim){sim.stop=true;return}
+  var me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
+      done=0,w=[0,0,0],g=newState(),lvName=$("level").options[$("level").selectedIndex].text,nm=GAME.sides.map(function(x){return x.name}),lv=+$("level").value;
+  LOCK.forEach(function(i){$(i).disabled=true});
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function finish(stopped){
+    sim=null;$("sim").textContent="Simulation";
+    ["mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";
+    var mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games at "+lvName+" level (computer vs computer), first "+RND+" moves random.\n"+
+      "First player ("+nm[0]+") won "+pc(w[0])+" ("+w[0]+" games, margin ±"+mg+" points at 95% confidence). Second player ("+nm[1]+") won "+pc(w[1])+" ("+w[1]+" games)."+(w[2]?" Draws: "+w[2]+".":"");
+    render()}
+  function stepSim(){
+    if(me.stop){finish(true);return}
+    var t0=Date.now(),ms,m;
+    while(Date.now()-t0<40){
+      if(g.w>=0){w[g.w]++;done++;g=newState();if(done>=TOTALG){finish(false);return}continue}
+      if(g.n<RND){ms=legal(g);m=ms[Math.floor(Math.random()*ms.length)];g=place(g,m.c,m.v)}
+      else g=aiMove(g,lv);
+      if(lv>1)break;   // one slow move per step keeps the page responsive
+    }
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG+" (move "+g.n+" of "+NC+")";
+    setTimeout(stepSim,0)}
+  stepSim()}
+
+/* =============================== 3. INTERFACE =============================== */
+var GEN=0,hist,redo=[],view=null,over,busy,note="",PC=1;   // view: null = live position, otherwise the index being reviewed; PC: colour to place
+var GOLD="#e0a800",GREEN="#2e9e4f",GRID="#6b4a22",HH=Math.sqrt(3)/2,HR=1/Math.sqrt(3),SR=.47;
+var GRAD=["gB","gW"],EDGE=["#000","#9aa0aa"];
+var DEFS='<defs><radialGradient id="gB" cx=".35" cy=".3" r=".75"><stop offset="0" stop-color="#6a6a6a"/><stop offset=".35" stop-color="#2a2a2a"/><stop offset="1" stop-color="#0a0a0a"/></radialGradient>'+
+  '<radialGradient id="gW" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#ffffff"/><stop offset=".55" stop-color="#eef0f4"/><stop offset="1" stop-color="#b9bec8"/></radialGradient>'+
+  '<radialGradient id="gR" cx=".35" cy=".3" r=".75"><stop offset="0" stop-color="#ff8a7a"/><stop offset=".4" stop-color="#d42a1e"/><stop offset="1" stop-color="#7a0c06"/></radialGradient>'+
+  '<linearGradient id="gWood" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#EDBE78"/><stop offset=".5" stop-color="#E6B26A"/><stop offset="1" stop-color="#DDA65C"/></linearGradient>'+
+  '<filter id="fGrain" x="0" y="0" width="1" height="1"><feTurbulence type="fractalNoise" baseFrequency=".9 .035" numOctaves="2" seed="7"/><feColorMatrix values="0 0 0 0 .45  0 0 0 0 .28  0 0 0 0 .1  0 0 0 .55 -.18"/><feComposite in2="SourceGraphic" operator="in"/></filter>'+
+  '<filter id="fSh" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx=".05" dy=".07" stdDeviation=".05" flood-color="#000" flood-opacity=".4"/></filter></defs>';
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}   // every position, including those that can still be redone
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";render()}
+// Undo/Redo while reviewing: leave review and play on from the reviewed position (in computer mode, from the nearest position where it is the human's turn)
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if($("mode").value==="ai"){j=k;while(j>=0&&j<Ln.length&&Ln[j].w<0&&Ln[j].turn!==+$("side").value)j+=dir;if(j>=0&&j<Ln.length)k=j}
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";over=false;resetPC();render();maybeAI()}
+function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").value}
+function resetPC(){PC=cur().turn+1}
+function start(){
+  GEN++;build();
+  $("gsub").textContent=GAME.subtitle();
+  hist=[newState()];redo=[];view=null;note="";$("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;resetPC();
+  render();maybeAI()}
+function px(q,r){return q+r/2}
+function py(r){return r*HH}
+function X(c){return px(Q[c],R[c])}
+function Y(c){return py(R[c])}
+function f3(v){return Math.round(v*1000)/1000}
+function hexPts(x,y,r){var p=[],i,a;for(i=0;i<6;i++){a=Math.PI/180*(60*i-30);p.push(f3(x+r*Math.cos(a))+","+f3(y+r*Math.sin(a)))}return p.join(" ")}
+function stone(c,v,extra){return'<circle cx="'+f3(X(c))+'" cy="'+f3(Y(c))+'" r="'+SR+'" fill="url(#'+GRAD[v-1]+')" stroke="'+EDGE[v-1]+'" stroke-width=".02" filter="url(#fSh)" pointer-events="none"'+(extra||"")+'/>'}
+function render(){
+  var br=browsing(),s=shown(),g=[],P=s.turn,c,i,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,mv=s.mv,
+      HL=$("showHL").checked,CO=$("showCO").checked,mg=CO?.95:.3,x0=-M-.5-mg,y0=-M*HH-HR-mg,W2=2*M+1+2*mg,H2=2*M*HH+2*HR+2*mg,canAct,st,names=GAME.sides.map(function(x){return x.name});
+  over=s.w>=0;
+  canAct=!br&&!over&&humanTurn()&&!lock;
+  g.push('<svg viewBox="'+f3(x0)+' '+f3(y0)+' '+f3(W2)+' '+f3(H2)+'" role="img" aria-label="The Well board" font-family="system-ui,sans-serif">'+DEFS);
+  g.push('<rect x="'+f3(x0)+'" y="'+f3(y0)+'" width="'+f3(W2)+'" height="'+f3(H2)+'" rx=".2" fill="url(#gWood)" pointer-events="none"/>');
+  g.push('<rect x="'+f3(x0)+'" y="'+f3(y0)+'" width="'+f3(W2)+'" height="'+f3(H2)+'" rx=".2" fill="#fff" filter="url(#fGrain)" pointer-events="none"/>');
+  if(HL){var fr=[];for(c=0;c<NN;c++)if(FR[c])fr.push('M'+hexPts(X(c),Y(c),HR).replace(/ /g,"L")+"Z");
+    g.push('<path d="'+fr.join("")+'" fill="'+GRID+'" fill-opacity=".13" pointer-events="none"/>')}
+  var cells=[];for(c=0;c<NN;c++)cells.push('M'+hexPts(X(c),Y(c),HR).replace(/ /g,"L")+"Z");
+  g.push('<path d="'+cells.join("")+'" fill="none" stroke="'+GRID+'" stroke-width=".035" stroke-linejoin="round" pointer-events="none"/>');
+  if(CO)(function(){var tx=function(x,y,t){g.push('<text x="'+f3(x)+'" y="'+f3(y)+'" font-size=".34" text-anchor="middle" dominant-baseline="central" fill="'+GRID+'" pointer-events="none">'+t+'</text>')},q,r,o=1.05;
+    for(q=-M;q<=M;q++){r=Math.min(M,M-q);tx(px(q,r)+.5*o,py(r)+HH*o,String.fromCharCode(97+q+M))}
+    for(r=-M;r<=M;r++){q=Math.max(-M,-M-r);tx(px(q,r)-o,py(r),M-r+1)}})();
+  // the well
+  g.push('<circle cx="'+f3(X(WELL))+'" cy="'+f3(Y(WELL))+'" r="'+SR+'" fill="url(#gR)" stroke="#5a0703" stroke-width=".02" filter="url(#fSh)" pointer-events="none"/>');
+  for(c=0;c<NN;c++)if(s.b[c]===1||s.b[c]===2)g.push(stone(c,s.b[c]));
+  if(HL){
+    var sc=scoring(s.b);
+    for(c=0;c<NN;c++)if(sc[c])g.push('<circle cx="'+f3(X(c))+'" cy="'+f3(Y(c))+'" r=".34" fill="none" stroke="'+GREEN+'" stroke-width=".07" pointer-events="none"/>');
+    if(mv)mv.to.forEach(function(c){g.push('<circle cx="'+f3(X(c))+'" cy="'+f3(Y(c))+'" r=".12" fill="'+GOLD+'" stroke="#5a4500" stroke-width=".02" pointer-events="none"/>')})}
+  // click targets (with a hover preview of the stone on empty cells)
+  var pv=canAct&&s.n===0?P+1:PC;
+  for(c=0;c<NN;c++){if(c===WELL)continue;
+    var ok=canAct&&canPlace(s,c,pv);
+    g.push('<g'+(ok?' class="sl"':'')+' data-i="'+c+'">'+(ok&&HL?'<circle class="pv" cx="'+f3(X(c))+'" cy="'+f3(Y(c))+'" r=".44" fill="url(#'+GRAD[pv-1]+')" fill-opacity=".7" stroke="#e0491b" stroke-width=".06" stroke-dasharray=".12 .08" pointer-events="none"/>':'')+
+      '<polygon points="'+hexPts(X(c),Y(c),HR)+'" fill="#000" fill-opacity="0"/></g>')}
+  g.push('</svg>');
+  $("board").innerHTML=g.join("");
+  for(i=0;i<2;i++){var t=GAME.stats(s,i);$("s"+i).textContent=t.big;$("d"+i).textContent=t.text;
+    $("p"+i).className="pl"+(!over&&s.turn===i?" on":"")+(over&&s.w===i?" on":"")}
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)st=s.w===2?"Game over: draw.":"Game over: "+names[s.w]+" wins.";
+  else if(!humanTurn())st=names[P]+" to move (computer thinking…)";
+  else if(s.n===0)st=names[P]+" to move: place the first stone, which must be black.";
+  else st=names[P]+" to move: place a black or a white stone (now placing "+cname(PC)+").";
+  $("status").textContent=st;
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT;
+  for(i=1;i<=2;i++){$("pc"+i).setAttribute("aria-pressed",String((canAct&&s.n===0?P+1:PC)===i));$("pc"+i).disabled=!!sim||!canAct||s.n===0}}
+function play(ns){hist.push(ns);redo=[];note="";resetPC();render();maybeAI()}
+function click(i,other){
+  if(over||busy||sim||browsing()||!humanTurn())return;
+  var s=cur(),v=other?3-PC:PC;note="";
+  if(s.n===0&&v!==s.turn+1){if(other){note="The first stone of the game must be black.";render();return}v=s.turn+1}
+  if(s.b[i])note="That cell is already taken.";
+  else if(canPlace(s,i,v)){play(place(s,i,v));return}
+  render()}
+function maybeAI(){
+  if(over||sim||browsing()||$("mode").value!=="ai"||cur().turn===+$("side").value)return;
+  busy=true;render();var gen=GEN;
+  setTimeout(function(){
+    if(gen!==GEN)return;   // a new game was started meanwhile
+    var c=cur(),ns=aiMove(c);busy=false;
+    if(ns){hist.push(ns);redo=[]}
+    resetPC();render();maybeAI()},60)}
+function setPC(v){var s=cur();if(sim||busy||browsing()||over||s.n===0||!humanTurn())return;PC=v;render()}
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+function li(x){return"<li>"+x+"</li>"}
+$("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+$("side").innerHTML=GAME.sides.map(function(x,i){return'<option value="'+i+'">You are '+x.name+(i?"":" (first)")+'</option>'}).join("");
+for(var i=0;i<2;i++)$("n"+i).textContent=GAME.sides[i].name;
+$("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"),false)};
+$("board").oncontextmenu=function(e){var t=e.target.closest("[data-i]");if(t){e.preventDefault();click(+t.getAttribute("data-i"),true)}};
+$("pc1").onclick=function(){setPC(1)};$("pc2").onclick=function(){setPC(2)};
+document.addEventListener("keydown",function(e){
+  if(e.ctrlKey||e.metaKey||e.altKey||/^(INPUT|SELECT|TEXTAREA)$/.test((e.target||{}).tagName||""))return;
+  if(e.key==="1")setPC(1);else if(e.key==="2")setPC(2)});
+$("new").onclick=start;$("sim").onclick=runSim;$("showHL").onchange=$("showCO").onchange=render;
+$("mode").onchange=$("side").onchange=start;
+function aiSide(){return $("mode").value==="ai"&&cur().turn!==+$("side").value}
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  hist.push(redo.pop());
+  while(redo.length&&aiSide())hist.push(redo.pop());
+  note="";resetPC();render()};
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;note="";resetPC();render();maybeAI()};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+start();
+})();
+
+document.getElementById("hardT").onchange=function(){this.value=hardSecs()};
+</script>
+</body>
+</html>
