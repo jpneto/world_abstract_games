@@ -59,6 +59,7 @@ details li{margin:4px 0}
 <aside class="right">
 <div class="bar">
   <select id="size" aria-label="Board size"><option value="5" selected>25 blue stones · 76 points</option><option value="6">30 blue stones · 106 points</option><option value="7">35 blue stones · 141 points</option><option value="8">40 blue stones · 181 points</option><option value="9">45 blue stones · 226 points</option></select>
+  <select id="vr" aria-label="Variant"><option value="0" selected>Bluestone</option><option value="1">Bluestar (variant)</option></select>
   <select id="tie" aria-label="Tie rule"><option value="0" selected>A tie is a draw</option><option value="1">A tie: second player wins</option><option value="2">A tie: first to pass wins</option></select>
 </div>
 <div class="bar">
@@ -126,11 +127,11 @@ function hardMs(){return hardSecs()*1000-300}   // 0.3 s kept back for drawing t
 var $=function(i){return document.getElementById(i)};
 
 /* ============================ 1. GAME DEFINITION ============================ */
-var RELAX=150,K=5,NB,NN,RG,RI,NO,NA,BLA,BLB,PER,PX,PY,BX,BY,CAP,TIE=0,
+var RELAX=150,VAR=0,K=5,NB,NN,RG,RI,NO,NA,BLA,BLB,PER,PX,PY,BX,BY,CAP,TIE=0,
     QU,VS,STP=1,BST,BSTP=1,CLB,CBL,GLB;
 var GAME={
   title:"Bluestone",
-  subtitle:function(){return "Craig Duncan’s connection game (2025). Pentagonal board with "+NB+" blue stones and "+NN+" points. Yellow moves first. "+["A tie is a draw.","A tie goes to the second player (Red).","A tie goes to the player who passed first."][TIE]},
+  subtitle:function(){return (VAR?"Bluestar, Craig Duncan’s 2026 variant of his connection game Bluestone (2025): no captures, groups score blue stones minus 2, highest total wins. ":"Craig Duncan’s connection game (2025). ")+"Pentagonal board with "+NB+" blue stones and "+NN+" points. Yellow moves first. "+["A tie is a draw.","A tie goes to the second player (Red).","A tie goes to the player who passed first."][TIE]},
   sides:[{name:"Yellow",fill:"#D9A520",edge:"#7a5a0c",text:"#3d2c05"},{name:"Red",fill:"#7E1F35",edge:"#3d0b18",text:"#fbe9ec"}],
   rules:function(){return[
   {h:"Board",items:[
@@ -150,8 +151,14 @@ var GAME={
     "The game ends when both players pass in a row, or when the board is full.",
     "The player with the highest scoring single group wins. If those are equal, compare the second highest groups, then the third, and so on, until the tie is broken (a player who has run out of groups counts 0). The sum of the scores does not matter.",
     "With an odd number of blue stones a full tie is not expected; with 30 or 40 it can happen. Tie rule (selector above): a draw; the second player (Red) wins; or the player who passed first in the game wins (if the board filled up with no pass, the player who could not move next counts as passing first).",
-    "This page also ends a game after "+CAP+" turns, scoring it as it stands."]}]},
+    "This page also ends a game after "+CAP+" turns, scoring it as it stands."]},
+  {h:"Variant: Bluestar (Craig Duncan, 2026)",items:[
+    "Same board and placement rules (one stone on Yellow’s first turn, then two per turn, the second not joining the first one’s group).",
+    "Once placed, a stone is never moved or removed: there are no captures, so any empty point may be played.",
+    "Play continues until the board is full or both players pass in succession. Then all groups that touch no blue stone are removed.",
+    "Each remaining group scores the number of blue stones it touches minus 2 (so a group touching one blue stone scores −1, two scores 0). Each player sums their group scores; the highest total wins. An equal total is settled by the tie rule selector."]}]},
   stats:function(s,i){var S=s.S,L=S.w>=0?S.sc[i]:groupScores(S.o,i+1);
+    if(VAR)return{big:starTot(L),text:"groups "+(L.length?L.slice(0,4).map(function(b){return b-2}).join(" · ")+(L.length>4?" …":""):"–")};
     return{big:L.length?L[0]:0,text:"groups "+(L.length?L.slice(0,4).join(" · ")+(L.length>4?" …":""):"–")}},
   describe:function(s){return s.ev||""}
 };
@@ -210,7 +217,7 @@ function flood(o,x,bar,cap){
 // (o is then left changed; callers work on copies) if the stone's own group could not reach 4 blue stones
 function put(o,x,v,rm){
   var e=3-v,k,y,t,h;
-  o[x]=v;
+  o[x]=v;if(VAR)return true;   // Bluestar: no captures
   for(k=NO[x];k<NO[x+1];k++){y=NA[k];if(o[y]!==e)continue;
     t=flood(o,y,v,4);
     if(t>0)for(h=0;h<t;h++)if(o[QU[h]]===e){o[QU[h]]=0;if(rm)rm.push(QU[h])}}
@@ -224,12 +231,13 @@ function labelNE(o,bar){
   return n}
 // can colour v place a single stone at x?
 function canPut(o,x,v){
-  if(o[x])return false;
+  if(o[x])return false;if(VAR)return true;
   labelNE(o,3-v);if(CBL[CLB[x]]>=4)return true;
   var q=o.slice();return put(q,x,v,null)}
 // all legal points for colour v (fills out, returns count)
 function legalPts(o,v,out){
-  var n=0,c,q;labelNE(o,3-v);
+  var n=0,c,q;if(VAR){for(c=0;c<NN;c++)if(!o[c])out[n++]=c;return n}
+  labelNE(o,3-v);
   for(c=0;c<NN;c++){if(o[c])continue;
     if(CBL[CLB[c]]>=4)out[n++]=c;
     else{q=o.slice();if(put(q,c,v,null))out[n++]=c}}
@@ -260,8 +268,9 @@ function cmpLists(A,B){for(var i=0;i<Math.max(A.length,B.length);i++){var a=A[i]
 function NewS(){return{o:new Int8Array(NN),t:0,p:0,ps:0,fp:-1,w:-1,sc:null,why:"",cmp:null}}
 function cloneS(S){return{o:S.o.slice(),t:S.t,p:S.p,ps:S.ps,fp:S.fp,w:-1,sc:null,why:"",cmp:null}}
 function full(o){for(var c=0;c<NN;c++)if(!o[c])return false;return true}
+function starTot(L){var s=0;for(var i=0;i<L.length;i++)s+=L[i]-2;return s}
 function finish(S,why){
-  var a=groupScores(S.o,1),b=groupScores(S.o,2),r=cmpLists(a,b);
+  var a=groupScores(S.o,1),b=groupScores(S.o,2),r=VAR?{d:starTot(a)-starTot(b),i:0}:cmpLists(a,b);
   S.sc=[a,b];S.why=why;S.cmp=r;
   if(why==="full"&&S.fp<0)S.fp=S.p;
   S.w=r.d>0?0:r.d<0?1:TIE===0?2:TIE===1?1:(S.fp>=0?S.fp:2)}
@@ -278,6 +287,8 @@ function resultText(S){
   var nm=GAME.sides.map(function(x){return x.name}),a=S.sc[0],b=S.sc[1],r=S.cmp,
       how=S.why==="pass"?"Both players passed":S.why==="full"?"The board is full":"The game reached "+CAP+" turns",
       ls=function(L){return L.length?L.join(", "):"none"},t;
+  if(VAR){t="Game over: "+how+". Groups touching no blue stone are removed. Group scores (blue stones − 2): Yellow "+ls(a.map(function(x){return x-2}))+" = "+starTot(a)+"; Red "+ls(b.map(function(x){return x-2}))+" = "+starTot(b)+". ";
+    return t+(r.d!==0?nm[r.d>0?0:1]+" wins.":S.w===2?"Equal totals: the game is a draw.":"Equal totals: "+nm[S.w]+" wins the tie"+(TIE===1?" as the second player.":", having passed first."))}
   t="Game over: "+how+". Group scores: Yellow "+ls(a)+"; Red "+ls(b)+". ";
   if(r.d!==0){var wi=r.d>0?0:1,rk=ORD[r.i]||("number "+(r.i+1));
     t+=nm[wi]+" wins"+(r.i===0?" with the highest group ("+Math.max(a[0]||0,b[0]||0)+" to "+Math.min(a[0]||0,b[0]||0)+").":" on the "+rk+" group ("+(r.d>0?(a[r.i]||0)+" to "+(b[r.i]||0):(b[r.i]||0)+" to "+(a[r.i]||0))+").")}
@@ -326,6 +337,7 @@ function sideVal(o,v){
     VS[c]=mk;QU[0]=c;t=1;
     for(h=0;h<t;h++){u=QU[h];for(k=NO[u];k<NO[u+1];k++){e=NA[k];if(VS[e]!==mk&&(o[e]===v||(!o[e]&&OW[e]===v))){VS[e]=mk;QU[t++]=e}}}
     sc=bluesOf(t);if(sc)L.push(sc)}
+  if(VAR)return starTot(L)+.6*starTot(groupScores(o,v));
   return listVal(L)+.6*listVal(groupScores(o,v))}
 function evalFor(o,me){
   var c;dists(o,1,DA);dists(o,2,DB2);
@@ -393,7 +405,7 @@ function aiTurn(st){
   }catch(e){if(e!==ABORT)throw e}
   TL=0;
   return best.pts}
-var sim=null,LOCK=["size","tie","mode","side","level","hardT","new","undo","redo","cancel","pass","simN","simR","nFirst","nPrev","nNext","nLast"];
+var sim=null,LOCK=["size","vr","tie","mode","side","level","hardT","new","undo","redo","cancel","pass","simN","simR","nFirst","nPrev","nNext","nLast"];
 function runSim(){   // computer vs computer, to look for first/second-player advantage
   if(sim){sim.stop=true;return}
   var me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?2:+$("simR").value)),
@@ -403,11 +415,11 @@ function runSim(){   // computer vs computer, to look for first/second-player ad
   $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
   function fin(stopped){
     sim=null;$("sim").textContent="Simulation";
-    ["size","tie","mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
+    ["size","vr","tie","mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
     $("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";
     var mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
     var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
-    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games with "+NB+" blue stones at "+lvName+" level (computer vs computer), first "+RND+" turns random.\n"+
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games of "+(VAR?"Bluestar":"Bluestone")+" with "+NB+" blue stones at "+lvName+" level (computer vs computer), first "+RND+" turns random.\n"+
       nm[0]+" (moves first) won "+pc(w[0])+" ("+w[0]+" games, margin ±"+mg+" points at 95% confidence). "+nm[1]+" won "+pc(w[1])+" ("+w[1]+" games)."+(w[2]?" Draws: "+w[2]+".":"")+(ties?" Full ties (settled by the tie rule): "+ties+".":"")+
       " Average length: "+(done?(len/done).toFixed(1):"n/a")+" turns.";
     render()}
@@ -448,11 +460,11 @@ function unlock(dir){
   hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;clearPend();note="";over=false;render();maybeAI()}
 function humanTurn(){return $("mode").value==="2p"||cur().S.p===+$("side").value}
 function start(){
-  TIE=+$("tie").value;build(+$("size").value);
+  TIE=+$("tie").value;VAR=+$("vr").value;build(+$("size").value);
   $("gsub").textContent=GAME.subtitle();
   $("rules").innerHTML=GAME.rules().map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
   $("legend").textContent="Click an empty point to place a stone, then a second point for the second stone (click the first again, or Cancel stone, to take it back). Points are named by ring (a is the centre, then b, c, … outwards, lettered along the top line) and by number clockwise from the top in each ring; blue stones are numbered 1 to "+NB+" clockwise from the top. "+
-    "The small number on a stone is its group’s score (blue stones touched). The gold ring marks the stones of the last turn, dashed red circles mark stones captured in the last turn, and after your first stone small red crosses mark the points the second stone may not take (they would join the first stone’s group). Untick “Show highlights” to hide these markers, and “Show coordinates” to hide the ring letters and blue stone numbers.";
+    "The small number on a stone is its group’s score (blue stones touched; in Bluestar, blue stones touched minus 2). The gold ring marks the stones of the last turn, dashed red circles mark stones captured in the last turn, and after your first stone small red crosses mark the points the second stone may not take (they would join the first stone’s group). Untick “Show highlights” to hide these markers, and “Show coordinates” to hide the ring letters and blue stone numbers.";
   hist=[newState()];redo=[];view=null;clearPend();note="";$("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
   render();maybeAI()}
 function f3(v){return Math.round(v*1000)/1000}
@@ -495,7 +507,7 @@ function render(){
       VS[c]=mk;QU[0]=c;t=1;best=c;
       for(h=0;h<t;h++){a=QU[h];if(a<best)best=a;for(k=NO[a];k<NO[a+1];k++){e=NA[k];if(o[e]===v&&VS[e]!==mk){VS[e]=mk;QU[t++]=e}}}
       var scv=bluesOf(t);
-      if(scv)g.push('<text x="'+f3(PX[best])+'" y="'+f3(PY[best]+.01)+'" font-size=".3" font-weight="700" text-anchor="middle" dominant-baseline="central" fill="'+sd[v-1].text+'" pointer-events="none">'+scv+'</text>')}
+      if(scv)g.push('<text x="'+f3(PX[best])+'" y="'+f3(PY[best]+.01)+'" font-size=".3" font-weight="700" text-anchor="middle" dominant-baseline="central" fill="'+sd[v-1].text+'" pointer-events="none">'+(VAR?String(scv-2).replace("-","−"):scv)+'</text>')}
     s.rm.forEach(function(c){if(!o[c])g.push('<circle cx="'+f3(PX[c])+'" cy="'+f3(PY[c])+'" r=".3" fill="none" stroke="'+RED+'" stroke-opacity=".85" stroke-width=".05" stroke-dasharray=".1 .07" pointer-events="none"/>')});
     if(s.mv&&!(pend>=0&&!br))s.mv.pts.forEach(function(c){if(o[c])g.push('<circle cx="'+f3(PX[c])+'" cy="'+f3(PY[c])+'" r=".45" fill="none" stroke="'+GOLD+'" stroke-width=".075" pointer-events="none"/>')})}
   g.push('</svg>');
@@ -553,7 +565,7 @@ $("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.
 $("cancel").onclick=function(){clearPend();note="";render()};
 $("pass").onclick=function(){if(!over&&!busy&&!sim&&!browsing()&&humanTurn()&&pend<0)play([])};
 $("new").onclick=start;$("sim").onclick=runSim;$("showHL").onchange=$("showCO").onchange=render;
-$("mode").onchange=$("side").onchange=$("size").onchange=$("tie").onchange=start;
+$("mode").onchange=$("side").onchange=$("size").onchange=$("tie").onchange=$("vr").onchange=start;
 // Undo: a pending first stone, else one turn in two-player mode; otherwise back to the start of your previous turn
 $("undo").onclick=function(){
   if(busy||sim)return;
