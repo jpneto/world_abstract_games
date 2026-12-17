@@ -251,7 +251,7 @@ function tower2diag(back,boardstr) {
 }
 
 function towergv2diag(back,boardstr) {  //jpn note: to use in the WAG website
-   tower2diagp(back, boardstr,"tower2diag/");
+   tower2diagp(back, boardstr,"diagrams/");
 }
 
 //*************************************************

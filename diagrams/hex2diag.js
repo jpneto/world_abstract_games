@@ -228,7 +228,7 @@ function hex2diag(boardstr) {
 }
 
 function hexgv2diag(boardstr) {  //jpn note: to use in the WGA website
-	hex2diagp(boardstr,"hex2diag/");
+	hex2diagp(boardstr,"diagrams/");
 }
 
 function hex2diagp(boardstr,gifpath) {

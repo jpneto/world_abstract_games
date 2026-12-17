@@ -213,7 +213,7 @@ function board2diag(boardstr) {
 }
 
 function boardgv2diag(boardstr) {  //jpn note: to use in the WGA website
-	board2diagp(boardstr,"board2diag/");
+	board2diagp(boardstr,"diagrams/");
 }
 
 function board2diagp(boardstr,gifpath) {
