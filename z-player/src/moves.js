@@ -52,6 +52,27 @@ ZRFModule('moves', function (ZRF) {
     }
     const goalPositions = collectGoalPositions(model, board);
 
+    // Direction steps, per player: STEP.get(player)[d][pos] is the position one
+    // step from pos in direction number d as that player sees it (symmetry
+    // already applied), or -1; BACK is the same for "opposite". Making these
+    // tables once turns every step of every rule into a single array read.
+    const STEP = new Map(), BACK = new Map();
+    function tablesFor(player) {
+      let s = STEP.get(player);
+      if (!s) {
+        const none = new Int32Array(board.size).fill(-1);
+        const mapped = board.directions.map((d) => board.dirIndex.get(board.mapDirection(d, player)));
+        s = mapped.map((m) => (m === undefined ? none : Int32Array.from(board.links[m])));
+        STEP.set(player, s);
+        BACK.set(player, mapped.map((m) => (m === undefined ? none : Int32Array.from(board.reverse[m]))));
+      }
+      return s;
+    }
+    const dirNumber = (name) => board.dirIndex.get(name);
+    // Flags live in maps that are only made when a rule uses them.
+    const flagsOf = (ctx) => ctx.flags || (ctx.flags = new Map());
+    const posFlagsOf = (ctx) => ctx.posFlags || (ctx.posFlags = new Map());
+
     // ---------------------------------------------------------------------
     // Compiling rules
     // ---------------------------------------------------------------------
@@ -64,9 +85,13 @@ ZRFModule('moves', function (ZRF) {
     // Returns (ctx) => pos or -1.
     function posArg(node) {
       if (node === undefined) return (ctx) => ctx.cur;
-      if (isDirection(node)) return (ctx) => board.step(ctx.cur, node, ctx.player);
+      if (isDirection(node)) { const d = dirNumber(node); return (ctx) => (ctx.cur < 0 ? -1 : ctx.L[d][ctx.cur]); }
       if (isPosition(node)) { const i = board.index(String(node)); return () => i; }
-      if (isList(node) && head(node) === 'opposite') { const d = node[1]; return (ctx) => board.opposite(ctx.cur, d, ctx.player); }
+      if (isList(node) && head(node) === 'opposite') {
+        const d = dirNumber(String(node[1]));
+        if (d === undefined) return () => -1;
+        return (ctx) => (ctx.cur < 0 ? -1 : ctx.R[d][ctx.cur]);
+      }
       warn('unknown position or direction "' + P.toText(node) + '"');
       return () => -1;
     }
@@ -114,15 +139,16 @@ ZRFModule('moves', function (ZRF) {
         }
         case 'set-flag': {
           const name = String(args[0]); const c = compileCond(args[1]);
-          return (ctx) => { ctx.flags.set(name, c(ctx)); return true; };
+          return (ctx) => { flagsOf(ctx).set(name, c(ctx)); return true; };
         }
         case 'set-position-flag': {
           const name = String(args[0]); const c = compileCond(args[1]); const where = posArg(args[2]);
           return (ctx) => {
             const p = where(ctx);
             if (p < 0) return true;
-            let set = ctx.posFlags.get(name);
-            if (!set) { set = new Set(); ctx.posFlags.set(name, set); }
+            const pf = posFlagsOf(ctx);
+            let set = pf.get(name);
+            if (!set) { set = new Set(); pf.set(name, set); }
             if (c(ctx)) set.add(p); else set.delete(p);
             return true;
           };
@@ -178,7 +204,9 @@ ZRFModule('moves', function (ZRF) {
         }
         case 'opposite': {
           const dir = args[0];
-          return (ctx) => { const p = board.opposite(ctx.cur, dir, ctx.player); if (p < 0) return false; ctx.cur = p; return true; };
+          const d = dirNumber(String(dir));
+          if (d === undefined) return () => false;
+          return (ctx) => { const c = ctx.cur; if (c < 0) return false; const p = ctx.R[d][c]; if (p < 0) return false; ctx.cur = p; return true; };
         }
         default:
           if (ADD_KINDS.has(h)) {
@@ -219,7 +247,8 @@ ZRFModule('moves', function (ZRF) {
         case 'else': return () => true;
       }
       if (isDirection(s)) {
-        return (ctx) => { const p = board.step(ctx.cur, s, ctx.player); if (p < 0) return false; ctx.cur = p; return true; };
+        const d = dirNumber(s);
+        return (ctx) => { const c = ctx.cur; if (c < 0) return false; const p = ctx.L[d][c]; if (p < 0) return false; ctx.cur = p; return true; };
       }
       if (isPosition(s)) { const i = board.index(s); return (ctx) => { ctx.cur = i; return true; }; }
       warn('unknown instruction "' + s + '"');
@@ -228,6 +257,8 @@ ZRFModule('moves', function (ZRF) {
 
     // add / add-copy / add-partial / add-copy-partial, with optional promotion
     // piece types and (for partials) a move type for the continuation.
+    const NONE = Object.freeze([]);
+    const NO_PROMOTION = [null];
     function addOp(kind, promote, extra) {
       const copy = kind.indexOf('copy') >= 0;
       const partial = kind.indexOf('partial') >= 0;
@@ -241,15 +272,17 @@ ZRFModule('moves', function (ZRF) {
           if (!ctx.state.cells[ctx.from] && !ctx.cascades.some((c) => c.to === ctx.from)) { reset(ctx); return true; }
           main = { from: ctx.from, to, drop: null, copy, promote: null };
         }
-        const types = promote.length ? promote : [null];
-        for (const t of types) {
-          const m = Object.assign({}, main, { promote: t });
+        // Moves are never changed once made, so empty lists can be shared.
+        const effects = ctx.effects.length ? ctx.effects.slice() : NONE;
+        const captures = ctx.captures.length ? ctx.captures.slice() : NONE;
+        const types = promote.length ? promote : NO_PROMOTION;
+        for (let i = 0; i < types.length; i++) {
+          const m = i === 0 && types[0] === null ? main : Object.assign({}, main, { promote: types[i] });
           emit(ctx, {
             player: ctx.player, pieceType: ctx.pieceType, moveType: ctx.moveType,
             partial, partialType,
-            movements: ctx.cascades.concat([m]),
-            effects: ctx.effects.slice(),
-            captures: ctx.captures.slice(),
+            movements: ctx.cascades.length ? ctx.cascades.concat([m]) : [m],
+            effects, captures,
           });
           if (ctx.halt) return false;
         }
@@ -261,8 +294,8 @@ ZRFModule('moves', function (ZRF) {
     // After an add: changes and captures are cleared; "from" goes back to the
     // piece's square, or to where the last cascade left it while cascades are kept.
     function reset(ctx) {
-      ctx.effects = [];
-      ctx.captures = [];
+      if (ctx.effects.length) ctx.effects = [];
+      if (ctx.captures.length) ctx.captures = [];
       if (model.options['discard cascades'] === true) { ctx.cascades = []; ctx.baseFrom = ctx.startFrom; }
       ctx.from = ctx.baseFrom;
       ctx.to = -1;
@@ -287,8 +320,8 @@ ZRFModule('moves', function (ZRF) {
       if (h === 'not') { const c = compileCond(args[0]); return (ctx) => !c(ctx); }
       if (h === 'and') { const cs = args.map(compileCond); return (ctx) => cs.every((c) => c(ctx)); }
       if (h === 'or') { const cs = args.map(compileCond); return (ctx) => cs.some((c) => c(ctx)); }
-      if (h === 'flag?') { const f = String(args[0]); return (ctx) => ctx.flags.get(f) === true; }
-      if (h === 'not-flag?') { const f = String(args[0]); return (ctx) => ctx.flags.get(f) !== true; }
+      if (h === 'flag?') { const f = String(args[0]); return (ctx) => !!ctx.flags && ctx.flags.get(f) === true; }
+      if (h === 'not-flag?') { const f = String(args[0]); return (ctx) => !ctx.flags || ctx.flags.get(f) !== true; }
       if (h) return compilePosCond(h, args);
       warn('odd condition ' + P.toText(node));
       return () => false;
@@ -347,7 +380,7 @@ ZRFModule('moves', function (ZRF) {
         }
         case 'position-flag?': {
           const f = String(args[0]); const w = posArg(args[1]);
-          return (ctx) => { const s = ctx.posFlags.get(f); return !!s && s.has(w(ctx)); };
+          return (ctx) => { const s = ctx.posFlags && ctx.posFlags.get(f); return !!s && s.has(w(ctx)); };
         }
         case 'attacked?': case 'defended?': {
           let moveType = null, whereNode;
@@ -398,7 +431,8 @@ ZRFModule('moves', function (ZRF) {
       return {
         state, player, pieceType, moveType, isDrop, depth: depth || 0,
         cur: start, from, startFrom: from, baseFrom: from, to: -1, mark: start,
-        flags: new Map(), posFlags: new Map(), effects: [], captures: [], cascades: [],
+        flags: null, posFlags: null, effects: [], captures: [], cascades: [],
+        L: tablesFor(player), R: BACK.get(player),
         sink, halt: false, steps: 0,
       };
     }

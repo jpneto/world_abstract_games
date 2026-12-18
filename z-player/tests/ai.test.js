@@ -68,4 +68,63 @@
     const src = ZRFModule.source(['parser', 'model', 'board', 'moves', 'game', 'ai']);
     eq(['parser', 'model', 'board', 'moves', 'game', 'ai'].every((n) => src.indexOf('/* ' + n + ' */') >= 0), true);
   });
+
+  // A 4x4 connection game: White joins rows 1 and 4, Black columns a and d.
+  const CONNECT = `(piece (name S) (image White "s" Black "s") (drops ((verify empty?) add)))
+    (board-setup (White (S off 16)) (Black (S off 16)))
+    (win-condition (White) (absolute-config S (top)))`;
+  const ZONES = `(zone (name top) (players White) (positions a4 b4 c4 d4)) (zone (name bottom) (players White) (positions a1 b1 c1 d1))
+           (zone (name left) (players Black) (positions a1 a2 a3 a4)) (zone (name right) (players Black) (positions d1 d2 d3 d4))`;
+  async function setupConnect() {
+    const board = BOARD.replace(/\)$/, ' ' + ZONES + ')');
+    const parsed = await ZRF.parser.load(`(game (title "t") (players White Black) (turn-order White Black) ${board} ${CONNECT})`);
+    const model = ZRF.model.build(parsed, 0);
+    const b = ZRF.board.build(model).board;
+    const engine = ZRF.moves.createEngine(model, b);
+    return { model, board: b, engine, state: ZRF.game.initialState(model, b) };
+  }
+
+  ZRF.test('ai: connection games are recognised, with each side\'s two edges', async (eq) => {
+    const g = await setupConnect();
+    const c = ZRF.ai.createEvaluator(g.engine).connection;
+    eq(!!c, true);
+    const names = (side) => c.edges.get(side).map((e) => e.map((p) => g.board.name(p)).sort().join(' ')).sort();
+    eq(names('White'), ['a1 b1 c1 d1', 'a4 b4 c4 d4']);
+    eq(names('Black'), ['a1 a2 a3 a4', 'd1 d2 d3 d4']);
+    // Chess-like games (pieces move) are not connection games
+    const h = await setup(`(piece (name K) (image White "k" Black "k") (moves (n add))) (board-setup (White (K a1)) (Black (K d4)))`);
+    eq(ZRF.ai.createEvaluator(h.engine).connection, null);
+  });
+
+  ZRF.test('ai: resistance evaluation prefers a stone that helps connect, and sees a joined chain', async (eq) => {
+    const g = await setupConnect();
+    const ev = ZRF.ai.createEvaluator(g.engine);
+    const put = (list) => { const s = Object.assign({}, g.state, { cells: g.state.cells.slice() }); for (const [p, o] of list) s.cells[g.board.index(p)] = { type: 'S', owner: o, attrs: {} }; return s; };
+    eq(ev.evaluate(put([['b2', 'White']]), 'White') > 0, true);
+    eq(ev.evaluate(put([['b2', 'White'], ['b3', 'White']]), 'White') > ev.evaluate(put([['b2', 'White']]), 'White'), true);
+    eq(ev.evaluate(put([['b2', 'White'], ['b3', 'Black']]), 'White') < ev.evaluate(put([['b2', 'White']]), 'White'), true);
+    eq(ev.evaluate(put([['b1', 'White'], ['b2', 'White'], ['b3', 'White'], ['b4', 'White']]), 'White'), 50000);
+  });
+
+  ZRF.test('ai: flipping games are recognised (drops that turn stones over)', async (eq) => {
+    const g = await setup(`(piece (name D) (image White "d" Black "d") (drops ((verify empty?) (if (enemy? e) e flip back) add)))
+      (board-setup (White (D off 9)) (Black (D off 9)))`);
+    eq(ZRF.ai.createEvaluator(g.engine).flipping, true);
+    const h = await setup(TTT);
+    eq(ZRF.ai.createEvaluator(h.engine).flipping, false);
+  });
+
+  ZRF.test('ai: a position from earlier in the game counts as a draw in the search', async (eq) => {
+    // White is a piece up and can only shuffle its king; Black's king too.
+    const g = await setup(`(piece (name K) (image White "k" Black "k") (moves (e (verify empty?) add) (w (verify empty?) add)))
+      (piece (name P) (image White "p" Black "p"))
+      (board-setup (White (K a1) (P d1)) (Black (K a4)))
+      (draw-condition (White Black) repetition)`);
+    const s0 = g.state;
+    const s1 = ZRF.game.play(g.engine, s0, g.engine.legalMoves(s0).find((m) => g.engine.describe(m, s0) === 'K a1-b1'));
+    const s2 = ZRF.game.play(g.engine, s1, g.engine.legalMoves(s1).find((m) => g.engine.describe(m, s1) === 'K a4-b4'));
+    // From s2, K b1-a1 then K b4-a4 would bring back s0: with s0 in the history the search avoids it.
+    const r = g.search.think(s2, { level: 'hard', timeMs: 800, history: [s0, s1] });
+    eq(g.engine.describe(r.move, s2) !== 'K b1-a1', true);
+  });
 })();

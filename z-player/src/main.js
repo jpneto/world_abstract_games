@@ -155,11 +155,14 @@
     render();
   }
 
-  // Helper players (like Hex's Referee) only ever move other players' pieces.
+  // Helper players (like Hex's Referee) own no pieces and only ever move
+  // other players' pieces. (In Reversed Reversi, Black always places White's
+  // discs, but Black has discs of its own: it is a real side.)
   function isHelper(model, name) {
     const p = model.players.find((x) => x.name === name);
     const mine = model.turnOrder.turns.filter((t) => t.player === name);
-    return !(p && p.random) && mine.length > 0 && mine.every((t) => t.movesFor !== name);
+    return !(p && p.random) && mine.length > 0 && mine.every((t) => t.movesFor !== name) &&
+      !model.setup.some((s) => s.player === name);
   }
 
   // Human for real players, computer for helper players, random for "?" players.
@@ -436,7 +439,9 @@
     } else if (isComputer(role) && cur.thinkingFor !== state) {
       cur.thinkingFor = state;
       const started = Date.now();
-      cur.ai.think(state, { level: role }).then((r) => {
+      // Recent positions, so the computer knows which moves would repeat one
+      const history = cur.history.slice(-60).map((h) => h.state);
+      cur.ai.think(state, { level: role, history }).then((r) => {
         if (stale() || cur.thinkingFor !== state || cur.state !== state || !r) return;
         cur.thinkingFor = null;
         if (!isHelper(cur.model, turn.player)) cur.lastThink = Object.assign({ player: turn.player }, r);

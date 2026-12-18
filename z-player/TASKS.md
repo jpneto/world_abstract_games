@@ -44,18 +44,21 @@ Estimates are in working days. Tick a box when a task is done.
 - [x] T26 Alpha-beta with iterative deepening, time limit, transposition table, capture search; partial chains, random players, more than two sides (2)
 - [x] T27 Evaluation: material (values from mobility on an empty board), mobility, distance to goal squares (1)
 - [x] T28 Difficulty levels: easy, medium, hard (0.5)
+- [x] T28b Stronger computer player: faster interpreter (direction tables, cheaper moves), Zobrist hash, killer/history ordering, PVS with late-move reductions, repetition awareness, placement tables; connection games (Hex) by electrical resistance with bridges and edge links; flipping games (Reversi) by mobility, corners and a disc count that grows with the game. Self-play: chess 6-0, Shogi 4-0, 7x7 Hex 8-0, Reversi 8-0 against earlier versions
+- [ ] T28c Use several CPU cores: several workers searching different root moves (about 2x on 4 cores)
+- [ ] T28d Compile ZRF rules to JavaScript functions (new Function) instead of interpreting them: the likely next big speed-up, without a build step
 
 ## 7 Testing & milestones (10.5 d)
 - [ ] T29 Milestone 1: tic-tac-toe end to end vs AI (0.5)
 - [ ] T30 Milestone 2: checkers (1)
 - [ ] T31 Milestone 3: chess (2)
 - [ ] T32 Run the corpus, fix the most common unsupported keywords (5) — 351 games/variants from 38 zips pass, including dice (Backgammon, Ludo), 3-D boards (3D Chess, Go3D), chain reactions (Atomic), Tafl and 4-player games (see docs/zrf-notes.md); more zips welcome
+- [ ] T37 (optional, large) Axiom plug-in games: a Forth interpreter plus the Axiom vocabulary, so games whose rules are in `*.4th` files can be played (e.g. Square Peg Solitaire) (10+)
 - [ ] T33 Polish (2) — done: new layout (board on the left, side column with logo, credits, working bench, moves and info sections), narrow-window layout, result over the board, drag and drop anywhere, pieces in hand as pictures, keyboard (undo/redo, Esc, ← → review); still to do: clearer loading errors
 
 ## 8 Converted games, ".zrf2" (after the parser; ~4 d)
 - [ ] T34 Export a converted zip: board images as lossless WebP (or PNG), transparent colour turned into real transparency, paths rewritten (1.5)
 - [x] T35 Built-in SVG pieces for all of Zillions' default pictures (chess and fairy chess, shogi, Chinese/Korean chess, checkers, stones, discs, balls, jungle, tiles, dice...); boards drawn from the game's positions (2)
 - [ ] T36 Mapping from original images to SVG pieces (0.5) — done for Zillions' default picture names (src/default-images.js, "Modern pieces" switch); still to do: storing it in a converted zip
-- [ ] T37 (optional, large) Axiom plug-in games: a Forth interpreter plus the Axiom vocabulary, so games whose rules are in `*.4th` files can be played (e.g. Square Peg Solitaire) (10+)
 
 **Total: about 48 working days (roughly 10 weeks for one person).**

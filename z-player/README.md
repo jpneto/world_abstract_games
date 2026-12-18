@@ -25,7 +25,10 @@ src/
   moves.js          Move interpreter: compiles move/drop rules, generates legal moves, plays them
   game.js           Game state, turn order, partial-move continuation, end of game (goals)
   render.js         Draws board and pieces (scaled to fit), highlights, click handling
-  ai-worker.js      Computer player: alpha-beta search and evaluation, run in a Web Worker
+  ai-worker.js      Computer player, run in a Web Worker: alpha-beta (PVS, late-move reductions,
+                    killer/history ordering, Zobrist hash table), generic evaluation (material,
+                    placement, mobility, race goals), plus resistance evaluation for connection
+                    games such as Hex and a mobility/corner evaluation for flipping games such as Reversi
 games/              Test corpus of game zips (not committed unless licenses allow)
 tests/              index.html: unit tests; perft.html: move counts against published results
                     (choose game zips in the page). Both work when opened from disk.
