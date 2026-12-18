@@ -1,0 +1,747 @@
+// Page: open a zip, pick a game/variant, play it (T03, T09, T21-T23, T33).
+(function (ZRF) {
+  'use strict';
+
+  const P = ZRF.parser;
+  const $ = (id) => document.getElementById(id);
+  const status = (msg, isError) => {
+    $('status').textContent = msg;
+    $('status').className = isError ? 'error' : '';
+  };
+  const AUTO_DELAY = 350;   // ms before a computer / forced move, so people can follow
+  const ICON = 22;          // size of the piece pictures in the side column
+
+  // ---------------------------------------------------------------------------
+  // Opening a zip
+  // ---------------------------------------------------------------------------
+
+  async function openZip(file) {
+    if (!file) return;
+    status('Reading ' + file.name + '…');
+    try {
+      const { zrfFiles, entries } = await ZRF.zip.loadZip(file);
+      if (zrfFiles.length === 0) { status('No .zrf file found in ' + file.name, true); return; }
+      const rules = [];
+      const problems = [];
+      for (const zrf of zrfFiles) {
+        try {
+          const includes = {};        // kept for the computer player's worker
+          const parsed = await P.load(zrf.text, {
+            file: zrf.path,
+            loadInclude: async (path) => {
+              const found = ZRF.zip.findEntry(entries, path, zrf.path);
+              if (!found) return null;
+              includes[path] = new TextDecoder('windows-1252').decode(await found.entry.async('uint8array'));
+              return includes[path];
+            },
+          });
+          rules.push({ zrf, parsed, includes });
+          parsed.warnings.forEach((w) => problems.push(zrf.path + ': ' + w));
+        } catch (err) {
+          console.error(err);
+          problems.push(err.message);
+        }
+      }
+      if (problems.length) console.warn(problems.join('\n'));
+      if (!rules.length) { status('Could not read the rules: ' + problems[0], true); return; }
+      // Stop everything that belongs to the previous zip before replacing it
+      const old = ZRF.current;
+      if (old) {
+        clearTimeout(old.autoTimer);
+        if (old.ai) old.ai.destroy();
+        if (old.view) old.view.destroy();
+        old.gameId = -1;
+      }
+      ZRF.current = { file: file.name, entries, rules };
+      fillPicker(rules);
+      await showGame($('variant').value);
+    } catch (err) {
+      console.error(err);
+      status('Could not read ' + file.name + ': ' + err.message, true);
+    }
+  }
+
+  // One entry per game/variant, grouped by rules file; "-" variants are separators (T09).
+  function fillPicker(rules) {
+    const sel = $('variant');
+    sel.innerHTML = '';
+    let defaultValue = null;
+    rules.forEach((r, ri) => {
+      const group = rules.length > 1 ? document.createElement('optgroup') : sel;
+      if (rules.length > 1) { group.label = r.zrf.path.split('/').pop(); sel.appendChild(group); }
+      for (const g of r.parsed.games) {
+        const opt = new Option(g.isSeparator ? '──────────' : g.title, ri + ':' + g.index);
+        if (g.isSeparator) opt.disabled = true;
+        group.appendChild(opt);
+        if (g.isDefault && defaultValue === null) defaultValue = opt.value;
+      }
+    });
+    if (defaultValue) sel.value = defaultValue;
+    sel.hidden = sel.options.length < 2;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Setting up a game
+  // ---------------------------------------------------------------------------
+
+  async function showGame(value) {
+    const cur = ZRF.current;
+    cur.gameId = ++gameCounter;          // anything still pending for the old game is dropped
+    clearTimeout(cur.autoTimer);
+    stopThinking();
+    const [ri, gi] = String(value).split(':').map(Number);
+    const { zrf, parsed } = cur.rules[ri];
+    const g = parsed.games[gi];
+    const model = ZRF.model.build(parsed, gi);
+    const { board, warnings: boardWarnings } = ZRF.board.build(model);
+    const engine = ZRF.moves.createEngine(model, board);
+    const resolver = ZRF.zip.createResolver(cur.entries, zrf.path);
+    const image = await ZRF.render.loadImages(model, resolver, { modern: $('modern').checked });
+
+    if (cur.view) cur.view.destroy();
+    if (cur.ai) cur.ai.destroy();
+    clearTimeout(cur.autoTimer);
+    cur.ai = new ZRF.ai.Client({ text: zrf.text, includes: cur.rules[ri].includes, file: zrf.path, gameIndex: gi, engine });
+    cur.thinkingFor = null;
+    const view = makeView(model, board, image);
+    Object.assign(cur, { title: g.title, kind: g.kind, parsed, model, board, engine, view, roles: defaultRoles(model) });
+    cur.credits = ZRF.credits.find(model, zrf.text);
+    document.querySelectorAll('.gameonly').forEach((e) => { e.hidden = false; });
+    $('current').hidden = false;
+
+    buildPanel(parsed, model);
+    const problems = resolver.missing.length + resolver.broken.length;
+    cur.baseStatus = cur.file + ' · ' + board.size + ' positions' +
+      (problems ? ' · ' + problems + ' image(s) missing or unreadable' : '');
+    cur.problems = problems;
+    cur.setupWarnings = model.warnings.concat(boardWarnings);
+    newGame();
+  }
+
+  // The board view, plus the result and review notes shown over it.
+  function makeView(model, board, image) {
+    const container = $('board');
+    container.innerHTML = '';
+    const view = new ZRF.render.BoardView(container, { model, board, image });
+    view.showLabels = $('labels').checked;
+    view.showPositions = $('showpos').checked;
+    view.zoom = Number($('zoom').value) || 1;
+    view.onClick = onBoardClick;
+    const result = document.createElement('div');
+    result.id = 'result';
+    result.hidden = true;
+    result.title = 'Click to hide';
+    result.onclick = () => { ZRF.current.resultHidden = ZRF.current.state; result.hidden = true; };
+    const review = document.createElement('div');
+    review.id = 'review';
+    review.hidden = true;
+    container.append(result, review);
+    $('pieceset').hidden = view.pieceSetCount < 2;
+    return view;
+  }
+
+  // Redraws the current game with the pictures loaded again (e.g. after the
+  // "Modern pieces" switch), keeping the position and the move history.
+  async function reloadPictures() {
+    const cur = ZRF.current;
+    if (!cur || !cur.view) return;
+    const [ri] = String($('variant').value).split(':').map(Number);
+    const resolver = ZRF.zip.createResolver(cur.entries, cur.rules[ri].zrf.path);
+    const image = await ZRF.render.loadImages(cur.model, resolver, { modern: $('modern').checked });
+    const pieceSet = cur.view.pieceSet;
+    cur.view.destroy();
+    cur.view = makeView(cur.model, cur.board, image);
+    cur.view.pieceSet = pieceSet % cur.view.pieceSetCount;
+    render();
+  }
+
+  // Helper players (like Hex's Referee) only ever move other players' pieces.
+  function isHelper(model, name) {
+    const p = model.players.find((x) => x.name === name);
+    const mine = model.turnOrder.turns.filter((t) => t.player === name);
+    return !(p && p.random) && mine.length > 0 && mine.every((t) => t.movesFor !== name);
+  }
+
+  // Human for real players, computer for helper players, random for "?" players.
+  function defaultRoles(model) {
+    const roles = {};
+    for (const name of ZRF.model.activePlayers(model)) {
+      const p = model.players.find((x) => x.name === name);
+      if (p && p.random) roles[name] = 'random';
+      else if (isHelper(model, name)) roles[name] = 'medium';
+      else roles[name] = 'human';
+    }
+    return roles;
+  }
+
+  let gameCounter = 0;
+  function newGame() {
+    const cur = ZRF.current;
+    clearTimeout(cur.autoTimer);
+    stopThinking();
+    cur.gameId = ++gameCounter;
+    const state = ZRF.game.initialState(cur.model, cur.board);
+    Object.assign(cur, {
+      state, start: state, selected: -1, history: [], redo: [], moveLog: [], review: null,
+      keys: [ZRF.game.positionKey(state)], choices: null, resultFor: null, resultHidden: null, lastThink: null,
+    });
+    refresh();
+  }
+
+  const isComputer = (role) => role in ZRF.ai.LEVELS;
+
+  function stopThinking() {
+    const cur = ZRF.current;
+    if (cur.ai) cur.ai.cancel();
+    cur.thinkingFor = null;
+  }
+
+  // The parts of the side column that only change with the game.
+  function buildPanel(parsed, model) {
+    const cur = ZRF.current;
+    $('gametitle').textContent = cur.title;
+    const credits = [];
+    if (cur.credits.designer) credits.push('Designed by ' + cur.credits.designer);
+    if (cur.credits.programmer) credits.push('Programmed by ' + cur.credits.programmer);
+    $('credits').textContent = credits.join('\n');
+    $('credits').style.whiteSpace = 'pre-line';
+
+    // Players: human or computer, next to "New game"
+    const roles = $('roles');
+    roles.innerHTML = '';
+    for (const name of Object.keys(cur.roles)) {
+      const label = document.createElement('label');
+      label.style.cssText = 'display:flex;align-items:center;gap:6px';
+      const icon = sideIcon(name, ZRF.game.initialState(model, cur.board));
+      if (icon) label.appendChild(icon);
+      label.appendChild(document.createTextNode(name));
+      const sel = document.createElement('select');
+      if (cur.roles[name] === 'random') {
+        sel.add(new Option('Random (dice)', 'random'));
+        sel.disabled = true;
+      } else {
+        sel.add(new Option('Human', 'human'));
+        sel.add(new Option('Computer – easy', 'easy'));
+        sel.add(new Option('Computer – medium', 'medium'));
+        sel.add(new Option('Computer – hard', 'hard'));
+      }
+      sel.value = cur.roles[name];
+      sel.onchange = () => { cur.roles[name] = sel.value; sel.blur(); stopThinking(); refresh(); };
+      roles.append(label, sel);
+    }
+
+    // Info: the game's own texts and the technical details
+    const info = $('gameinfo');
+    info.innerHTML = '';
+    for (const t of [model.description, model.history, model.strategy]) {
+      if (!t) continue;
+      const p = document.createElement('p');
+      p.textContent = t.replace(/\\/g, '\n');
+      info.appendChild(p);
+    }
+    const fold = (summary, text) => {
+      const det = document.createElement('details');
+      det.innerHTML = '<summary></summary><pre></pre>';
+      det.firstChild.textContent = summary;
+      det.lastChild.textContent = text;
+      info.appendChild(det);
+      return det;
+    };
+    cur.modelFold = fold('Game model', '');
+    fold('Expanded rules (' + parsed.macros.size + ' macros, ' + parsed.macroCalls + ' calls)', P.toText(parsed.games.find((g) => g.title === cur.title).node));
+  }
+
+  // A picture of one of `player`'s pieces: the kind they have most of on the
+  // board, else in hand, else any kind with a picture for them.
+  function sideIcon(player, state) {
+    const cur = ZRF.current;
+    if (!cur.view) return null;
+    const counts = new Map();
+    for (const c of state.cells) if (c && c.owner === player && cur.view.hasPicture(player, c.type)) counts.set(c.type, (counts.get(c.type) || 0) + 1);
+    let type = [...counts.entries()].sort((a, b) => b[1] - a[1]).map((e) => e[0])[0];
+    if (!type) type = Object.entries(state.off[player] || {}).filter(([t, n]) => n > 0 && cur.view.hasPicture(player, t)).map(([t]) => t)[0];
+    if (!type) for (const p of cur.model.pieces.values()) if (!p.dummy && p.images[player] && p.images[player].length) { type = p.name; break; }
+    return type ? cur.view.pieceIcon(player, type, ICON) : null;
+  }
+
+  // ---------------------------------------------------------------------------
+  // The game loop
+  // ---------------------------------------------------------------------------
+
+  // Recomputes legal moves and the result, redraws, and lets the computer move.
+  function refresh() {
+    const cur = ZRF.current;
+    const { engine, state } = cur;
+    clearTimeout(cur.autoTimer);
+    if (cur.model.rulesInEngine) {        // nothing can be played: just show the board
+      cur.result = null;
+      cur.legal = [];
+      render();
+      return;
+    }
+    if (cur.resultFor !== state) {
+      const key = cur.keys[cur.keys.length - 1];
+      const repeats = state.partial ? 0 : cur.keys.filter((k) => k === key).length;
+      cur.result = ZRF.game.result(engine, state, repeats);
+      cur.resultFor = state;
+    }
+    cur.legal = cur.result ? [] : engine.legalMoves(state);
+    if (state.partial) cur.selected = state.partial.pos;
+    render();
+    if (!cur.result) scheduleAuto(engine.currentTurn(state));
+  }
+
+  function resultText(r) {
+    return r.winners.length ? r.winners.join(' and ') + ' win' + (r.winners.length === 1 ? 's' : '')
+      : r.draw ? 'Draw' : r.losers.join(' and ') + ' lose' + (r.losers.length === 1 ? 's' : '');
+  }
+
+  // Updates everything on screen from the current game, without moving.
+  function render() {
+    const cur = ZRF.current;
+    const { engine, state, model } = cur;
+    const over = !!cur.result;
+    const turn = engine.currentTurn(state);
+    const role = cur.roles[turn.player];
+
+    // Next to move, with a picture of that side's pieces
+    const ti = $('turninfo');
+    ti.innerHTML = '';
+    ti.className = over ? 'over' : '';
+    if (over) {
+      ti.textContent = 'Game over: ' + resultText(cur.result);
+    } else {
+      const icon = sideIcon(turn.movesFor, state);
+      if (icon) ti.appendChild(icon);
+      const span = document.createElement('span');
+      span.textContent = turn.player + (turn.movesFor !== turn.player ? ' (moving ' + turn.movesFor + ')' : '') + ' to move' +
+        (isComputer(role) ? ' – computer thinking…' : role === 'random' ? ' – rolling…' : '') +
+        (!cur.legal.length ? ' – no legal moves' : '');
+      ti.appendChild(span);
+    }
+    const plugin = model.rulesInEngine && model.engine.find((x) => x && x.trim());
+    if (plugin) {
+      ti.textContent = 'This game can’t be played in Z-Player';
+      ti.className = '';
+    }
+    $('partialinfo').textContent = plugin ? 'Its rules are in an engine plug-in (' + plugin + ') that only Zillions can run; the game file itself only describes the board and pieces.'
+      : over ? '(' + cur.result.reason + ')'
+      : (turn.moveType ? 'Move type: ' + turn.moveType : '') +
+        (state.partial ? (turn.moveType ? ' · ' : '') + 'continue with ' + cur.board.name(state.partial.pos) : '');
+
+    renderReserves(state);
+    const t = cur.lastThink;
+    $('aistats').textContent = !t ? '' : !t.nodes ? 'Computer (' + t.player + '): only one possible move, played at once' : 'Computer (' + t.player + '): depth ' + t.depth + ', ' + t.nodes.toLocaleString('en') +
+      ' positions in ' + (t.ms / 1000).toFixed(1) + ' s' +
+      (Math.abs(t.score) > 500000 ? (t.score > 0 ? ' – sees a win' : ' – sees a loss') : '');
+
+    $('pass').disabled = !cur.legal.some((m) => m.pass) || role !== 'human';
+    $('undo').disabled = !cur.history.length;
+    $('redo').disabled = !cur.redo.length;
+
+    // Move list; while reviewing, the position shown is marked
+    const ml = $('movelist');
+    ml.innerHTML = '';
+    cur.moveLog.forEach((e, i) => {
+      const li = document.createElement('li');
+      li.textContent = e.text;
+      if (cur.review === i) li.className = 'current';
+      li.onclick = () => reviewAt(i);
+      ml.appendChild(li);
+    });
+    const marked = ml.querySelector('.current');
+    if (marked) marked.scrollIntoView({ block: 'nearest' });
+    else ml.scrollTop = ml.scrollHeight;
+
+    // Result over the board, until clicked away
+    const res = $('result');
+    if (res) {
+      res.hidden = !(over || plugin) || cur.resultHidden === state || cur.review !== null;
+      if (plugin) {
+        res.innerHTML = '<b>Rules not available</b><span></span>';
+        res.lastChild.textContent = 'This game needs the ' + plugin + ' engine plug-in';
+      } else if (over) {
+        res.innerHTML = '<b></b><span></span>';
+        res.firstChild.textContent = resultText(cur.result);
+        res.lastChild.textContent = cur.result.reason;
+      }
+    }
+    const rv = $('review');
+    if (rv) {
+      rv.hidden = cur.review === null;
+      if (cur.review !== null) rv.textContent = (cur.review < 0 ? 'Start position' : 'After move ' + (cur.review + 1) + ' of ' + cur.moveLog.length) + ' · → or End to return';
+    }
+
+    const warnings = cur.setupWarnings.concat(engine.warnings);
+    cur.modelFold.lastChild.textContent = summarize(model, cur.board, warnings);
+    status(cur.baseStatus + (warnings.length ? ' · ' + warnings.length + ' rule warning(s), see Info › Game model' : ''), cur.problems > 0 || warnings.length > 0);
+    showChoices(cur.choices);
+    redraw();
+  }
+
+  // Pieces off the board (in hand, in reserve), as pictures with counts.
+  // Left out: random players' stores (dice), pieces without a picture, and
+  // huge supplies that only mean "unlimited" (Ludo's 10000).
+  const UNLIMITED = 500;
+  function renderReserves(state) {
+    const box = $('reserves');
+    box.innerHTML = '';
+    const cur = ZRF.current;
+    for (const [player, pieces] of Object.entries(state.off)) {
+      const p = cur.model.players.find((x) => x.name === player);
+      if (p && p.random) continue;
+      const items = Object.entries(pieces).filter(([type, n]) => n > 0 && n < UNLIMITED && cur.view.hasPicture(player, type));
+      if (!items.length) continue;
+      const row = document.createElement('div');
+      row.className = 'row';
+      const who = document.createElement('span');
+      who.className = 'who';
+      who.textContent = player + ' in hand:';
+      row.appendChild(who);
+      for (const [type, n] of items) {
+        const item = document.createElement('span');
+        item.className = 'item';
+        item.title = n + ' × ' + type;
+        const icon = ZRF.current.view.pieceIcon(player, type, ICON);
+        item.append(icon, document.createTextNode('×' + n));
+        row.appendChild(item);
+      }
+      box.appendChild(row);
+    }
+  }
+
+  // Moves nobody needs to click: forced passes, random players, and the
+  // computer (which thinks in a Web Worker so the page stays responsive).
+  function scheduleAuto(turn) {
+    const cur = ZRF.current;
+    const role = cur.roles[turn.player];
+    if (!cur.legal.length) return;
+    // An automatic move is only played if the game and position are still the
+    // ones it was chosen for (a new game or zip may have been opened meanwhile).
+    const state = cur.state, game = cur.gameId;
+    // Opening another zip replaces ZRF.current, so that is checked too.
+    const stale = () => ZRF.current !== cur || cur.gameId !== game;
+    const later = (fn, wait) => {
+      cur.autoTimer = setTimeout(() => {
+        if (stale() || cur.state !== state) return;
+        const m = fn();
+        if (m) playMove(m, true);
+      }, wait);
+    };
+    if (cur.legal.length === 1 && cur.legal[0].pass) {
+      const pass = cur.legal[0];
+      later(() => pass, AUTO_DELAY);
+    } else if (role === 'random') {
+      later(() => ZRF.ai.randomMove(cur.engine, cur.state), AUTO_DELAY);
+    } else if (isComputer(role) && cur.thinkingFor !== state) {
+      cur.thinkingFor = state;
+      const started = Date.now();
+      cur.ai.think(state, { level: role }).then((r) => {
+        if (stale() || cur.thinkingFor !== state || cur.state !== state || !r) return;
+        cur.thinkingFor = null;
+        if (!isHelper(cur.model, turn.player)) cur.lastThink = Object.assign({ player: turn.player }, r);
+        // Keep a short pause so people can follow fast replies.
+        later(() => r.move, Math.max(0, AUTO_DELAY - (Date.now() - started)));
+      }).catch((err) => {
+        if (stale()) return;
+        console.error(err);
+        cur.thinkingFor = null;
+        status('The computer player failed: ' + err.message, true);
+      });
+    }
+  }
+
+  const keyOf = (m) => ZRF.moves.keyMovement(m);
+
+  function onBoardClick(pos) {
+    const cur = ZRF.current;
+    // While looking at an earlier position, a click comes back to the game.
+    if (cur.review !== null) { cur.review = null; render(); return; }
+    const turn = cur.engine.currentTurn(cur.state);
+    if (cur.result || cur.roles[turn.player] !== 'human') return;
+    if (pos < 0) { cancelSelection(); return; }
+    const real = cur.legal.filter((m) => !m.pass);
+    // 1. A target of the selected piece
+    if (cur.selected >= 0) {
+      const options = real.filter((m) => keyOf(m).from === cur.selected && keyOf(m).to === pos);
+      if (options.length) { choose(options); return; }
+    }
+    // 2. A piece that can move
+    if (real.some((m) => keyOf(m).from === pos) && pos !== cur.selected) {
+      cur.selected = pos; cur.choices = null; render(); return;
+    }
+    // 3. A drop onto this position
+    const drops = real.filter((m) => keyOf(m).from < 0 && keyOf(m).to === pos);
+    if (drops.length) { choose(drops); return; }
+    cur.selected = cur.state.partial ? cur.state.partial.pos : (pos === cur.selected ? -1 : pos);
+    cur.choices = null;
+    render();
+  }
+
+  function cancelSelection() {
+    const cur = ZRF.current;
+    cur.selected = cur.state.partial ? cur.state.partial.pos : -1;
+    cur.choices = null;
+    render();
+  }
+
+  // One move: play it. Several (promotions, different drops): ask.
+  function choose(options) {
+    if (options.length === 1) { playMove(options[0]); return; }
+    ZRF.current.choices = options;
+    render();
+  }
+
+  function showChoices(options) {
+    const box = $('choices');
+    box.innerHTML = '';
+    if (!options) return;
+    const cur = ZRF.current;
+    const label = document.createElement('div');
+    label.textContent = 'Choose:';
+    label.style.fontSize = '13px';
+    box.appendChild(label);
+    for (const m of options) {
+      const b = document.createElement('button');
+      b.textContent = cur.engine.describe(m, cur.state);
+      b.onclick = () => playMove(m);
+      box.appendChild(b);
+    }
+  }
+
+  function snapshot() {
+    const cur = ZRF.current;
+    return { state: cur.state, log: cur.moveLog.slice(), keys: cur.keys.slice(), start: cur.start };
+  }
+
+  function restore(snap) {
+    const cur = ZRF.current;
+    cur.state = snap.state;
+    cur.moveLog = snap.log;
+    cur.keys = snap.keys;
+    cur.start = snap.start;
+    cur.selected = cur.state.partial ? cur.state.partial.pos : -1;
+    cur.choices = null;
+  }
+
+  // Each line of the move list keeps the position after it, for reviewing.
+  function playMove(move, byComputer) {
+    const cur = ZRF.current;
+    if (!byComputer) { stopThinking(); cur.review = null; }
+    const desc = cur.engine.describe(move, cur.state);
+    const who = cur.engine.currentTurn(cur.state).player;
+    cur.history.push(snapshot());
+    cur.redo = [];
+    const continuing = cur.state.partial && cur.moveLog.length;
+    const after = ZRF.game.play(cur.engine, cur.state, move);
+    const log = cur.moveLog;
+    const last = log.length - 1;
+    // Helper players' moves are bookkeeping, so they are left out of the list.
+    if (isHelper(cur.model, who)) {
+      if (log.length) log[last] = { text: log[last].text, after };
+      else cur.start = after;
+    } else if (continuing) {
+      // A chain of partial moves (e.g. a multiple jump) is one line in the move list.
+      log[last] = { text: log[last].text + ', ' + desc.replace(/^\S+ /, ''), after };
+    } else {
+      log.push({ text: who + ': ' + desc, after });
+    }
+    cur.state = after;
+    if (!cur.state.partial) cur.keys.push(ZRF.game.positionKey(cur.state));
+    cur.selected = cur.state.partial ? cur.state.partial.pos : -1;
+    cur.choices = null;
+    refresh();
+  }
+
+  // Undo goes back to the last position where a human was to move, so the
+  // computer does not immediately replay what was just taken back.
+  function undo() {
+    const cur = ZRF.current;
+    clearTimeout(cur.autoTimer);
+    stopThinking();
+    cur.review = null;
+    if (!cur.history.length) return;
+    do {
+      cur.redo.push(snapshot());
+      restore(cur.history.pop());
+    } while (cur.history.length && !humanToMove());
+    refresh();
+  }
+
+  function redo() {
+    const cur = ZRF.current;
+    clearTimeout(cur.autoTimer);
+    stopThinking();
+    cur.review = null;
+    if (!cur.redo.length) return;
+    do {
+      cur.history.push(snapshot());
+      restore(cur.redo.pop());
+    } while (cur.redo.length && !humanToMove());
+    refresh();
+  }
+
+  function humanToMove() {
+    const cur = ZRF.current;
+    return cur.roles[cur.engine.currentTurn(cur.state).player] === 'human' && !cur.state.partial;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Reviewing earlier positions (← → Home End, or a click in the move list).
+  // The game itself goes on underneath: the computer still moves.
+  // ---------------------------------------------------------------------------
+
+  function reviewAt(i) {
+    const cur = ZRF.current;
+    const n = cur.moveLog.length;
+    i = Math.max(-1, Math.min(n - 1, i));
+    cur.review = i === n - 1 ? null : i;
+    render();
+  }
+
+  function reviewStep(d) {
+    const cur = ZRF.current;
+    const now = cur.review === null ? cur.moveLog.length - 1 : cur.review;
+    reviewAt(now + d);
+  }
+
+  function shownState() {
+    const cur = ZRF.current;
+    if (cur.review === null) return cur.state;
+    return cur.review < 0 ? cur.start : cur.moveLog[cur.review].after;
+  }
+
+  function redraw() {
+    const cur = ZRF.current;
+    const { view, board, selected } = cur;
+    if (!view) return;
+    const state = shownState();
+    const info = $('posinfo');
+    if (cur.review !== null) {
+      info.textContent = '';
+      view.draw(state, state.lastTo >= 0 ? { lastMove: { from: state.lastFrom, to: state.lastTo } } : {});
+      return;
+    }
+    const real = (cur.legal || []).filter((m) => !m.pass);
+    const marks = { selected };
+    const turn = cur.engine.currentTurn(state);
+    const human = cur.roles[turn.player] === 'human';
+    if (selected >= 0) {
+      const mine = real.filter((m) => keyOf(m).from === selected);
+      if (human) marks.highlights = [...new Set(mine.map((m) => keyOf(m).to))];
+      const cell = state.cells[selected];
+      info.textContent = board.name(selected) + ': ' + (cell ? cell.owner + ' ' + cell.type : 'empty') + (mine.length ? ' – ' + mine.length + ' move(s)' : '');
+    } else {
+      if (human) marks.highlights = [...new Set(real.filter((m) => keyOf(m).from < 0).map((m) => keyOf(m).to))];
+      info.textContent = human && real.length ? 'Click a piece' + (marks.highlights.length ? ' or a marked position' : '') + ' to move.' : '';
+    }
+    if (!$('highlights').checked) marks.highlights = [];
+    // The last move stays marked whatever the Highlights switch says
+    if (state.lastTo >= 0 && selected < 0) marks.lastMove = { from: state.lastFrom, to: state.lastTo };
+    view.draw(state, marks);
+  }
+
+  // Plain-text summary of a model, for the "Game model" panel.
+  function summarize(m, board, warnings) {
+    const T = P.toText;
+    const lines = [];
+    const turns = m.turnOrder.turns.map((t, i) => (i === m.turnOrder.repeatFrom && i > 0 ? '| ' : '') +
+      t.player + (t.movesFor !== t.player ? ' (moves ' + t.movesFor + ')' : '') + (t.moveType ? ' [' + t.moveType + ']' : ''));
+    lines.push('Players: ' + m.players.map((p) => p.name).join(', '));
+    lines.push('Turns: ' + turns.join(' → ') + (m.turnOrder.repeatFrom > 0 ? '  (repeats from |)' : ''));
+    if (m.board) {
+      const b = m.board;
+      lines.push('Board: ' + b.grids.map((gr) => gr.dimensions.map((d) => d.names.length).join('×') + ' grid').join('; ') +
+        (b.positions.length ? '; ' + b.positions.length + ' extra positions' : '') +
+        (b.killPositions.length ? '; ' + b.killPositions.length + ' removed' : ''));
+      if (b.zones.length) lines.push('Zones: ' + [...new Set(b.zones.map((z) => z.name))].join(', '));
+    }
+    if (board) lines.push('Positions: ' + board.size + ', directions: ' + board.directions.join(' '));
+    lines.push('Pieces:');
+    for (const p of m.pieces.values()) {
+      const types = [...new Set(p.moves.concat(p.drops).map((x) => x.moveType).filter(Boolean))];
+      lines.push('  ' + p.name + (p.notation !== p.name ? ' (' + p.notation + ')' : '') + ': ' +
+        (p.moves.length ? p.moves.length + ' move rule(s)' : '') + (p.moves.length && p.drops.length ? ', ' : '') +
+        (p.drops.length ? p.drops.length + ' drop rule(s)' : '') + (types.length ? ' [' + types.join(', ') + ']' : '') +
+        (p.dummy ? ' dummy' : '') + (p.attributes.length ? ' attrs ' + p.attributes.map((a) => a.name).join(' ') : ''));
+    }
+    for (const [kind, list] of Object.entries(m.conditions)) {
+      for (const c of list) lines.push(kind[0].toUpperCase() + kind.slice(1) + ' (' + (c.implicit ? 'side that moved' : c.players.join(', ')) + '): ' + T(c.goal).replace(/\s+/g, ' '));
+    }
+    if (m.noEndCondition) lines.push('End: no condition in the file; the game ends when nobody can move or everyone passes in a row');
+    if (m.movePriorities.length) lines.push('Move priorities: ' + m.movePriorities.join(' > '));
+    const changed = Object.entries(m.options).filter(([k, v]) => ZRF.model.OPTION_DEFAULTS[k] !== v);
+    if (changed.length) lines.push('Options: ' + changed.map(([k, v]) => k + ' = ' + v).join('; '));
+    if (warnings && warnings.length) lines.push('Warnings:\n  ' + warnings.join('\n  '));
+    return lines.join('\n');
+  }
+
+  // ---------------------------------------------------------------------------
+  // Wiring
+  // ---------------------------------------------------------------------------
+
+  const withView = (fn) => (e) => { const cur = ZRF.current; if (cur && cur.view) fn(cur.view, e); };
+  $('open').addEventListener('click', () => $('file').click());
+  $('file').addEventListener('change', (e) => {
+    openZip(e.target.files[0]);
+    e.target.value = '';
+  });
+  $('variant').addEventListener('change', (e) => { e.target.blur(); showGame(e.target.value); });
+  $('labels').addEventListener('change', withView((v, e) => { v.showLabels = e.target.checked; redraw(); }));
+  $('showpos').addEventListener('change', withView((v, e) => { v.showPositions = e.target.checked; redraw(); }));
+  $('highlights').addEventListener('change', withView(() => redraw()));
+  $('zoom').addEventListener('change', withView((v, e) => { v.zoom = Number(e.target.value) || 1; e.target.blur(); redraw(); }));
+  // "Modern pieces": remembered between visits (where the browser allows it)
+  try { $('modern').checked = localStorage.getItem('zplayer.modern') === '1'; } catch (e) { /* storage unavailable */ }
+  $('modern').addEventListener('change', async (e) => {
+    try { localStorage.setItem('zplayer.modern', e.target.checked ? '1' : '0'); } catch (err) { /* ignore */ }
+    await reloadPictures();
+  });
+  // Theme: light or dark, remembered between visits (where the browser allows it)
+  $('theme').value = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
+  $('theme').addEventListener('change', (e) => {
+    document.documentElement.dataset.theme = e.target.value;
+    try { localStorage.setItem('zplayer.theme', e.target.value); } catch (err) { /* ignore */ }
+    e.target.blur();
+  });
+  $('pieceset').addEventListener('click', withView((v) => { v.pieceSet = (v.pieceSet + 1) % v.pieceSetCount; render(); }));
+  $('newgame').addEventListener('click', () => newGame());
+  $('undo').addEventListener('click', () => undo());
+  $('redo').addEventListener('click', () => redo());
+  $('pass').addEventListener('click', () => { const cur = ZRF.current; const m = cur.legal.find((x) => x.pass); if (m) playMove(m); });
+
+  // Keyboard: undo / redo, cancel a selection, step through the moves.
+  document.addEventListener('keydown', (e) => {
+    const cur = ZRF.current;
+    if (!cur || !cur.view) return;
+    if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || e.target.isContentEditable) return;
+    const ctrl = e.ctrlKey || e.metaKey;
+    const k = e.key;
+    if (ctrl && !e.altKey && (k === 'z' || k === 'Z') && !e.shiftKey) undo();
+    else if (ctrl && !e.altKey && (k === 'y' || k === 'Y' || ((k === 'z' || k === 'Z') && e.shiftKey))) redo();
+    else if (ctrl || e.altKey) return;
+    else if (k === 'Escape') { if (cur.review !== null) reviewAt(Infinity); else cancelSelection(); }
+    else if (k === 'ArrowLeft') reviewStep(-1);
+    else if (k === 'ArrowRight') reviewStep(1);
+    else if (k === 'Home') reviewAt(-1);
+    else if (k === 'End') reviewAt(Infinity);
+    else return;
+    e.preventDefault();
+  });
+
+  // A zip can be dropped anywhere on the page.
+  let dragDepth = 0;
+  const hasFiles = (e) => e.dataTransfer && [...e.dataTransfer.types].includes('Files');
+  document.addEventListener('dragenter', (e) => { if (!hasFiles(e)) return; dragDepth++; document.body.classList.add('dragging'); });
+  document.addEventListener('dragleave', (e) => { if (!hasFiles(e)) return; if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove('dragging'); } });
+  document.addEventListener('dragover', (e) => { if (hasFiles(e)) e.preventDefault(); });
+  document.addEventListener('drop', (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    dragDepth = 0;
+    document.body.classList.remove('dragging');
+    openZip(e.dataTransfer.files[0]);
+  });
+
+  ZRF.openZip = openZip;
+})(window.ZRF = window.ZRF || {});

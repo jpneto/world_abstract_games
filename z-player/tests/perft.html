@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Z-Player move counts (perft)</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 16px; }
+    table { border-collapse: collapse; margin-top: 12px; font-size: 14px; }
+    td, th { border: 1px solid #ccc; padding: 4px 8px; text-align: left; }
+    .ok { color: #187a2f; font-weight: 600; } .bad { color: #b00; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <h2>Move counts (perft)</h2>
+  <p>Counts every sequence of moves up to a depth and compares with published results.
+     A chain of partial moves (a multiple jump) counts as one move.
+     Choose one or more game zips (for example <code>more_games.zip</code> and <code>checker_games.zip</code>);
+     the games below that are found in them are checked.</p>
+  <input type="file" id="files" accept=".zip" multiple>
+  <table id="out"><tr><th>Game</th><th>Position</th><th>Expected</th><th>Got</th><th>Time</th><th></th></tr></table>
+
+  <script src="../src/lib/jszip.min.js"></script>
+  <script src="../src/module.js"></script>
+  <script src="../src/bmp.js"></script>
+  <script src="../src/zip-loader.js"></script>
+  <script src="../src/parser.js"></script>
+  <script src="../src/model.js"></script>
+  <script src="../src/board.js"></script>
+  <script src="../src/moves.js"></script>
+  <script src="../src/game.js"></script>
+  <script>
+    const START = null;
+    const CASES = [
+      ['Chess', START, [20, 400, 8902]],
+      ['Chess', 'r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq', [48, 2039, 97862]],
+      ['Chess', '8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w -', [14, 191, 2812, 43238]],
+      ['Chess', 'r3k2r/Pppp1ppp/1b3nbN/nP6/BBP1P3/q4N2/Pp1P2PP/R2Q1RK1 w kq', [6, 264, 9467]],
+      ['Chess', 'rnbq1k1r/pp1Pbppp/2p5/8/2B5/8/PPP1NnPP/RNBQK2R w KQ', [44, 1486, 62379]],
+      ['Checkers', START, [7, 49, 302, 1469, 7361, 36768]],
+      ['International Checkers', START, [9, 81, 658, 4265, 27117]],
+      ['8x8 Reversi (Criss-Cross)', START, [4, 12, 56, 244, 1396, 8200]],
+      ['Shogi', START, [30, 900, 25470]],
+      ['Mini-Shogi', START, [14, 181, 2512]],
+    ];
+
+    function chessPosition(model, board, s, fen) {
+      const [rows, side, castle] = fen.split(' ');
+      const names = { p: 'Pawn', n: 'Knight', b: 'Bishop', r: 'Rook', q: 'Queen', k: 'King' };
+      s.cells = s.cells.map(() => null);
+      rows.split('/').forEach((row, i) => {
+        let f = 0;
+        for (const ch of row) {
+          if (/\d/.test(ch)) { f += +ch; continue; }
+          const type = names[ch.toLowerCase()];
+          const attrs = {};
+          for (const a of model.pieces.get(type).attributes) attrs[a.name] = false;
+          s.cells[board.index('abcdefgh'[f] + (8 - i))] = { type, owner: ch === ch.toUpperCase() ? 'White' : 'Black', attrs };
+          f++;
+        }
+      });
+      const nm = (sq) => { const c = s.cells[board.index(sq)]; if (c) c.attrs['never-moved?'] = true; };
+      if (castle.includes('K')) { nm('e1'); nm('h1'); }
+      if (castle.includes('Q')) { nm('e1'); nm('a1'); }
+      if (castle.includes('k')) { nm('e8'); nm('h8'); }
+      if (castle.includes('q')) { nm('e8'); nm('a8'); }
+      s.turn = side === 'w' ? 0 : 1;
+      return s;
+    }
+
+    function perft(engine, s, d) {
+      let n = 0;
+      for (const m of engine.legalMoves(s)) {
+        const next = ZRF.game.play(engine, s, m);
+        if (next.partial) n += perft(engine, next, d);
+        else n += d === 1 ? 1 : perft(engine, next, d - 1);
+      }
+      return n;
+    }
+
+    document.getElementById('files').addEventListener('change', async (e) => {
+      const games = new Map();   // title -> parsed + index
+      for (const f of e.target.files) {
+        const { zrfFiles } = await ZRF.zip.loadZip(f);
+        for (const z of zrfFiles) {
+          const parsed = await ZRF.parser.load(z.text, { file: z.path });
+          for (const g of parsed.games) if (!games.has(g.title)) games.set(g.title, { parsed, index: g.index });
+        }
+      }
+      const table = document.getElementById('out');
+      for (const [title, fen, expected] of CASES) {
+        const found = games.get(title);
+        if (!found) continue;
+        const tr = table.insertRow();
+        tr.innerHTML = '<td></td><td></td><td></td><td>…</td><td></td><td></td>';
+        tr.cells[0].textContent = title;
+        tr.cells[1].textContent = fen || 'start';
+        tr.cells[2].textContent = expected.join(', ');
+        await new Promise((r) => setTimeout(r, 20));
+        const model = ZRF.model.build(found.parsed, found.index);
+        const { board } = ZRF.board.build(model);
+        const engine = ZRF.moves.createEngine(model, board);
+        let s = ZRF.game.initialState(model, board);
+        if (fen) s = chessPosition(model, board, s, fen);
+        const t0 = performance.now();
+        const got = [];
+        for (let d = 1; d <= expected.length; d++) {
+          got.push(perft(engine, s, d));
+          tr.cells[3].textContent = got.join(', ');
+          await new Promise((r) => setTimeout(r, 0));
+        }
+        const ok = got.join() === expected.join();
+        tr.cells[4].textContent = Math.round(performance.now() - t0) + ' ms';
+        tr.cells[5].textContent = ok ? 'OK' : 'DIFFERENT';
+        tr.cells[5].className = ok ? 'ok' : 'bad';
+      }
+    });
+  </script>
+</body>
+</html>

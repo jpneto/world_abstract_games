@@ -1,0 +1,61 @@
+# Tasks
+
+Estimates are in working days. Tick a box when a task is done.
+
+## 0 Setup (1.5 d)
+- [x] T01 Static page skeleton: plain scripts, bundled JSZip, upload button and drop zone, works from file:// (0.5)
+- [x] T01b Choose a project name: Z-Player
+- [ ] T02 Collect 10–20 test game zips: tic-tac-toe, checkers, chess, a drop game, a hex game (1)
+
+## 1 Zip loading (2 d)
+- [x] T03 Load the zip with JSZip and find the .zrf file(s) (0.5)
+- [x] T04 Resolve Windows-style image paths case-insensitively (0.5)
+- [x] T05 Decode BMPs onto a canvas and remove the transparent colour (1)
+
+## 2 Parser (5 d)
+- [x] T06 S-expression tokenizer and parser (1)
+- [x] T07 `define` macro expansion with $1..$n, plus `include` (1.5)
+- [x] T08 Game model: players, turn-order, board, pieces, setup, conditions (2)
+- [x] T09 Variant picker (0.5)
+
+## 3 Board (5.5 d)
+- [x] T10 Positions from grid / dimensions / start-rectangle (1.5)
+- [x] T11 Directions, links, kill-positions, symmetry, opposite (1.5)
+- [x] T12 Zones per player (0.5)
+- [x] T13 Render board and pieces; click hit-testing; piece-set switching (2)
+
+## 4 Moves (12.5 d)
+- [x] T14 Core VM: cursor, from/to, steps, verify, empty?/friend?/enemy?/on-board?, add (3)
+- [x] T15 if/else, while, and/or/not, mark/back (1.5)
+- [x] T16 capture, flip, change-type, change-owner, cascade, create (2)
+- [x] T17 Drops and off-board pieces (1)
+- [x] T18 Flags and attributes (1)
+- [x] T19 Partial moves: add-partial, move-type, chained captures (2.5)
+- [x] T20 move-priorities, pass turns, repeat in turn-order, maximal captures, no moving into check (1.5)
+
+## 5 Game & UI (6 d)
+- [x] T21 Turn loop, legal move list, highlighting; Human/Computer per player (basic computer for now), forced passes and random players automatic (2)
+- [x] T22 Win/loss/draw conditions: all goals, count-condition, default draws, repetition (2.5)
+- [x] T23 Undo/redo, move list, new game, choose side (1)
+- [ ] T24 Promotion choice UI (0.5)
+
+## 6 AI (5 d)
+- [x] T25 Web Worker created from a Blob (file:// safe), engine rebuilt in the worker; falls back to the page if no worker (1.5)
+- [x] T26 Alpha-beta with iterative deepening, time limit, transposition table, capture search; partial chains, random players, more than two sides (2)
+- [x] T27 Evaluation: material (values from mobility on an empty board), mobility, distance to goal squares (1)
+- [x] T28 Difficulty levels: easy, medium, hard (0.5)
+
+## 7 Testing & milestones (10.5 d)
+- [ ] T29 Milestone 1: tic-tac-toe end to end vs AI (0.5)
+- [ ] T30 Milestone 2: checkers (1)
+- [ ] T31 Milestone 3: chess (2)
+- [ ] T32 Run the corpus, fix the most common unsupported keywords (5) — 351 games/variants from 38 zips pass, including dice (Backgammon, Ludo), 3-D boards (3D Chess, Go3D), chain reactions (Atomic), Tafl and 4-player games (see docs/zrf-notes.md); more zips welcome
+- [ ] T33 Polish (2) — done: new layout (board on the left, side column with logo, credits, working bench, moves and info sections), narrow-window layout, result over the board, drag and drop anywhere, pieces in hand as pictures, keyboard (undo/redo, Esc, ← → review); still to do: clearer loading errors
+
+## 8 Converted games, ".zrf2" (after the parser; ~4 d)
+- [ ] T34 Export a converted zip: board images as lossless WebP (or PNG), transparent colour turned into real transparency, paths rewritten (1.5)
+- [x] T35 Built-in SVG pieces for all of Zillions' default pictures (chess and fairy chess, shogi, Chinese/Korean chess, checkers, stones, discs, balls, jungle, tiles, dice...); boards drawn from the game's positions (2)
+- [ ] T36 Mapping from original images to SVG pieces (0.5) — done for Zillions' default picture names (src/default-images.js, "Modern pieces" switch); still to do: storing it in a converted zip
+- [ ] T37 (optional, large) Axiom plug-in games: a Forth interpreter plus the Axiom vocabulary, so games whose rules are in `*.4th` files can be played (e.g. Square Peg Solitaire) (10+)
+
+**Total: about 48 working days (roughly 10 weeks for one person).**

@@ -72,7 +72,8 @@ details li{margin:4px 0}
   <button class="ctl" id="redo">Redo</button>
 </div>
 <div class="bar">
-  <button class="ctl" id="cancel">Cancel stone</button>
+  <button class="ctl" id="cancel">Undo stone</button>
+  <button class="ctl" id="endt">End turn</button>
   <button class="ctl" id="pass">Pass</button>
 </div>
 <div class="bar" id="nav" role="group" aria-label="Game history">
@@ -140,7 +141,7 @@ var GAME={
     "Board sizes: 25 blue stones (default, 76 points), 30 (106), 35 (141), 40 (181) and 45 (226)."]},
   {h:"Placement",items:[
     "Yellow moves first and, on the first turn only, places a single stone on any empty point.",
-    "From then on, starting with Red’s first turn, each player places two stones per turn on empty points.",
+    "From then on, starting with Red’s first turn, each player places one or two stones per turn on empty points (two is the norm; press End turn after the first stone to stop there).",
     "The second stone may not go into the group that contains the first stone, i.e. it may not touch any stone of that group. If no such point exists, the second stone is forfeited.",
     "A player may pass instead of placing (a pass gives up the whole turn)."]},
   {h:"Groups and capture",items:[
@@ -298,7 +299,7 @@ function newState(){return{S:NewS(),mv:null,rm:[],ev:""}}
 function step(st,pts){
   var rm=[],S=apply(st.S,pts,rm),P=st.S.p,nm=GAME.sides[P].name,txt;
   if(!pts.length)txt=nm+" passed."+(S.w<0&&S.ps===1?" If "+GAME.sides[S.p].name+" passes too, the game ends.":"");
-  else txt=nm+" placed "+(pts.length===1?"a stone on ":"stones on ")+pts.map(cn).join(" and ")+"."+(pts.length===1&&st.S.t>0?" (No legal second stone: it was forfeited.)":"");
+  else txt=nm+" placed "+(pts.length===1?"a stone on ":"stones on ")+pts.map(cn).join(" and ")+".";
   if(rm.length)txt+=" Captured "+GAME.sides[1-P].name+" stone"+(rm.length>1?"s":"")+": "+rm.map(cn).join(", ")+".";
   if(S.w>=0)txt+=" "+resultText(S);
   return{S:S,mv:{pts:pts,by:P},rm:rm,ev:txt}}
@@ -315,7 +316,7 @@ function randTurn(S){
 
 /* ================================ 2. ENGINE ================================ */
 /* The computer searches whole turns. Candidate turns: a pass, and for the best few first stones (by evaluation
-   after that stone) every legal second stone; first stones with no legal partner make one-stone turns. All are
+   after that stone) every legal second stone, and the one-stone turn. All are
    played out (with captures) and evaluated. Search is negamax over turns with a beam. Easy plays the best
    evaluated turn with noise; Medium searches two turns deep (its turn and the reply) within 2.7 s; Hard deepens
    to three and four turns while the "Hard time (s)" box allows.
@@ -367,7 +368,7 @@ function genTurns(S,F,ply){
   fs.sort(function(a,b){return b.v-a.v});
   for(i=0;i<fs.length&&i<F;i++){x=fs[i].x;o=fs[i].o;
     m=secondPts(o,x,v,GB2);
-    if(!m)add([x]);else for(j=0;j<m;j++)add([x,GB2[j]])}
+    add([x]);for(j=0;j<m;j++)add([x,GB2[j]])}
   out.sort(function(a,b){return b.v-a.v});
   return out}
 // negamax over turns: value of S for its player to move
@@ -405,7 +406,7 @@ function aiTurn(st){
   }catch(e){if(e!==ABORT)throw e}
   TL=0;
   return best.pts}
-var sim=null,LOCK=["size","vr","tie","mode","side","level","hardT","new","undo","redo","cancel","pass","simN","simR","nFirst","nPrev","nNext","nLast"];
+var sim=null,LOCK=["size","vr","tie","mode","side","level","hardT","new","undo","redo","cancel","endt","pass","simN","simR","nFirst","nPrev","nNext","nLast"];
 function runSim(){   // computer vs computer, to look for first/second-player advantage
   if(sim){sim.stop=true;return}
   var me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?2:+$("simR").value)),
@@ -463,7 +464,7 @@ function start(){
   TIE=+$("tie").value;VAR=+$("vr").value;build(+$("size").value);
   $("gsub").textContent=GAME.subtitle();
   $("rules").innerHTML=GAME.rules().map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
-  $("legend").textContent="Click an empty point to place a stone, then a second point for the second stone (click the first again, or Cancel stone, to take it back). Points are named by ring (a is the centre, then b, c, … outwards, lettered along the top line) and by number clockwise from the top in each ring; blue stones are numbered 1 to "+NB+" clockwise from the top. "+
+  $("legend").textContent="Click an empty point to place a stone, then a second point for the second stone (click the first again, or Undo stone, to take it back), or press End turn to stop after one stone. Points are named by ring (a is the centre, then b, c, … outwards, lettered along the top line) and by number clockwise from the top in each ring; blue stones are numbered 1 to "+NB+" clockwise from the top. "+
     "The small number on a stone is its group’s score (blue stones touched; in Bluestar, blue stones touched minus 2). The gold ring marks the stones of the last turn, dashed red circles mark stones captured in the last turn, and after your first stone small red crosses mark the points the second stone may not take (they would join the first stone’s group). Untick “Show highlights” to hide these markers, and “Show coordinates” to hide the ring letters and blue stone numbers.";
   hist=[newState()];redo=[];view=null;clearPend();note="";$("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
   render();maybeAI()}
@@ -518,14 +519,14 @@ function render(){
     $("s"+i).textContent=tt.big;$("d"+i).textContent=tt.text;
     $("p"+i).className="pl"+(!over&&P===i?" on":"");
     $("n"+i).innerHTML='<span class="sw">'+swatch(i+1)+'</span> '+names[i]+who}
-  $("cancel").disabled=!(canAct&&pend>=0);
+  $("cancel").disabled=$("endt").disabled=!(canAct&&pend>=0);
   $("pass").disabled=!(canAct&&pend<0);
   if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
   else if(over)st=resultText(S);
   else if(!humanTurn())st=names[P]+" to move (computer thinking…)";
   else if(S.t===0)st=names[P]+": place your single first stone on any empty point.";
-  else if(pend>=0)st=names[P]+": place your second stone, not touching the group of the first ("+cn(pend)+").";
-  else st=names[P]+" to move: place the first of two stones, or pass."+(nOK?"":" No stone can be placed: press Pass.");
+  else if(pend>=0)st=names[P]+": place your second stone, not touching the group of the first ("+cn(pend)+"), or press End turn to place only one.";
+  else st=names[P]+" to move: place one or two stones, or pass."+(nOK?"":" No stone can be placed: press Pass.");
   $("status").textContent=st;
   $("last").textContent=(GAME.describe(s)+" "+note).trim();
   $("undo").disabled=lock||!(br||hist.length>=2||pend>=0);
@@ -563,6 +564,7 @@ function li(x){return"<li>"+x+"</li>"}
 $("side").innerHTML='<option value="0">You play Yellow (first)</option><option value="1">You play Red</option>';
 $("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
 $("cancel").onclick=function(){clearPend();note="";render()};
+$("endt").onclick=function(){if(!over&&!busy&&!sim&&!browsing()&&humanTurn()&&pend>=0)play([pend])};
 $("pass").onclick=function(){if(!over&&!busy&&!sim&&!browsing()&&humanTurn()&&pend<0)play([])};
 $("new").onclick=start;$("sim").onclick=runSim;$("showHL").onchange=$("showCO").onchange=render;
 $("mode").onchange=$("side").onchange=$("size").onchange=$("tie").onchange=$("vr").onchange=start;

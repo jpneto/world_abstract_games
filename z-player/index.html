@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Z-Player</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <script>
+    // The theme chosen last time, else the system's; set before the page draws.
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem('zplayer.theme'); } catch (e) { /* storage unavailable */ }
+      if (t !== 'light' && t !== 'dark') t = window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      document.documentElement.dataset.theme = t;
+    })();
+  </script>
+  <style>
+    [hidden] { display: none !important; }
+    /* Themes: light (default) and dark, chosen in the working bench */
+    :root {
+      color-scheme: light;
+      --text: #1d1d1f; --muted: #5b6470; --faint: #7a828d; --soft: #3c4450;
+      --area: #eef0f3; --panel: #fff; --line: #d5d9df; --rule: #e3e6ea;
+      --hover: #f0f3f7; --current: #dbe7fb; --error: #b00; --win: #1a5c2e;
+      --drop: #9aa3ad; --accent: #2f6fd6; --chip: #e4e8ee;
+    }
+    :root[data-theme="dark"] {
+      color-scheme: dark;
+      --text: #e6e8eb; --muted: #a2aab5; --faint: #858d98; --soft: #c3c9d1;
+      --area: #15181d; --panel: #1f232a; --line: #343a44; --rule: #2d333c;
+      --hover: #2a3039; --current: #2c3f60; --error: #ff7b72; --win: #6fd38f;
+      --drop: #5d6672; --accent: #6ea0ff; --chip: #59626f;
+    }
+    html, body { height: 100%; }
+    body { font-family: system-ui, sans-serif; margin: 0; display: flex; color: var(--text); background: var(--area); }
+    button, select { font: inherit; font-size: 13px; }
+    button { padding: 5px 11px; cursor: pointer; }
+    #file { display: none; }
+
+    /* Board: the whole left area */
+    #board { flex: 1; min-width: 0; position: relative; display: flex; align-items: center; justify-content: center; overflow: hidden; padding: 10px; }
+    #drop { border: 2px dashed var(--drop); border-radius: 12px; padding: 48px 40px; color: var(--muted); text-align: center; line-height: 1.6; }
+    body.dragging #board { outline: 3px dashed var(--accent); outline-offset: -8px; }
+    #result { position: absolute; left: 50%; top: 18px; transform: translateX(-50%); background: rgba(20, 60, 35, 0.92); color: #fff;
+      padding: 10px 22px; border-radius: 10px; text-align: center; box-shadow: 0 4px 18px rgba(0,0,0,0.25); cursor: pointer; max-width: 80%; }
+    #result b { font-size: 20px; display: block; }
+    #result span { font-size: 12px; opacity: 0.85; }
+    #review { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); background: rgba(30, 40, 60, 0.88); color: #fff;
+      padding: 6px 14px; border-radius: 8px; font-size: 13px; white-space: nowrap; }
+
+    /* Right column */
+    #side { width: 360px; flex: none; background: var(--panel); border-left: 1px solid var(--line); overflow: auto; padding: 12px 14px 20px; box-sizing: border-box; }
+    #logo { display: block; width: 158px; max-width: 52%; margin: 0 auto 10px; }
+    #gametitle { margin: 4px 0 2px; font-size: 19px; }
+    #credits { font-size: 12px; color: var(--muted); line-height: 1.45; }
+    #turninfo { margin-top: 10px; font-weight: 600; font-size: 14px; display: flex; align-items: center; gap: 8px; }
+    #turninfo canvas { flex: none; }
+    #side canvas { background: var(--chip); border-radius: 5px; padding: 2px; }
+    #turninfo.over { color: var(--win); }
+    #partialinfo, #posinfo { font-size: 13px; color: var(--soft); margin-top: 4px; }
+    #choices { margin: 6px 0; }
+    #choices button { margin: 2px 4px 2px 0; }
+    #reserves { margin-top: 8px; font-size: 13px; }
+    #reserves .row { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; margin: 3px 0; }
+    #reserves .who { color: var(--muted); min-width: 60px; }
+    #reserves .item { display: inline-flex; align-items: center; gap: 2px; }
+    #aistats { margin-top: 8px; font-size: 12px; color: var(--muted); }
+    #status { font-size: 12px; color: var(--muted); margin-top: 8px; word-break: break-word; }
+    #status.error { color: var(--error); }
+
+    details.section { border-top: 1px solid var(--rule); margin-top: 12px; padding-top: 4px; }
+    details.section > summary { cursor: pointer; font-weight: 600; font-size: 14px; padding: 6px 0; user-select: none; }
+    .bench { display: grid; gap: 8px; font-size: 13px; }
+    .bench .line { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+    .bench select { max-width: 100%; }
+    #roles { font-size: 13px; display: grid; grid-template-columns: auto 1fr; gap: 4px 8px; align-items: center; margin-bottom: 8px; }
+    #movebuttons { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+    #movelist { font-size: 13px; margin: 0; padding-left: 26px; max-height: 260px; overflow: auto; }
+    #movelist li { cursor: pointer; padding: 1px 4px; border-radius: 4px; }
+    #movelist li:hover { background: var(--hover); }
+    #movelist li.current { background: var(--current); }
+    #keyhelp { font-size: 11px; color: var(--faint); margin-top: 6px; }
+    #gameinfo p { white-space: pre-wrap; font-size: 13px; margin: 8px 0; }
+    #gameinfo details summary { cursor: pointer; font-size: 13px; }
+    #gameinfo pre { font-size: 11px; white-space: pre-wrap; overflow: auto; }
+
+    /* Narrow windows and phones: the column goes below the board */
+    @media (max-width: 760px) {
+      body { flex-direction: column; height: auto; }
+      #board { flex: none; height: min(100vw, 72vh); }
+      #side { width: auto; border-left: none; border-top: 1px solid var(--line); overflow: visible; }
+    }
+  </style>
+</head>
+<body>
+  <div id="board">
+    <div id="drop">Drop a game zip here<br>or use “Open game…” in the working bench</div>
+  </div>
+
+  <aside id="side">
+    <img id="logo" src="imgs/logo.png" alt="Z-Player">
+    <div id="current" hidden>
+      <h2 id="gametitle"></h2>
+      <div id="credits"></div>
+      <div id="turninfo"></div>
+      <div id="partialinfo"></div>
+      <div id="choices"></div>
+      <div id="posinfo"></div>
+      <div id="reserves"></div>
+      <div id="aistats"></div>
+    </div>
+
+    <details class="section" id="benchsec" open>
+      <summary>Working bench</summary>
+      <div class="bench">
+        <div class="line">
+          <button id="open">Open game…</button>
+          <input type="file" id="file" accept=".zip">
+        </div>
+        <div class="line"><select id="variant" hidden></select></div>
+        <div class="line gameonly" hidden>
+          <label><input type="checkbox" id="labels"> Labels</label>
+          <label><input type="checkbox" id="showpos"> Positions</label>
+          <label title="Show where the selected piece can go"><input type="checkbox" id="highlights" checked> Highlights</label>
+          <label title="Draw Zillions' standard pictures as modern pieces, even when the zip includes them"><input type="checkbox" id="modern"> Modern pieces</label>
+        </div>
+        <div class="line gameonly" hidden>
+          <label>Board size
+            <select id="zoom">
+              <option value="1">Fit (100%)</option>
+              <option value="0.9">90%</option>
+              <option value="0.75">75%</option>
+              <option value="0.6">60%</option>
+              <option value="0.5">50%</option>
+            </select>
+          </label>
+          <button id="pieceset">Piece set</button>
+        </div>
+        <div class="line">
+          <label>Theme
+            <select id="theme">
+              <option value="light">Light</option>
+              <option value="dark">Dark</option>
+            </select>
+          </label>
+        </div>
+        <div id="status"></div>
+      </div>
+    </details>
+
+    <details class="section gameonly" id="movesec" open hidden>
+      <summary>Moves</summary>
+      <div id="roles"></div>
+      <div id="movebuttons">
+        <button id="newgame">New game</button>
+        <button id="undo" title="Ctrl+Z">Undo</button>
+        <button id="redo" title="Ctrl+Y">Redo</button>
+        <button id="pass">Pass</button>
+      </div>
+      <ol id="movelist"></ol>
+      <div id="keyhelp">← → step through the moves · Home / End · Ctrl+Z undo · Ctrl+Y redo · Esc cancels a selection</div>
+    </details>
+
+    <details class="section gameonly" id="infosec" open hidden>
+      <summary>Info</summary>
+      <div id="gameinfo"></div>
+    </details>
+  </aside>
+
+  <!-- Plain scripts (not ES modules) so the page works when opened directly from disk.
+       Each file adds to the shared global namespace window.ZRF. Order matters. -->
+  <script src="src/lib/jszip.min.js"></script>
+  <script src="src/module.js"></script>
+  <script src="src/bmp.js"></script>
+  <script src="src/zip-loader.js"></script>
+  <script src="src/default-images.js"></script>
+  <script src="src/svg-pieces.js"></script>
+  <script src="src/parser.js"></script>
+  <script src="src/model.js"></script>
+  <script src="src/board.js"></script>
+  <script src="src/moves.js"></script>
+  <script src="src/game.js"></script>
+  <script src="src/render.js"></script>
+  <script src="src/ai-worker.js"></script>
+  <script src="src/credits.js"></script>
+  <script src="src/main.js"></script>
+</body>
+</html>

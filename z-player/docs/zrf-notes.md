@@ -1,0 +1,97 @@
+# ZRF behaviour not spelled out in the Language Reference
+
+Found while testing real games. Each rule has a test in `tests/`.
+
+## Macros (`define`)
+
+- **Arguments are substituted as text**, also inside longer names: in Dama,
+  `$1$1` with `$1 = w` becomes the direction `ww`.
+- **A `$k` that a call does not supply takes the value of `$k` in the
+  enclosing macro call.** Checker Games calls `(international-king-work)` with
+  no arguments from inside `(international-king-jump1 nw se ne sw)` and expects
+  `$1..$4` to be `nw se ne sw`.
+
+## Variants
+
+- Variants inherit from the file's single `(game ...)`, **wherever it is in
+  the file** (Reversi puts it after the variants).
+- Pieces are replaced **by name**; other pieces are kept (Extinction Chess
+  redefines only King and Pawn).
+- End conditions: if a variant has any, it uses only its own.
+- Options merge; `(default)` is not inherited.
+
+## Board
+
+- **All positions are created first** (grids, `positions`, `dummy`); a file
+  may link to positions defined further down (Nine Men's Morris, Akron's
+  `(dummy end ...)`).
+- **Grid directions, `links` and `unlink` are then processed in file order**:
+  an unlink only removes links that exist at that point. Shogi unlinks its
+  prison squares from the grid, then adds its `to-prison` links.
+- `kill-positions` last (this one *is* in the reference).
+
+## Moves
+
+- **After an `add`, "from" goes back to where the last `cascade` left it**,
+  not to the piece's starting square. Shogi's promoting capture relies on it
+  to send the captured piece to the prison.
+- **A cascade from a square to itself does nothing** and is not the move a
+  player clicks (Abalone's push loop starts with one). It must also be left
+  out when the move is played: since a move's steps happen at once, keeping
+  it would leave a copy of the first stone behind.
+- A piece pushed on by another step of the same move is not captured
+  (Abalone), unless it changes side or is removed where it lands (Shogi sends
+  captured pieces to its prison this way).
+- A rule that walks off the board just stops; moves it already added stay.
+- "Friend", zones and symmetry are judged from the side whose pieces are moved
+  (the Hex Referee moves Black's pieces, so they are its friends).
+- Zillions never allows leaving a `checkmated` piece attacked.
+- **`flip` gives a piece to the previous player** in the `(players ...)` list
+  (the reference says "next"; with two players both are the same). The list
+  is taken as written, duplicates included, leaving out players that never
+  take a turn (Reversi's Neutral). Atomic needs this: on the random player
+  `?dummy1`'s turn, `change-owner flip` must turn exploding neighbours red
+  in `(players red ?dummy1 blue ?dummy2)`. Backgammon's `flip flip` hands a
+  marker to the opponent in `(players Light ?Roller Dark ?Roller)`, which
+  works either way. A flipped piece remembers which entry of a name listed
+  twice it came from.
+
+## End of game
+
+- Goals are checked only after a complete move (not between partial moves).
+- With forced passing (`pass-turn forced`), a player who can pass is not
+  stalemated; the game ends only when passes go round the whole turn order
+  (from `repeat`, if there is one) without a real move. In Reversi that is
+  two passes in a row. In Backgammon, Light passes its unused third and
+  fourth turns while Dark can still play, which is not a stalemate (its
+  `(count-condition (Light Dark) stalemated)` is only there to guide
+  Zillions' own computer player).
+- A goal without a player list (`total-piece-count` only) is for the side that
+  just moved.
+- Defaults: third repetition is a draw; a side that cannot move draws
+  (loses in a one-player game).
+- No end condition at all is valid (Go, Go3D): the players count the
+  territory themselves once both have passed.
+
+## Engine plug-ins
+
+- `(engine "...")` names a plug-in. Usually it is only a stronger computer
+  player (Reversi's `Jello.dll`), and the rules are in the .zrf as normal.
+- Some games keep **all their rules in the plug-in**: Axiom games (a game
+  engine written in a Forth-like language, files `*.4th` plus `axiom.dll`)
+  declare only the board and pieces, and no piece moves or drops. Z-Player
+  recognises this and says it cannot play such a game (Square Peg Solitaire).
+
+## Pictures
+
+- Pure green (0,255,0) is transparent **in piece pictures only**; boards keep it.
+- Many games use pictures from Zillions' own `images` folder (for example
+  `images\Chess\Chess8x8.bmp`, `images\Reversi\wdisk.bmp`), which are not in
+  their zips. Z-Player draws modern pieces for those names (see the README);
+  for any other missing picture, a plain (checkered) board and shaded discs.
+- Alternative picture sets ("Switch Piece Set") may also point there; only
+  sets whose files are present are offered.
+- A piece is drawn only if it has a picture for its owner. Pieces without
+  one are invisible markers: Camelot's dummy pieces, Atomic's `empty`
+  squares, Backgammon's `Starter`. A picture that is named but missing from
+  the zip gets a stand-in disc instead.
