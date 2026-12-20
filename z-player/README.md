@@ -22,13 +22,14 @@ src/
   model.js          Game model for one game/variant: variant inheritance, players, turn order,
                     board description, pieces, setup, end conditions, options
   board.js          Board geometry: positions, links per direction, opposite, zones, symmetry, hit testing
-  moves.js          Move interpreter: compiles move/drop rules, generates legal moves, plays them
+  moves.js          Move engine: compiles move/drop rules to JavaScript (new Function), generates legal moves, plays them
   game.js           Game state, turn order, partial-move continuation, end of game (goals)
   render.js         Draws board and pieces (scaled to fit), highlights, click handling
   ai-worker.js      Computer player, run in a Web Worker: alpha-beta (PVS, late-move reductions,
                     killer/history ordering, Zobrist hash table), generic evaluation (material,
                     placement, mobility, race goals), plus resistance evaluation for connection
-                    games such as Hex and a mobility/corner evaluation for flipping games such as Reversi
+                    games (Hex, Alta, Apex, Twixt with its links; detected automatically) and a mobility/corner evaluation for flipping games such as Reversi;
+                    up to 4 workers (one per core) share out the root moves
 games/              Test corpus of game zips (not committed unless licenses allow)
 tests/              index.html: unit tests; perft.html: move counts against published results
                     (choose game zips in the page). Both work when opened from disk.
@@ -39,6 +40,10 @@ docs/               zrf-notes.md: ZRF behaviour found by testing that the refere
 
 No server and no build step: open `index.html` directly in a browser (double-click it),
 then click **Open game…** (in the working bench) or drop a zip anywhere on the page.
+A .zrf file on its own also opens (with stand-in pictures). If something is
+wrong with a zip, a panel on the board says what and where (file and line);
+smaller problems (missing pictures or includes) are listed in Info › Loading
+report, which the status line opens.
 
 The board fills the left of the window. The right column shows the game, who
 moves next, pieces in hand and the computer's last search, followed by three

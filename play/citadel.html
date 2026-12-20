@@ -1,0 +1,630 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Citadel</title>
+<meta name="claude:search" content="Citadel is an abstract strategy board game played in the browser against other people or the computer at Easy, Medium or Hard level. Click pieces or cells on the board to move; the page shows the rules, board coordinates, move history with undo and redo, and a computer-vs-computer simulation tool.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--cell:#dfe3cf;--edge:#b9bfa3;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1080px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:860px){.layout{grid-template-columns:minmax(0,600px) minmax(300px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:100%;max-width:600px;margin:0 auto;touch-action:manipulation}
+#board .sl{cursor:pointer}
+#board .sl .pv{opacity:0;transition:opacity .08s}
+#board .sl:hover .pv{opacity:.6}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend" id="legend"></p>
+</div>
+<aside class="right">
+<div class="bar">
+  <select id="vr" aria-label="Variant"><option value="0" selected>Standard (three citadels each)</option><option value="1">Single Neutral (four citadels each)</option></select>
+</div>
+<div class="bar">
+  <select id="mode" aria-label="Mode"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <label class="f" title="Maximum thinking time per turn for the Hard level, 1 to 60 seconds">Hard time (s) <input id="hardT" type="number" min="1" max="60" step="1" value="5"></label>
+  <select id="side" aria-label="Your side"></select>
+  <button class="ctl primary" id="new">New game</button>
+  <button class="ctl" id="undo">Undo</button>
+  <button class="ctl" id="redo">Redo</button>
+</div>
+<div class="bar">
+  <button class="ctl" id="endt">End turn</button>
+  <button class="ctl" id="rmw" title="Take the selected warrior off the board (no action point)">Remove warrior</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+  <label class="f"><input type="checkbox" id="showHL" checked> Show highlights</label>
+</div>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="status" aria-live="polite"></div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening moves <input id="simR" type="number" min="0" max="20" value="4"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+<details>
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+</aside>
+</div>
+</main>
+<script>
+// the Hard level's thinking time comes from the "Hard time (s)" box: 1 to 60 seconds (an empty or invalid box means 5)
+function hardSecs(){var e=document.getElementById("hardT"),v=e?parseFloat(e.value):5;if(!isFinite(v))v=5;return Math.max(1,Math.min(60,v))}
+function hardMs(){return hardSecs()*1000-300}   // 0.3 s kept back for drawing the move
+
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - Citadel rules, 19×19 Go board geometry, actions, move generation
+   2. ENGINE           - turn planner (beam search over one turn's actions, with the reply on Hard), simulations
+   3. INTERFACE        - SVG board, click handling, controls
+   Points i = y*19+x (y=0 is the top line). Squares q = y*18+x are the cells between four points, (x,y) = top-left corner.
+   A state is {ph:phase (0 placing citadels, 1 choosing citadels, 2 play), turn:0 Red 1 Blue, cit:citadel flags per point,
+     o:warriors per point (0 none, 1 Red, 2 Blue), wl:wall flags per square, ap:action points left, u:warriors that attacked
+     or supported this turn, sg:siege captures left, tn:playing turn number, n:setup steps done, w:winner (-1 none, 0, 1, 2 draw),
+     mk:markers of this turn's actions, pm:markers of the previous turn, mv, ev}.
+   Every action (placing, choosing, moving, recruiting, building, destroying, capturing, ending the turn) is one history step.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var N=19,NP=N*N,NQ=(N-1)*(N-1),NCIT=9,PICKS=3,VARI=0,MAXT=400;   // draw after 200 turns per player
+var ADJ=[],NB=[],FL=[],QC=[],QADJ=[],PQ=[];
+(function(){
+  var i,x,y,q,D=[[1,0],[-1,0],[0,1],[0,-1]];
+  for(i=0;i<NP;i++){x=i%N;y=(i/N)|0;ADJ[i]=[];NB[i]=[-1,-1,-1,-1];FL[i]=[[],[],[],[]];PQ[i]=[];
+    for(var d=0;d<4;d++){var nx=x+D[d][0],ny=y+D[d][1];if(nx<0||ny<0||nx>=N||ny>=N)continue;
+      var j=ny*N+nx;ADJ[i].push(j);NB[i][d]=j;
+      // squares on both sides of the edge i–j
+      var fl=[];
+      if(D[d][1]===0){var ex=Math.min(x,nx);if(y>0)fl.push((y-1)*(N-1)+ex);if(y<N-1)fl.push(y*(N-1)+ex)}
+      else{var ey=Math.min(y,ny);if(x>0)fl.push(ey*(N-1)+x-1);if(x<N-1)fl.push(ey*(N-1)+x)}
+      FL[i][d]=fl}}
+  for(q=0;q<NQ;q++){x=q%(N-1);y=(q/(N-1))|0;QC[q]=[y*N+x,y*N+x+1,(y+1)*N+x,(y+1)*N+x+1];QADJ[q]=[];
+    if(x>0)QADJ[q].push(q-1);if(x<N-2)QADJ[q].push(q+1);if(y>0)QADJ[q].push(q-N+1);if(y<N-2)QADJ[q].push(q+N-1);
+    QC[q].forEach(function(c){PQ[c].push(q)})}
+})();
+var GAME={
+  title:"Citadel",
+  subtitle:function(){return "Thomas Gale’s game of warriors and walls (2002), on a 19×19 Go board"+(VARI?", Single Neutral variant (four citadels each, one neutral)":"")+". Hold two more citadels than your opponent at the start of your turn to win."},
+  sides:[{name:"Red",hi:"#ff8a80",mid:"#d93a32",rim:"#7d1410"},{name:"Blue",hi:"#9cc8ff",mid:"#2f6fd6",rim:"#12347a"}],
+  rules:[
+  {h:"Setup",items:[
+    "The game is played on the points of an empty 19×19 Go board.",
+    "Players take turns placing nine citadels (black stones with a tower) on empty points, Red first. A citadel may not stand on the edge or on the line next to it, and may not be orthogonally adjacent to another citadel.",
+    "Then the players choose citadels one at a time, Blue (the second player) first, until each has three; the other three stay neutral (in the Single Neutral variant, until each has four, so only one stays neutral and a player must conquer at least one enemy citadel to win). Each player puts one of their warriors (a stone with a star) on each citadel they chose. A citadel with a warrior on it is shown in that warrior’s colour."]},
+  {h:"Turns",items:[
+    "Red plays the first turn. A player controls a citadel while one of their warriors stands on it, and each citadel controlled at the start of the turn gives one action point for that turn. Unused points are lost; press End turn to finish (the turn also ends by itself when no points and no captures are left).",
+    "Strength: a warrior has 1 plus one for each orthogonally adjacent friendly warrior, plus 1 more if it stands on a citadel. A wall has 1 plus one for each orthogonally adjacent wall.",
+    {t:"Actions:",sub:[
+      "Move a warrior to an orthogonally adjacent empty point: 1 point per step. A warrior can’t step along a side of a walled square. Moving onto a free citadel takes control of it (its action point counts from your next turn).",
+      "Recruit: put a new warrior on an empty point orthogonally adjacent to a citadel you control: 2 points.",
+      "Build a wall (a black stone with bricks, in the middle of a square) on an unblocked square: one whose four corners are three empty points and one of your warriors: 1 point.",
+      "Destroy a wall from one of its corners, if your warrior there is at least as strong as the wall: 1 point. On equal strength the attacking warrior or one of its supporters (preferably one not holding a citadel) is lost too.",
+      "Capture an orthogonally adjacent enemy warrior whose strength is not greater than your attacking warrior’s: free. On equal strength both warriors are removed. Attacks are made one after another, are never forced, and a warrior may attack, or support an attack (by standing next to the attacker), only once per turn: after that it no longer adds strength to attacks.",
+      "Remove one of your own warriors: free."]}]},
+  {h:"Sieges and goal",items:[
+    "Siege: when a group of enemy warriors has no empty point next to it, you may remove up to two of its warriors per turn, without comparing strength (free). Such a citadel can’t recruit and its group can’t build walls; it still adds its extra strength.",
+    "A player wins if, at the start of their turn, they control at least two more citadels than the opponent.",
+    "If nobody has won after "+MAXT/2+" turns per player ("+MAXT+" in total), the game is a draw."]}],
+  stats:function(s,i){var c=0,w=0,k;for(k=0;k<NP;k++)if(s.o[k]===i+1){w++;if(s.cit[k])c++}
+    return{big:c,text:"· "+w+" warrior"+(w===1?"":"s")+(s.ph===2&&s.turn===i&&s.w<0?" · "+s.ap+" action"+(s.ap===1?"":"s")+" left":"")+" · citadels:"}},
+  describe:function(s){return s.ev||""}
+};
+var LET="abcdefghjklmnopqrst";   // Go-style column letters (no i)
+function cn(i){return LET[i%N]+(N-((i/N)|0))}
+function qn(q){var c=QC[q];return cn(c[2])+"–"+cn(c[1])}
+function nm(P){return GAME.sides[P].name}
+function cnt(s,P){var c=0,p=P+1;for(var k=0;k<NP;k++)if(s.cit[k]&&s.o[k]===p)c++;return c}
+function mk(){return{ph:0,turn:0,cit:new Uint8Array(NP),o:new Uint8Array(NP),wl:new Uint8Array(NQ),ap:0,u:new Uint8Array(NP),sg:0,tn:0,n:0,w:-1,mk:[],pm:[],mv:null,ev:""}}
+function newState(){return mk()}
+function cp(s){return{ph:s.ph,turn:s.turn,cit:s.cit,o:s.o.slice(),wl:s.wl,ap:s.ap,u:s.u.slice(),sg:s.sg,tn:s.tn,n:s.n,w:-1,mk:s.mk.slice(),pm:s.pm,mv:null,ev:""}}
+function str(s,i){var c=s.o[i],n=1+(s.cit[i]?1:0),A=ADJ[i];for(var k=0;k<A.length;k++)if(s.o[A[k]]===c)n++;return n}
+function atk(s,i){var c=s.o[i],n=1+(s.cit[i]?1:0),A=ADJ[i];for(var k=0;k<A.length;k++)if(s.o[A[k]]===c&&!s.u[A[k]])n++;return n}
+function wstr(s,q){var n=1,A=QADJ[q];for(var k=0;k<A.length;k++)if(s.wl[A[k]])n++;return n}
+function blocked(s,i,d){var f=FL[i][d];for(var k=0;k<f.length;k++)if(s.wl[f[k]])return true;return false}
+function canCit(s,c){var x=c%N,y=(c/N)|0;if(x<2||y<2||x>N-3||y>N-3||s.cit[c])return false;
+  for(var k=0;k<ADJ[c].length;k++)if(s.cit[ADJ[c][k]])return false;return true}
+// warriors of the group containing i, and whether it has an empty neighbouring point
+function group(s,i){var c=s.o[i],seen={},q=[i],lib=false,h,k,A;seen[i]=1;
+  for(h=0;h<q.length;h++){A=ADJ[q[h]];for(k=0;k<A.length;k++){var j=A[k];if(!s.o[j])lib=true;else if(s.o[j]===c&&!seen[j]){seen[j]=1;q.push(j)}}}
+  return{m:q,lib:lib}}
+function buildable(s,q,p){var e=0,f=0,C=QC[q];if(s.wl[q])return false;
+  for(var k=0;k<4;k++){var c=C[k];if(!s.o[c]&&!s.cit[c])e++;else if(s.o[c]===p)f++}return e===3&&f===1}
+function canCapture(s,a,d){return s.o[a]===s.turn+1&&!s.u[a]&&s.o[d]&&s.o[d]!==s.turn+1&&ADJ[a].indexOf(d)>=0&&atk(s,a)>=str(s,d)}
+function canSiege(s,d){return s.sg>0&&s.o[d]&&s.o[d]!==s.turn+1&&!group(s,d).lib}
+function canDestroy(s,a,q){return s.ap>=1&&s.wl[q]&&s.o[a]===s.turn+1&&!s.u[a]&&QC[q].indexOf(a)>=0&&atk(s,a)>=wstr(s,q)}
+function anyFree(s){   // a capture or siege capture still possible this turn?
+  var p=s.turn+1,i,k;
+  for(i=0;i<NP;i++)if(s.o[i]===p&&!s.u[i])for(k=0;k<ADJ[i].length;k++){var d=ADJ[i][k];if(s.o[d]&&s.o[d]!==p&&atk(s,i)>=str(s,d))return true}
+  if(s.sg>0)for(i=0;i<NP;i++)if(s.o[i]&&s.o[i]!==p&&!group(s,i).lib)return true;
+  return false}
+// start the turn of player Q (win and draw checks happen here)
+function startTurn(n,Q){
+  n.pm=n.mk;n.mk=[];n.turn=Q;n.ap=cnt(n,Q);n.u=new Uint8Array(NP);n.sg=2;n.tn++;
+  var a=cnt(n,Q),b=cnt(n,1-Q),wq=0,wo=0;
+  for(var k=0;k<NP;k++){if(n.o[k]===Q+1)wq++;else if(n.o[k])wo++}
+  if(a>=b+2){n.w=Q;n.ev=(n.ev+" "+nm(Q)+" starts the turn with "+a+" citadels against "+b+" and wins!").trim()}
+  else if(n.tn>MAXT){n.w=2;n.ev=(n.ev+" "+MAXT/2+" turns per player have been played without a winner: the game is a draw.").trim()}
+  else if(!wq&&!wo){n.w=2;n.ev=(n.ev+" No warriors are left: the game is a draw.").trim()}
+}
+function endIfDone(n){if(n.w<0&&n.ph===2&&n.ap<=0&&!anyFree(n)){var P=n.turn;startTurn(n,1-P);n.autoEnd=true}return n}
+// apply action m to state s; returns the new state
+function apply(s,m){
+  var n=cp(s),P=s.turn,p=P+1,t=m.t,x,v;n.mv=m;
+  if(t==="pc"){n.cit=s.cit.slice();n.cit[m.a]=1;n.n++;n.mk.push({k:"pt",a:m.a});n.ev=nm(P)+" placed a citadel at "+cn(m.a)+".";
+    if(n.n>=NCIT){n.ph=1;n.n=0;n.turn=1;n.pm=n.mk;n.mk=[];n.ev+=" All nine citadels are placed: "+nm(1)+" chooses first."}else n.turn=1-P;return n}
+  if(t==="pk"){n.o[m.a]=p;n.n++;n.mk.push({k:"pt",a:m.a});n.ev=nm(P)+" chose the citadel at "+cn(m.a)+".";
+    if(n.n>=2*PICKS){n.ph=2;n.tn=0;n.ev+=" Play begins with "+nm(0)+".";startTurn(n,0)}else n.turn=1-P;return n}
+  if(t==="end"){n.ev=nm(P)+" ended the turn.";startTurn(n,1-P);return n}
+  if(t==="mv"){n.o[m.b]=p;n.o[m.a]=0;n.u[m.b]=s.u[m.a];n.u[m.a]=0;n.ap--;n.mk.push({k:"mv",a:m.a,b:m.b});
+    n.ev=nm(P)+" moved "+cn(m.a)+"–"+cn(m.b)+(s.cit[m.b]?" and took the citadel there.":".")+(s.cit[m.a]?" The citadel at "+cn(m.a)+" is left without a guard.":"")}
+  else if(t==="rc"){n.o[m.b]=p;n.ap-=2;n.mk.push({k:"pt",a:m.b});n.ev=nm(P)+" recruited a warrior at "+cn(m.b)+"."}
+  else if(t==="bw"){n.wl=s.wl.slice();n.wl[m.q]=1;n.ap--;n.mk.push({k:"wl",q:m.q});n.ev=nm(P)+" built a wall on "+qn(m.q)+"."}
+  else if(t==="rm"){n.o[m.a]=0;n.mk.push({k:"x",a:m.a});n.ev=nm(P)+" removed their warrior at "+cn(m.a)+"."}
+  else if(t==="sg"){n.o[m.a]=0;n.sg--;n.mk.push({k:"x",a:m.a});n.ev=nm(P)+" captured the besieged warrior at "+cn(m.a)+"."+(s.cit[m.a]?" Its citadel is free.":"")}
+  else if(t==="cp"||t==="dw"){
+    var A=ADJ[m.a],sup=[],a=t==="cp"?atk(s,m.a):atk(s,m.a),d=t==="cp"?str(s,m.b):wstr(s,m.q);
+    for(x=0;x<A.length;x++)if(s.o[A[x]]===p&&!s.u[A[x]])sup.push(A[x]);
+    n.u[m.a]=1;sup.forEach(function(j){n.u[j]=1});
+    if(t==="cp"){n.o[m.b]=0;n.mk.push({k:"x",a:m.b},{k:"pt",a:m.a});
+      n.ev=nm(P)+" ("+cn(m.a)+", strength "+a+") captured "+cn(m.b)+" (strength "+d+")"+(s.cit[m.b]?", freeing the citadel there":"")+".";
+      if(a===d){n.o[m.a]=0;n.mk.push({k:"x",a:m.a});n.ev+=" Equal strength: the attacker is lost too."}}
+    else{n.wl=s.wl.slice();n.wl[m.q]=0;n.ap--;n.mk.push({k:"xw",q:m.q},{k:"pt",a:m.a});
+      n.ev=nm(P)+" ("+cn(m.a)+", strength "+a+") destroyed the wall on "+qn(m.q)+" (strength "+d+").";
+      if(a===d){v=-1;for(x=0;x<sup.length;x++)if(!s.cit[sup[x]]){v=sup[x];break}
+        if(v<0)v=!s.cit[m.a]||!sup.length?m.a:sup[0];
+        n.o[v]=0;n.mk.push({k:"x",a:v});n.ev+=" Equal strength: the warrior at "+cn(v)+" is lost."}}
+  }
+  return endIfDone(n);
+}
+// all legal actions of the player to move (opt.ai: leave out removing own warriors)
+function gen(s,ai){
+  var out=[],p=s.turn+1,i,k,d,q,j;
+  if(s.w>=0)return out;
+  if(s.ph===0){for(i=0;i<NP;i++)if(canCit(s,i))out.push({t:"pc",a:i});return out}
+  if(s.ph===1){for(i=0;i<NP;i++)if(s.cit[i]&&!s.o[i])out.push({t:"pk",a:i});return out}
+  var bw={};
+  for(i=0;i<NP;i++){
+    if(s.o[i]===p){
+      if(s.ap>=1)for(d=0;d<4;d++){j=NB[i][d];if(j>=0&&!s.o[j]&&!blocked(s,i,d))out.push({t:"mv",a:i,b:j})}
+      if(!s.u[i])for(k=0;k<ADJ[i].length;k++){j=ADJ[i][k];if(s.o[j]&&s.o[j]!==p&&atk(s,i)>=str(s,j))out.push({t:"cp",a:i,b:j})}
+      if(s.ap>=2&&s.cit[i])for(k=0;k<ADJ[i].length;k++){j=ADJ[i][k];if(!s.o[j]&&!s.cit[j])out.push({t:"rc",a:i,b:j})}
+      if(s.ap>=1)for(k=0;k<PQ[i].length;k++){q=PQ[i][k];
+        if(s.wl[q]){if(canDestroy(s,i,q))out.push({t:"dw",a:i,q:q})}
+        else if(!bw[q]&&buildable(s,q,p)){bw[q]=1;out.push({t:"bw",q:q})}}
+      if(!ai)out.push({t:"rm",a:i});
+    }else if(s.o[i]&&s.sg>0&&!group(s,i).lib)out.push({t:"sg",a:i});
+  }
+  out.push({t:"end"});
+  return out;
+}
+function legal(s){return gen(s,false).map(function(m){return{m:m,ns:apply(s,m)}})}
+
+/* ================================ 2. ENGINE ================================ */
+var DL=0,TO={};   // deadline of the current search
+function chk(){if(DL&&Date.now()>DL)throw TO}
+var RV=0.55,RS=0.5,RA=14,RW=150,VC=100,VW=12,PW=8,WC=4;   // PW: weight of local superiority around enemy citadels, WC: cost of building a wall (stops idle walls)   // value of a citadel and of a warrior
+// shortest number of steps for side p's warriors to reach every point (only through empty points, walls respected)
+function dmap(s,p){   // a citadel's guard counts as one step away: a fresh recruit (2 points) has to make the first step
+  var D=new Int16Array(NP).fill(99),B=[[],[]],h,i,d,j,k,q;
+  for(i=0;i<NP;i++)if(s.o[i]===p){if(s.cit[i]){D[i]=1;B[1].push(i)}else{D[i]=0;B[0].push(i)}}
+  for(k=0;k<B.length&&k<60;k++){q=B[k];if(!q)continue;
+    for(h=0;h<q.length;h++){i=q[h];if(D[i]!==k)continue;
+      for(d=0;d<4;d++){j=NB[i][d];if(j<0||s.o[j]||D[j]<=k+1||blocked(s,i,d))continue;D[j]=k+1;(B[k+1]=B[k+1]||[]).push(j)}}}
+  return D}
+// best values side Y (to move, with ap action points) can take from side X next turn: a sorted list
+function threats(s,Y,ap,DY,citY){
+  var y=Y+1,x=2-Y,i,k,j,L=[],seenG={};
+  for(i=0;i<NP;i++)if(s.o[i]===x){
+    var df=str(s,i),val=VW+(s.cit[i]?VC:0),best=-1;
+    for(k=0;k<ADJ[i].length;k++){j=ADJ[i][k];
+      if(s.o[j]===y){if(str(s,j)>=df)best=Math.max(best,str(s,j)===df?val-VW-(s.cit[j]?VC:0):val)}
+      else if(!s.o[j]){
+        var a=1+(s.cit[j]?1:0),l;for(l=0;l<ADJ[j].length;l++)if(s.o[ADJ[j][l]]===y)a++;
+        var reach=DY[j]<=ap||(ap>=2&&citY[j]);
+        if(reach&&DY[j]===1&&a>1)a--;   // the mover itself may have been one of the supporters
+        if(reach&&a>=df)best=Math.max(best,(a===df?val-VW:val)-2*Math.min(DY[j],3))}}
+    if(best>0)L.push(best);
+  }
+  // sieges: groups of X with no empty neighbour
+  for(i=0;i<NP;i++)if(s.o[i]===x&&!seenG[i]){var g=group(s,i);g.m.forEach(function(m){seenG[m]=1});
+    if(!g.lib){var vs=g.m.map(function(m){return VW+(s.cit[m]?VC:0)}).sort(function(a,b){return b-a});L.push(vs[0]+(vs[1]||0))}}
+  return L.sort(function(a,b){return b-a});
+}
+// static value of state s for side P
+function ev(s,P){
+  if(s.w>=0)return s.w===2?0:s.w===P?1e6:-1e6;
+  if(s.ph<2)return evSetup(s,P);
+  var M=s.turn,O=1-M,c=[0,0],wn=[0,0],i,k,v=[0,0],D=[dmap(s,1),dmap(s,2)],ra=0,sup=[0,0];
+  for(i=0;i<NP;i++)if(s.o[i]){var X=s.o[i]-1;wn[X]++;if(s.cit[i]){c[X]++;
+    var f=0;for(k=0;k<ADJ[i].length;k++)if(s.o[ADJ[i][k]]===X+1)f++;sup[X]+=5*Math.min(f,3)}}
+  v[0]=VC*c[0]+VW*Math.min(wn[0],24)+sup[0];v[1]=VC*c[1]+VW*Math.min(wn[1],24)+sup[1];
+  // the race for free citadels (seen from the side to move M)
+  // turns needed = steps / action points per turn; the side to move gets there first on a tie; every step closer counts a little
+  var apM=s.ap,apO=Math.max(1,cnt(s,O));var pj=[0,0],nd=[99,99];
+  for(i=0;i<NP;i++)if(s.cit[i]&&!s.o[i]){var dm=D[M][i],dO=D[O][i];
+    if(dm<=apM&&dm<99){ra+=0.85*VC}
+    else ra+=RV*VC*Math.tanh((dO/apO-dm/Math.max(1,apM)+0.5)/RS);
+    nd[M]=Math.min(nd[M],dm);nd[O]=Math.min(nd[O],dO);
+    if(dm<99||dO<99){if(Math.ceil(dm/Math.max(1,apM))<=Math.ceil(dO/apO))pj[M]++;else pj[O]++}}
+  v[M]+=ra;if(nd[M]<99||nd[O]<99){v[M]-=RA*Math.min(nd[M],30);v[O]-=RA*Math.min(nd[O],30)}
+  // if the race goes on like this, will one side end up two citadels ahead? Then the other must break it up now
+  if(c[M]+pj[M]>=c[O]+pj[O]+2)v[M]+=RW;else if(c[O]+pj[O]>=c[M]+pj[M]+2)v[O]+=RW;
+  // pressure on enemy citadels (local superiority within 3 steps) and short liberties of groups holding citadels
+  var seenG={};
+  for(i=0;i<NP;i++)if(s.o[i]){var Y=s.o[i]-1;
+    if(s.cit[i]){var cx=i%N,cyy=(i/N)|0,nn=[0,0];
+      for(var yy=Math.max(0,cyy-3);yy<=Math.min(N-1,cyy+3);yy++)for(var xx=Math.max(0,cx-3);xx<=Math.min(N-1,cx+3);xx++){
+        var j=yy*N+xx;if(s.o[j]&&Math.abs(xx-cx)+Math.abs(yy-cyy)<=3)nn[s.o[j]-1]++}
+      v[1-Y]+=PW*Math.max(-3,Math.min(6,nn[1-Y]-nn[Y]))+3*Math.min(nn[1-Y],5)}
+    if(!seenG[i]){var gg=group(s,i),gc=0,lib={};gg.m.forEach(function(m){seenG[m]=1;if(s.cit[m])gc++;
+        ADJ[m].forEach(function(a){if(!s.o[a])lib[a]=1})});
+      var nl=Object.keys(lib).length;
+      if(gc&&nl<=8)v[Y]-=gc*[0,60,35,20,12,7,4,2,1][nl]}}
+  // threats: the side to move cashes its best ones, the other side's count for less
+  var cy=[new Uint8Array(NP),new Uint8Array(NP)];
+  for(i=0;i<NP;i++)if(s.cit[i]&&s.o[i])for(k=0;k<ADJ[i].length;k++)cy[s.o[i]-1][ADJ[i][k]]=1;
+  var tM=threats(s,M,apM,D[M],cy[M]),tO=threats(s,O,cnt(s,O),D[O],cy[O]);
+  v[M]+=0.9*((tM[0]||0)+0.5*(tM[1]||0));
+  v[O]+=0.25*(tO[0]||0);
+  if(c[O]>=c[M]+2)v[O]+=60;   // M must break this up right now
+  return v[P]-v[1-P];
+}
+// setup: value of the citadels each side holds or can reach first
+function evSetup(s,P){var v=0,i,j,own=[[],[]],free=[];
+  for(i=0;i<NP;i++)if(s.cit[i]){if(s.o[i])own[s.o[i]-1].push(i);else free.push(i)}
+  function dd(a,b){return Math.abs(a%N-b%N)+Math.abs(((a/N)|0)-((b/N)|0))}
+  own[P].forEach(function(){v+=VC});own[1-P].forEach(function(){v-=VC});
+  free.forEach(function(c){var a=99,b=99;own[P].forEach(function(o){a=Math.min(a,dd(o,c))});own[1-P].forEach(function(o){b=Math.min(b,dd(o,c))});
+    v+=20*Math.tanh((b-a)/4)});
+  // own citadels close together support each other
+  for(i=0;i<own[P].length;i++)for(j=i+1;j<own[P].length;j++)v+=8/Math.max(2,dd(own[P][i],own[P][j]))*4;
+  return v}
+function key(s){var a=[],i;for(i=0;i<NP;i++)if(s.o[i])a.push(i*3+s.o[i]+(s.u[i]?400000:0));for(i=0;i<NQ;i++)if(s.wl[i])a.push(-i-1);return a.join(",")+"|"+s.ap+"|"+s.sg}
+// best plan for the player to move in s: a list of actions ending the turn. W = beam width, K = how many finished plans to keep
+function plan(s,W,K,noise){
+  var P=s.turn,fin=[],front=[{s:s,p:[]}],seen={},depth,b,ms,i,ch;
+  function addFin(ns,p,v){fin.push({v:v+Math.random()*noise,p:p,ns:ns})}
+  var e0=apply(s,{t:"end"});addFin(e0,[{t:"end"}],ev(e0,P));
+  for(depth=0;depth<10&&front.length;depth++){
+    ch=[];
+    for(b=0;b<front.length;b++){
+      var st=front[b].s;ms=gen(st,true);
+      for(i=0;i<ms.length;i++){var m=ms[i];if(m.t==="end")continue;
+        if(i%16===0)chk();
+        var ns=apply(st,m),pp=front[b].p.concat([m]),wc=0;
+        for(var z=0;z<pp.length;z++)if(pp[z].t==="bw")wc+=WC;
+        if(ns.w>=0||ns.turn!==P){addFin(ns,pp,ev(ns,P)-wc);continue}
+        var kk=key(ns);if(seen[kk])continue;seen[kk]=1;
+        var en=apply(ns,{t:"end"}),v=ev(en,P)-wc;
+        addFin(en,pp.concat([{t:"end"}]),v);
+        ch.push({s:ns,p:pp,v:v+Math.random()*noise})}}
+    ch.sort(function(a,b){return b.v-a.v});front=ch.slice(0,W);
+  }
+  fin.sort(function(a,b){return b.v-a.v});
+  return fin.slice(0,K);
+}
+function setupMove(s,lv){
+  var ms=gen(s,true),P=s.turn,best=-1e9,pick=ms[0];
+  if(s.ph===0){   // spread the citadels out, with some randomness
+    ms.forEach(function(m){var x=m.a%N,y=(m.a/N)|0,dmin=99;
+      for(var i=0;i<NP;i++)if(s.cit[i])dmin=Math.min(dmin,Math.abs(i%N-x)+Math.abs(((i/N)|0)-y));
+      var v=Math.min(dmin,6)-Math.abs(x-9)*.15-Math.abs(y-9)*.15+Math.random()*(lv===1?8:3);if(v>best){best=v;pick=m}});
+    return pick}
+  ms.forEach(function(m){var v=evSetup(apply(s,m),P)+Math.random()*(lv===1?40:4);if(v>best){best=v;pick=m}});
+  return pick;
+}
+var AIP=null;   // the rest of the computer's planned turn: {s:state it applies to, p:[actions]}
+function aiMove(s){
+  var lv=+$("level").value,m=null;
+  if(s.w>=0)return null;
+  if(AIP&&AIP.s===s&&AIP.p.length){m=AIP.p.shift()}
+  else if(s.ph<2)m=setupMove(s,lv);
+  else{
+    var t0=Date.now(),best=null;AIP=null;
+    try{
+      if(lv===1){DL=t0+1500;best=plan(s,1,1,30)[0]}
+      else if(lv===2){DL=t0+2700;best=plan(s,6,1,2)[0]}
+      else{
+        DL=t0+hardMs();
+        var C=plan(s,10,6,1),P=s.turn,bv=-1e9;best=C[0];
+        for(var i=0;i<C.length;i++){var c=C[i],v;
+          if(c.ns.w>=0)v=c.v;
+          else{var R=plan(c.ns,4,1,0)[0];v=R?ev(R.ns,P):c.v}
+          if(v>bv){bv=v;best=c}}
+      }
+    }catch(e){if(e!==TO)throw e;if(!best){DL=0;best=plan(s,1,1,0)[0]}}
+    DL=0;
+    if(!best)return null;
+    m=best.p[0];AIP={p:best.p.slice(1)};
+  }
+  var ns=apply(s,m);
+  if(AIP)AIP.s=ns;
+  return{m:m,ns:ns};
+}
+var sim=null,LOCK=["vr","mode","side","level","hardT","new","undo","redo","endt","rmw","simN","simR","nFirst","nPrev","nNext","nLast"];
+function runSim(){   // computer vs computer, to look for first/second-player advantage
+  if(sim){sim.stop=true;return}
+  var CAP=20000,me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
+      done=0,w=[0,0,0],un=0,g=newState(),plies=0,lvName=$("level").options[$("level").selectedIndex].text,nms=GAME.sides.map(function(x){return x.name});
+  LOCK.forEach(function(i){$(i).disabled=true});
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function finish(stopped){
+    sim=null;AIP=null;$("sim").textContent="Simulation";
+    ["vr","mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";
+    var mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games"+(VARI?" (Single Neutral)":"")+" at "+lvName+" level (computer vs computer), first "+RND+" citadel placements random.\n"+
+      "First player ("+nms[0]+") won "+pc(w[0])+" ("+w[0]+" games, margin ±"+mg+" points at 95% confidence). Second player ("+nms[1]+") won "+pc(w[1])+" ("+w[1]+" games)."+(w[2]?" Draws: "+w[2]+".":"")+(un?" Unfinished: "+un+".":"");
+    render();
+  }
+  function stepSim(){
+    if(me.stop){finish(true);return}
+    var t0=Date.now(),m,ms;
+    while(Date.now()-t0<40){
+      if(g.w>=0||plies>=CAP){
+        if(g.w>=0)w[g.w]++;else un++;
+        done++;g=newState();plies=0;AIP=null;
+        if(done>=TOTALG){finish(false);return}
+        continue;
+      }
+      if(plies<RND&&g.ph===0){ms=gen(g,true);var mm=ms[Math.floor(Math.random()*ms.length)];m={m:mm,ns:apply(g,mm)}}
+      else m=aiMove(g);
+      if(!m){g.w=2;continue}
+      g=m.ns;plies++;
+    }
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG;
+    setTimeout(stepSim,0);
+  }
+  stepSim();
+}
+
+/* =============================== 3. INTERFACE =============================== */
+var hist,redo=[],view=null,over,busy,note="",sel=-1;   // view: null = live position, otherwise the index being reviewed
+var GREEN="#2e9e4f",GOLD="#e0a800",GRID="#6b4a22",XRED="#c62828";
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";sel=-1;render();
+}
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if($("mode").value==="ai"){
+    j=k;while(j>=0&&j<Ln.length&&Ln[j].w<0&&Ln[j].turn!==+$("side").value)j+=dir;
+    if(j>=0&&j<Ln.length)k=j;
+  }
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";sel=-1;over=false;AIP=null;render();maybeAI();
+}
+function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").value}
+function start(){
+  VARI=+$("vr").value;PICKS=VARI?4:3;
+  $("gsub").textContent=GAME.subtitle();AIP=null;
+  hist=[newState()];redo=[];view=null;note="";sel=-1;$("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI();
+}
+var f3=function(v){return +v.toFixed(3)};
+var STAR=(function(){var p=[],k,r;for(k=0;k<10;k++){r=k%2?.115:.27;var a=-Math.PI/2+k*Math.PI/5;p.push(f3(r*Math.cos(a))+","+f3(r*Math.sin(a)))}return p.join(" ")})();
+function stone(x,y,r,grad,stroke,op){return'<circle cx="'+x+'" cy="'+y+'" r="'+r+'" fill="url(#'+grad+')" stroke="'+stroke+'" stroke-width=".02" filter="url(#fSh)" pointer-events="none"'+(op?' opacity="'+op+'"':'')+'/>'}
+function tower(x,y,fill){   // centred chess-rook tower icon
+  return'<path transform="translate('+x+' '+y+')" d="M-.15 -.21H-.09V-.16H-.03V-.21H.03V-.16H.09V-.21H.15V-.09L.1 -.05V.09L.15 .13V.15H.17V.21H-.17V.15H-.15V.13L-.1 .09V-.05L-.15 -.09Z" fill="'+fill+'" stroke="rgba(0,0,0,.3)" stroke-width=".015" stroke-linejoin="round" pointer-events="none"/>'}
+function warrior(x,y,P,op){return stone(x,y,.46,"g"+P,GAME.sides[P].rim,op)+'<polygon points="'+STAR+'" transform="translate('+x+' '+(y+.02)+')" fill="'+GAME.sides[P].hi+'" fill-opacity=".9" stroke="'+GAME.sides[P].rim+'" stroke-width=".025" stroke-linejoin="round" pointer-events="none"'+(op?' opacity="'+op+'"':'')+'/>'}
+function bricks(x,y){var h='<g transform="translate('+x+' '+y+')" pointer-events="none" stroke="#d9d4cc" stroke-width=".022" fill="none">';
+  h+='<rect x="-.17" y="-.13" width=".34" height=".26" rx=".02"/><path d="M-.17 -.043h.34M-.17 .043h.34M0 -.13v.087M-.085 -.043v.086M.085 -.043v.086M0 .043v.087"/></g>';return h}
+function render(){
+  var br=browsing(),s=shown(),sd=GAME.sides,h=[],P=s.turn,i,k,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,HL=$("showHL").checked,M=1.25,W=N-1+2*M,p=P+1;
+  over=s.w>=0;
+  var canAct=!br&&!over&&humanTurn()&&!busy&&!sim;
+  if(!canAct||s.o[sel]!==p)sel=-1;
+  h.push('<svg viewBox="'+(-M)+' '+(-M)+' '+W+' '+W+'" role="img" aria-label="Citadel board">');
+  h.push('<defs><radialGradient id="gB" cx=".35" cy=".3" r=".75"><stop offset="0" stop-color="#6a6a6a"/><stop offset=".35" stop-color="#2a2a2a"/><stop offset="1" stop-color="#0a0a0a"/></radialGradient>');
+  for(k=0;k<2;k++)h.push('<radialGradient id="g'+k+'" cx=".35" cy=".3" r=".75"><stop offset="0" stop-color="'+sd[k].hi+'"/><stop offset=".45" stop-color="'+sd[k].mid+'"/><stop offset="1" stop-color="'+sd[k].rim+'"/></radialGradient>');
+  h.push('<linearGradient id="gWood" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#EDBE78"/><stop offset=".5" stop-color="#E6B26A"/><stop offset="1" stop-color="#DDA65C"/></linearGradient>');
+  h.push('<filter id="fGrain" x="0" y="0" width="1" height="1"><feTurbulence type="fractalNoise" baseFrequency=".9 .035" numOctaves="2" seed="7"/><feColorMatrix values="0 0 0 0 .45  0 0 0 0 .28  0 0 0 0 .1  0 0 0 .55 -.18"/><feComposite in2="SourceGraphic" operator="in"/></filter>');
+  h.push('<filter id="fSh" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx=".05" dy=".07" stdDeviation=".05" flood-color="#000" flood-opacity=".4"/></filter></defs>');
+  h.push('<rect x="'+(-M)+'" y="'+(-M)+'" width="'+W+'" height="'+W+'" rx=".2" fill="url(#gWood)" pointer-events="none"/>');
+  h.push('<rect x="'+(-M)+'" y="'+(-M)+'" width="'+W+'" height="'+W+'" rx=".2" fill="#fff" filter="url(#fGrain)" pointer-events="none"/>');
+  var g=[];for(k=0;k<N;k++){g.push('M0 '+k+'H'+(N-1));g.push('M'+k+' 0V'+(N-1))}
+  h.push('<path d="'+g.join("")+'" stroke="'+GRID+'" stroke-width=".035" fill="none" pointer-events="none"/>');
+  [3,9,15].forEach(function(a){[3,9,15].forEach(function(b){h.push('<circle cx="'+a+'" cy="'+b+'" r=".08" fill="'+GRID+'" pointer-events="none"/>')})});
+  if(HL){var lab=function(x,y,t){h.push('<text x="'+x+'" y="'+y+'" font-size=".34" text-anchor="middle" dominant-baseline="central" fill="'+GRID+'" pointer-events="none">'+t+'</text>')};
+    for(k=0;k<N;k++){lab(k,-.9,LET[k]);lab(k,N-1+.9,LET[k]);lab(-.9,k,N-k);lab(N-1+.9,k,N-k)}}
+  // what the selected warrior (or the player) can do now
+  var ms=canAct?gen(s,false):[],mvT={},cpT={},sgT={},rcT={},bwT={},dwT={},pcT={},pkT={};
+  ms.forEach(function(m){
+    if(m.t==="mv"&&m.a===sel)mvT[m.b]=m;else if(m.t==="cp"&&m.a===sel)cpT[m.b]=m;else if(m.t==="sg")sgT[m.a]=m;
+    else if(m.t==="rc")rcT[m.b]=m;else if(m.t==="bw")bwT[m.q]=m;else if(m.t==="dw"&&m.a===sel)dwT[m.q]=dwT[m.q]&&atk(s,dwT[m.q].a)>=atk(s,m.a)?dwT[m.q]:m;
+    else if(m.t==="pc")pcT[m.a]=m;else if(m.t==="pk")pkT[m.a]=m});
+  // last-turn markers (gold)
+  var MK=s.mk.length?s.mk:s.pm;
+  function sqc(q){return[(q%(N-1))+.5,((q/(N-1))|0)+.5]}
+  // pieces
+  for(i=0;i<NP;i++){var x=i%N,y=(i/N)|0;
+    if(s.o[i]){var Q=s.o[i]-1;
+      if(s.cit[i]){h.push(stone(x,y,.46,"g"+Q,sd[Q].rim));h.push(tower(x,y,"#fff"))}
+      else h.push(warrior(x,y,Q,0));
+      if(HL&&s.u[i]&&s.ph===2&&!over)h.push('<circle cx="'+x+'" cy="'+y+'" r=".1" fill="#fff" fill-opacity=".85" stroke="#000" stroke-width=".02" pointer-events="none"/>');}
+    else if(s.cit[i]){h.push(stone(x,y,.46,"gB","#000"));h.push(tower(x,y,"#fff"))}}
+  for(var q=0;q<NQ;q++)if(s.wl[q]){var c=sqc(q);h.push(stone(c[0],c[1],.3,"gB","#000"));h.push(bricks(c[0],c[1]))}
+  if(HL){
+    MK.forEach(function(m){
+      if(m.k==="pt"||m.k==="mv"){var a=m.k==="mv"?m.b:m.a;h.push('<circle cx="'+a%N+'" cy="'+((a/N)|0)+'" r=".5" fill="none" stroke="'+GOLD+'" stroke-width=".08" pointer-events="none"/>');
+        if(m.k==="mv")h.push('<circle cx="'+m.a%N+'" cy="'+((m.a/N)|0)+'" r=".13" fill="none" stroke="'+GOLD+'" stroke-width=".06" pointer-events="none"/>')}
+      else if(m.k==="x")h.push('<circle cx="'+m.a%N+'" cy="'+((m.a/N)|0)+'" r=".4" fill="none" stroke="'+GOLD+'" stroke-width=".06" stroke-dasharray=".12 .08" pointer-events="none"/>');
+      else{var c=sqc(m.q);h.push('<circle cx="'+c[0]+'" cy="'+c[1]+'" r=".34" fill="none" stroke="'+GOLD+'" stroke-width=".07"'+(m.k==="xw"?' stroke-dasharray=".1 .07"':'')+' pointer-events="none"/>')}});
+    if(sel>=0)h.push('<circle cx="'+sel%N+'" cy="'+((sel/N)|0)+'" r=".5" fill="none" stroke="'+GREEN+'" stroke-width=".09" pointer-events="none"/>');
+    for(i in mvT)h.push('<circle cx="'+i%N+'" cy="'+((i/N)|0)+'" r=".13" fill="'+GREEN+'" fill-opacity=".8" pointer-events="none"/>');
+    for(i in cpT)h.push('<circle cx="'+i%N+'" cy="'+((i/N)|0)+'" r=".5" fill="none" stroke="'+XRED+'" stroke-width=".08" pointer-events="none"/>');
+    for(i in sgT)h.push('<circle cx="'+i%N+'" cy="'+((i/N)|0)+'" r=".5" fill="none" stroke="'+XRED+'" stroke-width=".06" stroke-dasharray=".12 .08" pointer-events="none"/>');
+    if(sel<0)for(i in rcT)h.push('<circle cx="'+i%N+'" cy="'+((i/N)|0)+'" r=".14" fill="none" stroke="'+sd[P].mid+'" stroke-width=".05" pointer-events="none"/>');
+    for(i in bwT){var b=bwT[i],cc=sqc(b.q),ow=QC[b.q].filter(function(z){return s.o[z]===p})[0];
+      if(sel>=0&&ow===sel)h.push('<rect x="'+(cc[0]-.09)+'" y="'+(cc[1]-.09)+'" width=".18" height=".18" fill="none" stroke="'+GREEN+'" stroke-width=".04" pointer-events="none"/>')}
+    for(i in dwT){var cd=sqc(+i);h.push('<circle cx="'+cd[0]+'" cy="'+cd[1]+'" r=".34" fill="none" stroke="'+XRED+'" stroke-width=".05" pointer-events="none"/>')}
+    for(i in pkT)h.push('<circle cx="'+i%N+'" cy="'+((i/N)|0)+'" r=".5" fill="none" stroke="'+GREEN+'" stroke-width=".07" pointer-events="none"/>');
+  }
+  // click targets: points, then the centres of squares on top
+  for(i=0;i<NP;i++){var xx=i%N,yy=(i/N)|0;
+    h.push('<g class="sl" data-i="'+i+'">'+(pcT[i]?'<g class="pv">'+stone(xx,yy,.46,"gB","#000")+'</g>':'')+'<rect x="'+(xx-.5)+'" y="'+(yy-.5)+'" width="1" height="1" fill="#000" fill-opacity="0"/></g>')}
+  if(s.ph===2)for(q=0;q<NQ;q++)if(bwT[q]||s.wl[q]){var cq=sqc(q);
+    h.push('<g class="sl" data-q="'+q+'">'+(bwT[q]?'<g class="pv">'+stone(cq[0],cq[1],.3,"gB","#000")+'</g>':'')+'<circle cx="'+cq[0]+'" cy="'+cq[1]+'" r=".24" fill="#000" fill-opacity="0"/></g>')}
+  h.push('</svg>');
+  $("board").innerHTML=h.join("");
+  var names=sd.map(function(x){return x.name}),st;
+  for(i=0;i<2;i++){var t=GAME.stats(s,i);$("s"+i).textContent=t.big;$("d"+i).textContent=t.text;
+    $("p"+i).className="pl"+(!over&&s.turn===i?" on":"")}
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)st=s.w===2?"Game over: draw.":"Game over: "+names[s.w]+" wins.";
+  else if(!humanTurn())st=names[P]+" to move (computer "+(busy?"thinking…":"playing")+")";
+  else if(s.ph===0)st=names[P]+": place citadel "+(s.n+1)+" of "+NCIT+".";
+  else if(s.ph===1)st=names[P]+": choose a citadel for one of your warriors ("+(Math.floor(s.n/2)+1)+" of "+PICKS+").";
+  else st=names[P]+" to play: "+s.ap+" action point"+(s.ap===1?"":"s")+" left"+(s.sg<2&&s.sg>=0?", "+s.sg+" siege capture"+(s.sg===1?"":"s")+" left":"")+(sel>=0?". Warrior "+cn(sel)+" selected (strength "+str(s,sel)+").":". Select a warrior, or click a free point next to your citadel to recruit.");
+  $("status").textContent=st;
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("legend").textContent=s.ph<2?"Setup: "+(s.ph===0?"click an empty point to place a neutral citadel (not on the two outer lines, not next to another citadel). ":"click a black citadel to claim it with a warrior. ")+"Gold rings mark the last action(s).":
+    "Click one of your warriors to select it: green dots show where it can step, red rings the enemy warriors it can capture, small green squares the squares where it can build a wall (or click the middle of any square with three empty corners and one of your warriors), and red circles the walls it can attack. Click a free point next to one of your citadels (hollow dots) to recruit there. Dashed red rings mark besieged enemy warriors you may remove. A white dot marks a warrior that has already attacked or supported this turn. Gold rings mark this turn’s actions (or the previous turn’s). Untick “Show highlights” to hide all markers and the coordinates.";
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("endt").disabled=lock||!canAct||s.ph!==2;
+  $("rmw").disabled=lock||!canAct||sel<0;
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT;
+}
+function play(m){var s=cur(),ns=apply(s,m);if(ns.turn===s.turn&&ns.w<0&&ns.o[sel]!==s.turn+1)sel=-1;
+  if(m.t==="mv")sel=ns.turn===s.turn?m.b:-1;if(ns.turn!==s.turn)sel=-1;
+  hist.push(ns);redo=[];note="";render();maybeAI()}
+function click(i){
+  if(over||busy||browsing()||!humanTurn())return;
+  var s=cur(),p=s.turn+1;note="";
+  if(s.ph===0){if(canCit(s,i)){play({t:"pc",a:i});return}note="A citadel must stand on an empty point, off the two outer lines and not next to another citadel."}
+  else if(s.ph===1){if(s.cit[i]&&!s.o[i]){play({t:"pk",a:i});return}note="Choose one of the black (neutral) citadels."}
+  else if(s.o[i]===p){sel=sel===i?-1:i}
+  else{
+    var dir=sel>=0?ADJ[sel].indexOf(i)>=0?NB[sel].indexOf(i):-1:-1;
+    if(sel>=0&&!s.o[i]&&dir>=0){if(s.ap<1)note="No action points left.";else if(blocked(s,sel,dir))note="A wall blocks that step.";else{play({t:"mv",a:sel,b:i});return}}
+    else if(sel>=0&&s.o[i]&&dir>=0&&canCapture(s,sel,i)){play({t:"cp",a:sel,b:i});return}
+    else if(s.o[i]&&canSiege(s,i)){play({t:"sg",a:i});return}
+    else if(!s.o[i]&&!s.cit[i]&&s.ap>=2&&ADJ[i].some(function(c){return s.cit[c]&&s.o[c]===p})){var c=ADJ[i].filter(function(c){return s.cit[c]&&s.o[c]===p})[0];play({t:"rc",a:c,b:i});return}
+    else if(sel>=0&&s.o[i]&&dir>=0)note=s.u[sel]?"That warrior has already attacked or supported this turn.":"Too strong: your warrior has attack strength "+atk(s,sel)+", the enemy "+str(s,i)+".";
+    else if(s.o[i])note="Select one of your warriors next to it first.";
+    else if(!s.o[i]&&ADJ[i].some(function(c){return s.cit[c]&&s.o[c]===p})&&s.ap<2)note="Recruiting costs 2 action points.";
+    else sel=-1;
+  }
+  render();
+}
+function clickQ(q){
+  if(over||busy||browsing()||!humanTurn())return;
+  var s=cur(),p=s.turn+1,i;note="";
+  if(s.ph!==2)return;
+  if(s.wl[q]){
+    var C=QC[q],best=-1;
+    if(sel>=0&&canDestroy(s,sel,q))best=sel;
+    else for(i=0;i<4;i++)if(canDestroy(s,C[i],q)&&(best<0||atk(s,C[i])>atk(s,best)))best=C[i];
+    if(best>=0){play({t:"dw",a:best,q:q});return}
+    note=s.ap<1?"No action points left.":"None of your warriors on this wall’s corners can destroy it (wall strength "+wstr(s,q)+").";
+  }else if(buildable(s,q,p)){if(s.ap<1)note="No action points left.";else{play({t:"bw",q:q});return}}
+  render();
+}
+function maybeAI(){
+  if(over||sim||$("mode").value!=="ai"||cur().turn===+$("side").value)return;
+  var cont=AIP&&AIP.s===cur()&&AIP.p.length;
+  busy=!cont;render();
+  setTimeout(function(){
+    var c=cur(),m=aiMove(c);busy=false;
+    if(m){hist.push(m.ns);redo=[]}else{c.w=2;c.ev="No legal move: the game is a draw."}
+    render();maybeAI();
+  },cont?450:60);
+}
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+function li(x){return"<li>"+(typeof x==="string"?x:x.t+"<ul>"+x.sub.map(li).join("")+"</ul>")+"</li>"}
+$("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+$("side").innerHTML=GAME.sides.map(function(x,i){return'<option value="'+i+'">You are '+x.name+(i?"":" (first)")+'</option>'}).join("");
+for(var i=0;i<2;i++)$("n"+i).textContent=GAME.sides[i].name;
+$("board").onclick=function(e){var t=e.target.closest("[data-q]");if(t){clickQ(+t.getAttribute("data-q"));return}t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
+$("new").onclick=start;$("sim").onclick=runSim;$("showHL").onchange=render;
+$("endt").onclick=function(){if(over||busy||browsing()||!humanTurn()||cur().ph!==2)return;sel=-1;play({t:"end"})};
+$("rmw").onclick=function(){if(over||busy||browsing()||!humanTurn()||sel<0)return;var a=sel;sel=-1;play({t:"rm",a:a})};
+$("mode").onchange=$("side").onchange=$("vr").onchange=start;
+function aiSide(){return $("mode").value==="ai"&&cur().turn!==+$("side").value}
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  hist.push(redo.pop());
+  while(redo.length&&aiSide())hist.push(redo.pop());
+  note="";sel=-1;AIP=null;render();
+};
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;note="";sel=-1;AIP=null;render();maybeAI();
+};
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+start();
+})();
+
+document.getElementById("hardT").onchange=function(){this.value=hardSecs()};
+</script>
+</body>
+</html>

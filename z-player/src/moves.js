@@ -409,12 +409,120 @@ ZRFModule('moves', function (ZRF) {
     }
 
     // ---------------------------------------------------------------------
+    // T28d: rules as generated JavaScript
+    // ---------------------------------------------------------------------
+    //
+    // The closures above run each instruction through a function call. For
+    // speed, a rule is also written out as JavaScript source and compiled by
+    // the browser (new Function): blocks, if/while/verify, direction steps,
+    // positions, from/to/mark/back and the common position tests become plain
+    // code. Everything else (add, cascade, effects, attack tests...) calls the
+    // closure compiled for it above, so it behaves exactly as before.
+    // ZRF.moves.interpret = true turns this off (for comparing the two).
+
+    function generateRule(nodes) {
+      const F = [];                                 // closures called from the generated code
+      const fallback = (fn) => { F.push(fn); return 'F[' + (F.length - 1) + ']'; };
+      const J = (s) => JSON.stringify(String(s));
+      const STEP = 'if (++ctx.steps > MAX_STEPS) throw new Stop();';
+
+      function posExpr(node) {
+        if (node === undefined) return 'ctx.cur';
+        if (isDirection(node)) return '(ctx.cur < 0 ? -1 : L[' + dirNumber(node) + '][ctx.cur])';
+        if (isPosition(node) && !isList(node)) return String(board.index(String(node)));
+        return fallback(posArg(node)) + '(ctx)';
+      }
+
+      const CELL_TESTS = { 'empty?': 1, 'friend?': 1, 'enemy?': 1, 'on-board?': 1, 'piece?': 1, 'in-zone?': 1 };
+      function cond(node) {
+        if (node === 'true') return 'true';
+        if (node === 'false') return 'false';
+        let name, args;
+        if (isSym(node)) { name = node; args = []; }
+        else if (isList(node) && node.length) { name = head(node); args = node.slice(1); }
+        else return fallback(compileCond(node)) + '(ctx)';
+        if (name === 'not') return '!(' + cond(args[0]) + ')';
+        if (name === 'and') return '(' + args.map(cond).join(' && ') + ')';
+        if (name === 'or') return '(' + args.map(cond).join(' || ') + ')';
+        if (name === 'flag?') return '(ctx.flags !== null && ctx.flags.get(' + J(args[0]) + ') === true)';
+        if (name === 'not-flag?') return '(ctx.flags === null || ctx.flags.get(' + J(args[0]) + ') !== true)';
+        let negate = false, base = name;
+        if (name.startsWith('not-') && CELL_TESTS[name.slice(4)]) { negate = true; base = name.slice(4); }
+        if (!CELL_TESTS[base] || attributeNames.has(base)) return fallback(compileCond(node)) + '(ctx)';
+        let e;
+        switch (base) {
+          case 'empty?': e = '((p = ' + posExpr(args[0]) + ') >= 0 && !cells[p])'; break;
+          case 'friend?': e = '((p = ' + posExpr(args[0]) + ') >= 0 && (c = cells[p]) != null && c.owner === player)'; break;
+          case 'enemy?': e = '((p = ' + posExpr(args[0]) + ') >= 0 && (c = cells[p]) != null && c.owner !== player)'; break;
+          case 'on-board?': e = '(' + posExpr(args[0]) + ' >= 0)'; break;
+          case 'piece?': e = '((p = ' + posExpr(args[1]) + ') >= 0 && (c = cells[p]) != null && c.type === ' + J(args[0]) + ')'; break;
+          case 'in-zone?':
+            if (!board.zones.has(String(args[0]))) return fallback(compileCond(node)) + '(ctx)';
+            e = 'B.inZone(' + J(args[0]) + ', player, ' + posExpr(args[1]) + ')'; break;
+        }
+        return negate ? '!' + e : e;
+      }
+
+      // Statements for a block; "return false" ends the whole rule, which is
+      // what a failing instruction does at any depth.
+      function block(list) { return list.map(instr).join('\n'); }
+      function instr(node) {
+        let body;
+        if (isSym(node) || typeof node === 'number') {
+          const s = String(node);
+          if (s === 'from') body = 'ctx.from = ctx.cur;';
+          else if (s === 'to') body = 'ctx.to = ctx.cur;';
+          else if (s === 'mark') body = 'ctx.mark = ctx.cur;';
+          else if (s === 'back') body = 'ctx.cur = ctx.mark;';
+          else if (s === 'else') body = '';
+          else if (isDirection(s) && !ADD_KINDS.has(s)) body = '{ const q = ctx.cur; if (q < 0) return false; const r = L[' + dirNumber(s) + '][q]; if (r < 0) return false; ctx.cur = r; }';
+          else if (isPosition(s) && !ADD_KINDS.has(s) && !['cascade', 'capture', 'flip', 'change-owner', 'create'].includes(s)) body = 'ctx.cur = ' + board.index(s) + ';';
+          else body = 'if (!' + fallback(compileSymbol(s)) + '(ctx)) return false; if (ctx.halt) return false;';
+        } else if (isList(node) && node.length) {
+          const h = head(node);
+          const args = node.slice(1);
+          if (h === 'verify') body = 'if (!(' + cond(args[0]) + ')) return false;';
+          else if (h === 'if') {
+            const elseAt = args.indexOf('else');
+            const thenPart = elseAt < 0 ? args.slice(1) : args.slice(1, elseAt);
+            const elsePart = elseAt < 0 ? [] : args.slice(elseAt + 1);
+            body = 'if (' + cond(args[0]) + ') {\n' + block(thenPart) + '\n} else {\n' + block(elsePart) + '\n}';
+          } else if (h === 'while') {
+            body = '{ let n = 0; while (' + cond(args[0]) + ') { if (++n > MAX_LOOP) { loopWarn(); return false; }\n' + block(args.slice(1)) + '\n} }';
+          } else if (!ADD_KINDS.has(h) && h !== 'else' && (isList(node[0]) || isDirection(h) || isPosition(h)) && !['mark', 'go', 'opposite'].includes(h)) {
+            body = block(node);                       // a plain group of instructions
+          } else {
+            body = 'if (!' + fallback(compileInstr(node)) + '(ctx)) return false; if (ctx.halt) return false;';
+          }
+        } else {
+          body = 'if (!' + fallback(compileInstr(node)) + '(ctx)) return false; if (ctx.halt) return false;';
+        }
+        return STEP + ' ' + body;
+      }
+
+      const src = 'return function rule(ctx) {\n' +
+        'const L = ctx.L, cells = ctx.state.cells, player = ctx.player; let p, c;\n' +
+        block(nodes) + '\nreturn true;\n};';
+      try {
+        const make = new Function('F', 'B', 'Stop', 'MAX_STEPS', 'MAX_LOOP', 'loopWarn', src);
+        return make(F, board, Stop, MAX_STEPS, MAX_LOOP, () => warn('while loop stopped after ' + MAX_LOOP + ' rounds'));
+      } catch (e) {
+        return null;                                  // keep the closures
+      }
+    }
+    // Compiled rule as a one-step op list, or the closures if generation is off or fails
+    const compileRule = (nodes) => {
+      if (!ZRF.moves || !ZRF.moves.interpret) { const g = generateRule(nodes); if (g) return [g]; }
+      return compileBlock(nodes);
+    };
+
+    // ---------------------------------------------------------------------
     // Compiled rules per piece
     // ---------------------------------------------------------------------
 
     const rules = new Map();      // piece type -> { moves: [...], drops: [...] }
     for (const piece of model.pieces.values()) {
-      const moves = piece.moves.map((m) => ({ moveType: m.moveType, ops: compileBlock(isList(m.code) ? m.code : [m.code]) }));
+      const moves = piece.moves.map((m) => ({ moveType: m.moveType, ops: compileRule(isList(m.code) ? m.code : [m.code]) }));
       const drops = piece.drops.map((d) => {
         const code = isList(d.code) ? d.code : [d.code];
         let target = { kind: 'all' };
@@ -422,7 +530,7 @@ ZRFModule('moves', function (ZRF) {
         const first = code[0];
         if (isSym(first) && isZone(first)) { target = { kind: 'zone', zone: first }; body = code.slice(1); }
         else if ((isSym(first) || typeof first === 'number') && isPosition(first) && !isDirection(first)) { target = { kind: 'pos', pos: board.index(String(first)) }; body = code.slice(1); }
-        return { moveType: d.moveType, target, ops: compileBlock(body) };
+        return { moveType: d.moveType, target, ops: compileRule(body) };
       });
       rules.set(piece.name, { moves, drops });
     }
@@ -738,8 +846,22 @@ ZRFModule('moves', function (ZRF) {
   // movement lands on. A piece carried on by another movement is not taken
   // (Abalone's push) unless it changes side or is captured where it lands
   // (Shogi moves captured pieces into its prison and changes their owner).
+  // Moves never change once made, so the answer is kept on the move; a move
+  // of one piece with no captures needs none of the bookkeeping below.
+  const NOTHING = Object.freeze([]);
   function takenSquares(move) {
-    if (move.pass) return [];
+    if (move.pass) return NOTHING;
+    if (move._taken) return move._taken;
+    if (move.movements.length === 1) {
+      // One piece moves: no other movement can carry a piece on, so it is the
+      // captures plus the landing square, whatever the effects.
+      const m = move.movements[0];
+      if (m.from === m.to) return (move._taken = move.captures.length ? move.captures : NOTHING);
+      return (move._taken = move.captures.length ? move.captures.concat([m.to]) : [m.to]);
+    }
+    return (move._taken = takenSquaresFull(move));
+  }
+  function takenSquaresFull(move) {
     const real = move.movements.filter((m) => m.from !== m.to);
     const onward = new Map(real.filter((m) => m.from >= 0 && !m.copy).map((m) => [m.from, m.to]));
     const changed = new Set(move.captures.concat(move.effects

@@ -15,49 +15,139 @@
   // Opening a zip
   // ---------------------------------------------------------------------------
 
+  // ---------------------------------------------------------------------------
+  // Loading problems (T33)
+  // ---------------------------------------------------------------------------
+
+  // A panel over the board for a problem that stops a game from opening:
+  // what happened, the details, and what to try. Any game already open stays
+  // underneath, and the panel can be closed.
+  function showProblem({ title, message, details, hint }) {
+    const old = document.getElementById('loaderror');
+    if (old) old.remove();
+    const panel = document.createElement('div');
+    panel.id = 'loaderror';
+    panel.innerHTML = '<button class="close" title="Close">×</button><h3></h3><p class="msg"></p><ul></ul><p class="hint"></p>';
+    panel.querySelector('h3').textContent = title;
+    panel.querySelector('.msg').textContent = message || '';
+    const ul = panel.querySelector('ul');
+    for (const d of details || []) {
+      const li = document.createElement('li');
+      if (typeof d === 'string') li.textContent = d;
+      else { li.textContent = d.text; if (d.code) { const pre = document.createElement('pre'); pre.textContent = d.code; li.appendChild(pre); } }
+      ul.appendChild(li);
+    }
+    if (!ul.children.length) ul.remove();
+    panel.querySelector('.hint').textContent = hint || '';
+    panel.querySelector('.close').onclick = () => panel.remove();
+    const drop = document.getElementById('drop');
+    if (drop) drop.hidden = true;
+    $('board').appendChild(panel);
+    status(title, true);
+  }
+  const clearProblem = () => { const old = document.getElementById('loaderror'); if (old) old.remove(); };
+
+  // The line of a rules file an error points at, with its neighbours.
+  function excerpt(text, line) {
+    if (!text || !line) return '';
+    const lines = String(text).split(/\r?\n/);
+    const from = Math.max(1, line - 1), to = Math.min(lines.length, line + 1);
+    const out = [];
+    for (let i = from; i <= to; i++) out.push((i === line ? '→ ' : '  ') + String(i).padStart(4) + ' | ' + lines[i - 1]);
+    return out.join('\n');
+  }
+
+  // ---------------------------------------------------------------------------
+  // Opening a zip
+  // ---------------------------------------------------------------------------
+
   async function openZip(file) {
     if (!file) return;
     status('Reading ' + file.name + '…');
+    let zrfFiles, entries;
     try {
-      const { zrfFiles, entries } = await ZRF.zip.loadZip(file);
-      if (zrfFiles.length === 0) { status('No .zrf file found in ' + file.name, true); return; }
-      const rules = [];
-      const problems = [];
-      for (const zrf of zrfFiles) {
-        try {
-          const includes = {};        // kept for the computer player's worker
-          const parsed = await P.load(zrf.text, {
-            file: zrf.path,
-            loadInclude: async (path) => {
-              const found = ZRF.zip.findEntry(entries, path, zrf.path);
-              if (!found) return null;
-              includes[path] = new TextDecoder('windows-1252').decode(await found.entry.async('uint8array'));
-              return includes[path];
-            },
-          });
-          rules.push({ zrf, parsed, includes });
-          parsed.warnings.forEach((w) => problems.push(zrf.path + ': ' + w));
-        } catch (err) {
-          console.error(err);
-          problems.push(err.message);
-        }
+      // A rules file on its own is opened as if zipped (pictures will be stand-ins)
+      let source = file;
+      if (/\.zrf$/i.test(file.name)) {
+        const z = new JSZip();
+        z.file(file.name, await file.arrayBuffer());
+        source = await z.generateAsync({ type: 'blob' });
       }
-      if (problems.length) console.warn(problems.join('\n'));
-      if (!rules.length) { status('Could not read the rules: ' + problems[0], true); return; }
-      // Stop everything that belongs to the previous zip before replacing it
-      const old = ZRF.current;
-      if (old) {
-        clearTimeout(old.autoTimer);
-        if (old.ai) old.ai.destroy();
-        if (old.view) old.view.destroy();
-        old.gameId = -1;
+      ({ zrfFiles, entries } = await ZRF.zip.loadZip(source));
+    } catch (err) {
+      console.error(err);
+      showProblem({
+        title: 'Can’t open ' + file.name,
+        message: 'This file is not a zip archive, or it is damaged.',
+        hint: 'Z-Player opens the zip of a Zillions game: the .zrf rules file with its pictures. A .zrf file on its own also works.',
+      });
+      return;
+    }
+    if (zrfFiles.length === 0) {
+      const names = [...entries.keys()];
+      const zips = names.filter((n) => n.endsWith('.zip'));
+      showProblem({
+        title: 'No game in ' + file.name,
+        message: 'The zip has no .zrf rules file' + (names.length ? ' (it holds ' + names.length + ' other file' + (names.length === 1 ? '' : 's') + ')' : ' (it is empty)') + '.',
+        details: zips.length ? ['It contains other zips: ' + zips.slice(0, 6).join(', ') + (zips.length > 6 ? '…' : '')] : names.slice(0, 8),
+        hint: zips.length ? 'Unzip it and open one of the zips inside.' : 'Make sure the zip holds the game’s .zrf file, not only its pictures or documents.',
+      });
+      return;
+    }
+    const rules = [];
+    const skipped = [];
+    const includeWarnings = [];
+    for (const zrf of zrfFiles) {
+      const includes = {};        // kept for the computer player's worker
+      try {
+        const parsed = await P.load(zrf.text, {
+          file: zrf.path,
+          loadInclude: async (path) => {
+            const found = ZRF.zip.findEntry(entries, path, zrf.path);
+            if (!found) return null;
+            includes[path] = new TextDecoder('windows-1252').decode(await found.entry.async('uint8array'));
+            return includes[path];
+          },
+        });
+        rules.push({ zrf, parsed, includes });
+        parsed.warnings.forEach((w) => (/included file not found/.test(w) ? includeWarnings : []).push(zrf.path + ': ' + w));
+      } catch (err) {
+        console.error(err);
+        // The text the error points at: the rules file itself or an include
+        const src = !err.file || err.file === zrf.path ? zrf.text : Object.entries(includes).find(([k]) => err.file && err.file.toLowerCase().endsWith(k.toLowerCase().replace(/\\/g, '/').split('/').pop()))?.[1];
+        skipped.push({ file: zrf.path, message: err.message, line: err.line, code: excerpt(src, err.line) });
       }
-      ZRF.current = { file: file.name, entries, rules };
-      fillPicker(rules);
+    }
+    if (!rules.length) {
+      showProblem({
+        title: 'The rules of ' + file.name + ' could not be read',
+        message: skipped.length === 1 ? 'The rules file has an error:' : 'None of its ' + skipped.length + ' rules files could be read:',
+        details: skipped.map((s) => ({ text: s.message, code: s.code })),
+        hint: 'This usually means a missing or extra bracket, or a quote that is never closed, near the line shown.',
+      });
+      return;
+    }
+    clearProblem();
+    // Stop everything that belongs to the previous zip before replacing it
+    const old = ZRF.current;
+    if (old) {
+      clearTimeout(old.autoTimer);
+      if (old.ai) old.ai.destroy();
+      if (old.view) old.view.destroy();
+      old.gameId = -1;
+    }
+    ZRF.current = { file: file.name, entries, rules, skipped, includeWarnings };
+    fillPicker(rules);
+    try {
       await showGame($('variant').value);
     } catch (err) {
       console.error(err);
-      status('Could not read ' + file.name + ': ' + err.message, true);
+      showProblem({
+        title: 'This game could not be set up',
+        message: err.message,
+        details: err.line ? [{ text: (err.file || '') + (err.line ? ' line ' + err.line : ''), code: excerpt(rules[0].zrf.text, err.line) }] : [],
+        hint: 'Other games or variants in the menu may still work.',
+      });
     }
   }
 
@@ -106,16 +196,59 @@
     const view = makeView(model, board, image);
     Object.assign(cur, { title: g.title, kind: g.kind, parsed, model, board, engine, view, roles: defaultRoles(model) });
     cur.credits = ZRF.credits.find(model, zrf.text);
+    // Connection games: to say when a side has joined its edges, for games
+    // whose rules do not end there (Twixt)
+    try { cur.connection = ZRF.ai.detectConnection(engine); } catch (e) { cur.connection = null; }
     document.querySelectorAll('.gameonly').forEach((e) => { e.hidden = false; });
     $('current').hidden = false;
 
     buildPanel(parsed, model);
-    const problems = resolver.missing.length + resolver.broken.length;
-    cur.baseStatus = cur.file + ' · ' + board.size + ' positions' +
-      (problems ? ' · ' + problems + ' image(s) missing or unreadable' : '');
-    cur.problems = problems;
     cur.setupWarnings = model.warnings.concat(boardWarnings);
+    cur.report = buildReport(model, resolver);
+    cur.baseStatus = cur.file + ' · ' + board.size + ' positions';
     newGame();
+  }
+
+  // The Loading report at the top of the Info section: rules files that were
+  // skipped, missing includes, missing or unreadable pictures (and which
+  // pieces use them), and warnings about the rules. Returns { count, ... }.
+  function buildReport(model, resolver) {
+    const cur = ZRF.current;
+    const sections = [];
+    if (cur.skipped && cur.skipped.length) {
+      sections.push(['Rules files that could not be read (their games are not in the menu)',
+        cur.skipped.map((s) => s.message + (s.code ? '\n' + s.code : ''))]);
+    }
+    if (cur.includeWarnings && cur.includeWarnings.length) sections.push(['Included files not found', cur.includeWarnings]);
+    // Which pieces (or the board) use each missing picture
+    const users = new Map();
+    const use = (file, who) => { if (!file) return; const k = String(file).toLowerCase().replace(/\\/g, '/'); if (!users.has(k)) users.set(k, new Set()); users.get(k).add(who); };
+    if (model.board && model.board.image) [].concat(model.board.image).forEach((f) => use(f, 'the board'));
+    for (const p of model.pieces.values()) for (const [owner, files] of Object.entries(p.images)) for (const f of files) use(f, owner + ' ' + p.name);
+    const who = (ref) => { const u = users.get(String(ref).toLowerCase().replace(/\\/g, '/')); return u ? ' (' + [...u].slice(0, 4).join(', ') + (u.size > 4 ? '…' : '') + ')' : ''; };
+    if (resolver.missing.length) sections.push(['Pictures not in the zip, drawn as stand-ins', resolver.missing.map((r) => r + who(r))]);
+    if (resolver.broken.length) sections.push(['Pictures that could not be read', resolver.broken.map((b) => b.ref + who(b.ref) + ': ' + b.error)]);
+    if (cur.setupWarnings.length) sections.push(['Warnings about the rules', cur.setupWarnings]);
+    const count = sections.reduce((n, s) => n + s[1].length, 0);
+
+    const info = $('gameinfo');
+    const det = document.createElement('details');
+    det.className = 'report';
+    det.hidden = true;
+    det.innerHTML = '<summary>Loading report</summary>';
+    const fill = (extra) => {
+      while (det.children.length > 1) det.lastChild.remove();
+      const all = extra && extra.length ? sections.concat([['Warnings found while playing', extra]]) : sections;
+      for (const [title, items] of all) {
+        const h = document.createElement('div'); h.className = 'rtitle'; h.textContent = title + ' (' + items.length + ')';
+        const pre = document.createElement('pre'); pre.textContent = items.join('\n');
+        det.append(h, pre);
+      }
+      det.hidden = !all.length;
+    };
+    fill();
+    info.insertBefore(det, info.firstChild);
+    return { count, engineList: fill };
   }
 
   // The board view, plus the result and review notes shown over it.
@@ -332,10 +465,18 @@
       : (turn.moveType ? 'Move type: ' + turn.moveType : '') +
         (state.partial ? (turn.moveType ? ' · ' : '') + 'continue with ' + cur.board.name(state.partial.pos) : '');
 
+    // A side whose stones join its two edges, when the rules have not ended the game
+    if (!over && cur.connection) {
+      const joined = [...cur.connection.edges.keys()].filter((s) => cur.connection.connected(state, s));
+      if (joined.length) {
+        const note = joined.join(' and ') + (joined.length === 1 ? ' has' : ' have') + ' joined its two sides (the rules leave it to the players to stop).';
+        $('partialinfo').textContent = ($('partialinfo').textContent ? $('partialinfo').textContent + ' · ' : '') + note;
+      }
+    }
     renderReserves(state);
     const t = cur.lastThink;
     $('aistats').textContent = !t ? '' : !t.nodes ? 'Computer (' + t.player + '): only one possible move, played at once' : 'Computer (' + t.player + '): depth ' + t.depth + ', ' + t.nodes.toLocaleString('en') +
-      ' positions in ' + (t.ms / 1000).toFixed(1) + ' s' +
+      ' positions in ' + (t.ms / 1000).toFixed(1) + ' s' + (t.workers > 1 ? ' on ' + t.workers + ' cores' : '') +
       (Math.abs(t.score) > 500000 ? (t.score > 0 ? ' – sees a win' : ' – sees a loss') : '');
 
     $('pass').disabled = !cur.legal.some((m) => m.pass) || role !== 'human';
@@ -377,7 +518,9 @@
 
     const warnings = cur.setupWarnings.concat(engine.warnings);
     cur.modelFold.lastChild.textContent = summarize(model, cur.board, warnings);
-    status(cur.baseStatus + (warnings.length ? ' · ' + warnings.length + ' rule warning(s), see Info › Game model' : ''), cur.problems > 0 || warnings.length > 0);
+    const notes = cur.report.count + engine.warnings.length;
+    status(cur.baseStatus + (notes ? ' · ' + notes + ' loading note' + (notes === 1 ? '' : 's') + ', see Info › Loading report' : ''), notes > 0);
+    if (cur.report.engineList) cur.report.engineList(engine.warnings);
     showChoices(cur.choices);
     redraw();
   }
@@ -473,6 +616,13 @@
     }
     // 2. A piece that can move
     if (real.some((m) => keyOf(m).from === pos) && pos !== cur.selected) {
+      // Moves whose targets cannot be clicked (Twixt removes a link to an
+      // "off-board" spot outside the picture) are played on the click itself,
+      // as are single moves when the game asks for "smart moves".
+      const mine = real.filter((m) => keyOf(m).from === pos);
+      const unreachable = mine.every((m) => !clickable(keyOf(m).to));
+      const smart = cur.model.options['smart moves'] === true && mine.length === 1;
+      if (unreachable || smart) { cur.selected = pos; choose(mine); return; }
       cur.selected = pos; cur.choices = null; render(); return;
     }
     // 3. A drop onto this position
@@ -481,6 +631,15 @@
     cur.selected = cur.state.partial ? cur.state.partial.pos : (pos === cur.selected ? -1 : pos);
     cur.choices = null;
     render();
+  }
+
+  // Can a position be clicked on the board picture?
+  function clickable(pos) {
+    const cur = ZRF.current;
+    const r = cur.view.rect(pos);
+    if (!r) return false;
+    const [w, h] = cur.view.worldSize();
+    return r[2] > 0 && r[3] > 0 && r[0] < w && r[1] < h;
   }
 
   function cancelSelection() {
@@ -774,11 +933,25 @@
 
   const withView = (fn) => (e) => { const cur = ZRF.current; if (cur && cur.view) fn(cur.view, e); };
   $('open').addEventListener('click', () => $('file').click());
+  // Clicking the status line opens the Loading report, when there is one
+  $('status').addEventListener('click', () => {
+    const r = document.querySelector('#gameinfo .report');
+    if (!r || r.hidden) return;
+    $('infosec').open = true;
+    r.open = true;
+    r.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  });
   $('file').addEventListener('change', (e) => {
     openZip(e.target.files[0]);
     e.target.value = '';
   });
-  $('variant').addEventListener('change', (e) => { e.target.blur(); showGame(e.target.value); });
+  $('variant').addEventListener('change', async (e) => {
+    e.target.blur();
+    try { clearProblem(); await showGame(e.target.value); } catch (err) {
+      console.error(err);
+      showProblem({ title: 'This game could not be set up', message: err.message, hint: 'Other games or variants in the menu may still work.' });
+    }
+  });
   $('labels').addEventListener('change', withView((v, e) => { v.showLabels = e.target.checked; redraw(); }));
   $('showpos').addEventListener('change', withView((v, e) => { v.showPositions = e.target.checked; redraw(); }));
   $('highlights').addEventListener('change', withView(() => redraw()));

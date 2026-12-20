@@ -54,19 +54,10 @@
   @media (max-width: 720px) { #board svg { max-width:calc(100vw - 50px); } }
   #board .hit { cursor:pointer; }
   #board .hit:hover { fill-opacity:.08; }
-
-  /* WAG breadcrumb header and footer */
-  .crumbs { font:13px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif; color:var(--muted); letter-spacing:normal; text-transform:none; margin:0 0 6px; }
-  .crumbs a { color:var(--accent); text-decoration:none; }
-  .crumbs a:hover { text-decoration:underline; }
-  footer.wag-foot { box-sizing:border-box; margin:24px 0 0; padding:12px 16px 30px; border-top:1px solid var(--line); color:var(--muted); font:12.5px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif; text-align:left; }
-  footer.wag-foot a { color:var(--accent); text-decoration:none; }
-  footer.wag-foot a:hover { text-decoration:underline; }
-  @media (max-width:600px) { footer.wag-foot { padding-left:14px; padding-right:14px; } }
 </style>
 </head>
 <body>
-<header><div class="crumbs"><a href="index.html">WAG</a></div><h1>Board Canvas</h1></header>
+<header><h1>Board Canvas</h1></header>
 <main>
   <div id="controls">
     <fieldset>
@@ -78,6 +69,7 @@
       <div class="row" id="checkRow"><label><input type="checkbox" id="checkered"> Checkered</label></div>
       <div class="row"><label title="Column letters and row numbers, as in the ASCII and SGF files (HexGui style on hex boards)"><input type="checkbox" id="coords"> Show coordinates</label></div>
       <div class="row" id="edgesRow"><label title="Connection games: opposite edges belong to the same player, coloured with the first two colours of the colour cycle"><input type="checkbox" id="edges"> Edge ownership (connection games)</label></div>
+      <div class="row" id="frameRow"><label title="Hex and hexhex: a coloured frame around the board, one band per side, in the first two colours of the colour cycle (hexhex with exactly three colours in the cycle: three colours, opposite sides alike)"><input type="checkbox" id="edgeFrame"> Edge frame (connection games)</label></div>
       <div class="row" id="dualRow"><label title="Triangle grid joining the hex centres; pieces sit on the intersections"><input type="checkbox" id="dual"> Dual board (triangles)</label></div>
       <div class="row"><label class="lbl" for="bgFile">Background</label><input id="bgFile" type="file" accept="image/*" style="width:170px"></div>
       <p class="hint">Uses <code>background.png</code> next to this page if it exists, otherwise white. You can also pick an image here.</p>
@@ -473,6 +465,48 @@ function boardEdges(b) {
   });
   return out;
 }
+/* Edge frame: a band around a hex or hexhex board, between the cells and a straight outer outline,
+   split into one region per side by lines from each corner cell's centre to the outline's corner.
+   Returns { regions: [{ poly, s, p }], hole } where s is the side (0 = top, going clockwise) and
+   p its player; hole is the board's own outline on the dual board (otherwise the cells are the hole). */
+function boardFrame(b) {
+  const sides = EDGE_SIDES[b.type];
+  if (!sides) return null;
+  const n = sides.length, rad = d => d * Math.PI / 180;
+  const nv = sides.map(([d]) => [Math.cos(rad(d)), Math.sin(rad(d))]);
+  const proj = (c, k) => c.x * nv[k][0] + c.y * nv[k][1];
+  const maxProj = nv.map((_, k) => Math.max(...b.cells.map(c => proj(c, k))));
+  const g = (b.dual ? .5 : .85) + (b.coords.length ? .3 : 0);
+  // corner[k]: the cell shared by sides k and k+1; vert[k]: where those sides' outer lines meet
+  const corner = [], vert = [];
+  for (let k = 0; k < n; k++) {
+    const t = (k + 1) % n;
+    const c = b.cells.find(c => proj(c, k) > maxProj[k] - 1e-6 && proj(c, t) > maxProj[t] - 1e-6);
+    if (!c) return null;
+    corner.push([c.x, c.y]);
+    const [a1, b1] = nv[k], [a2, b2] = nv[t], h1 = maxProj[k] + g, h2 = maxProj[t] + g, det = a1 * b2 - a2 * b1;
+    vert.push([(h1 * b2 - h2 * b1) / det, (a1 * h2 - a2 * h1) / det]);
+  }
+  const regions = sides.map(([, p], k) => {
+    const prev = (k + n - 1) % n;
+    return { poly: [corner[prev], vert[prev], vert[k], corner[k]], s: k, p };
+  });
+  return { regions, hole: b.dual ? corner.slice() : null };
+}
+// Colour of each frame region: the side's player, or on hexhex with exactly three colours in the
+// cycle, the three colours in turn (opposite sides alike)
+function frameColor(r) {
+  const cyc = cycleCodes();
+  if (board.type === "hexhex" && cyc.length === 3 && new Set(cyc).size === 3) return COLORS[cyc[r.s % 3]].hex;
+  return edgeColors()[r.p];
+}
+// The clip area of the frame: everything except the board (even-odd: a big rectangle plus the board's cells)
+function frameClipPolys() {
+  const { vb } = board, m = 1;
+  const rect = [[vb.x - m, vb.y - m], [vb.x + vb.w + m, vb.y - m], [vb.x + vb.w + m, vb.y + vb.h + m], [vb.x - m, vb.y + vb.h + m]];
+  return [rect, ...(board.frame.hole ? [board.frame.hole] : board.cells.map(c => c.poly))];
+}
+
 // The two players' colours: the first two colours of the cycle (black and white if missing)
 function edgeColors() {
   const cyc = cycleCodes(), a = cyc[0] || "x";
@@ -492,6 +526,7 @@ function rotateBoard(b, deg) {
   if (b.checks) b.checks = b.checks.map(poly => poly.map(R));
   if (b.coords) b.coords = b.coords.map(c => { const [x, y] = R([c.x, c.y]); return { ...c, x, y }; });
   if (b.edges) b.edges = b.edges.map(e => ({ ...e, a: R(e.a), b: R(e.b) }));
+  if (b.frame) b.frame = { regions: b.frame.regions.map(r => ({ ...r, poly: r.poly.map(R) })), hole: b.frame.hole && b.frame.hole.map(R) };
 }
 
 // keepPosition: redraw a new geometry but keep stones and marks (cells keep their order)
@@ -513,6 +548,8 @@ function rebuild(keepPosition) {
   if ($("edges").checked && !$("edgesRow").hidden) {
     b.edges = boardEdges(b);
   } else b.edges = [];
+  $("frameRow").hidden = !EDGE_SIDES[b.type];
+  b.frame = $("edgeFrame").checked && !$("frameRow").hidden ? boardFrame(b) : null;
   if (b.dual) makeDual(b);
   b.rot = readRotation();
   if (b.rot) rotateBoard(b, b.rot);
@@ -524,6 +561,7 @@ function rebuild(keepPosition) {
     const pts = c.poly || [[c.x - .5, c.y - .5], [c.x + .5, c.y + .5]];
     for (const [x, y] of pts) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
   }
+  if (b.frame) for (const r of b.frame.regions) for (const [x, y] of r.poly) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
   for (const { a, b: e, w } of b.edges) for (const [x, y] of [a, e]) { x0 = Math.min(x0, x - w / 2); y0 = Math.min(y0, y - w / 2); x1 = Math.max(x1, x + w / 2); y1 = Math.max(y1, y + w / 2); }
   for (const { x, y } of b.coords) { x0 = Math.min(x0, x - .3); y0 = Math.min(y0, y - .25); x1 = Math.max(x1, x + .3); y1 = Math.max(y1, y + .25); }
   const M = 0.45;
@@ -718,6 +756,13 @@ function renderSVG(opts) {
   if (board.checks && $("checkered").checked)
     for (const poly of board.checks) s += `<polygon points="${poly.map(([x, y]) => f(x) + "," + f(y)).join(" ")}" fill="${GRID}" fill-opacity=".8"/>`;
 
+  // edge frame
+  if (board.frame) {
+    const d = frameClipPolys().map(poly => "M" + poly.map(([x, y]) => f(x) + "," + f(y)).join("L") + "Z").join("");
+    s += `<clipPath id="frameClip"><path clip-rule="evenodd" d="${d}"/></clipPath><g clip-path="url(#frameClip)">`;
+    for (const r of board.frame.regions) s += `<polygon points="${r.poly.map(([x, y]) => f(x) + "," + f(y)).join(" ")}" fill="${frameColor(r)}"/>`;
+    s += `</g>`;
+  }
   // grid
   s += `<g fill="none" stroke="${GRID}" stroke-width="${GRID_W}" stroke-linejoin="round">`;
   for (const c of cells) if (c.poly) s += `<polygon points="${c.poly.map(([x, y]) => f(x) + "," + f(y)).join(" ")}"/>`;
@@ -1347,6 +1392,11 @@ async function toPostScript() {
     ps += `${psRGB(mix(GRID, "#ffffff", .2))} setrgbcolor\n`;
     for (const poly of checks) ps += `newpath ${psPath(poly)} fill\n`;
   }
+  if (board.frame) {
+    ps += `gsave newpath ${frameClipPolys().map(psPath).join(" ")} eoclip\n`;
+    for (const r of board.frame.regions) ps += `newpath ${psPath(r.poly)} ${psRGB(frameColor(r))} setrgbcolor fill\n`;
+    ps += `grestore\n`;
+  }
   ps += `${psRGB(GRID)} setrgbcolor ${GRID_W} setlinewidth 1 setlinejoin\n`;
   for (const c of cells) if (c.poly) ps += `newpath ${psPath(c.poly)} stroke\n`;
   if (lines.length) {
@@ -1495,6 +1545,11 @@ async function toPDF() {
   if (checks && $("checkered").checked) {
     cs += `q ${alpha(.8)} ${pdfRGB(GRID)} rg\n`;
     for (const poly of checks) cs += `${pdfPath(poly)} f\n`;
+    cs += `Q\n`;
+  }
+  if (board.frame) {
+    cs += `q ${frameClipPolys().map(pdfPath).join(" ")} W* n\n`;
+    for (const r of board.frame.regions) cs += `${pdfPath(r.poly)} ${pdfRGB(frameColor(r))} rg f\n`;
     cs += `Q\n`;
   }
   cs += `${pdfRGB(GRID)} RG ${GRID_W} w 1 j\n`;
@@ -2472,6 +2527,7 @@ function initUI() {
   $("dual").addEventListener("change", () => { pushUndo(); rebuild(true); });
   $("coords").addEventListener("change", () => rebuild(true));
   $("edges").addEventListener("change", () => rebuild(true));
+  $("edgeFrame").addEventListener("change", () => rebuild(true));
   $("rotation").addEventListener("input", () => { pushUndo("rotation"); rebuild(true); });
   $("checkered").addEventListener("change", () => { pushUndo(); draw(); });
   $("importBtn").addEventListener("click", () => $("importFile").click());
@@ -2492,7 +2548,7 @@ function initUI() {
   setDefaults();
 
   $("pieceStyle").addEventListener("change", () => { pushUndo(); draw(); });
-  $("cycle").addEventListener("input", () => { setStatus(""); if (board.edges.length) draw(); else updateNextColor(); });
+  $("cycle").addEventListener("input", () => { setStatus(""); if (board.edges.length || board.frame) draw(); else updateNextColor(); });
   $("autoCycle").addEventListener("change", updateNextColor);
   $("lastMove").addEventListener("change", draw);
 
@@ -2501,7 +2557,7 @@ function initUI() {
     const el = document.createElement("span");
     el.className = "sw"; el.title = `${name}: click to add to the cycle`;
     el.innerHTML = `<i style="background:${hex}"></i>${code}`;
-    el.addEventListener("click", () => { $("cycle").value += code; if (board.edges.length) draw(); else updateNextColor(); });
+    el.addEventListener("click", () => { $("cycle").value += code; if (board.edges.length || board.frame) draw(); else updateNextColor(); });
     sw.appendChild(el);
   }
 
@@ -2613,8 +2669,5 @@ rebuild();                       // draw immediately on white
 loadBackground("background.png"); // then swap in background.png if it exists
 loadFromHash();                   // a shared link opens its board
 </script>
-<footer class="wag-foot">
-  <a href="index.html">← The World of Abstract Games</a>
-</footer>
 </body>
 </html>

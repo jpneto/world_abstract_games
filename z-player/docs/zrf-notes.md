@@ -86,6 +86,16 @@ Found while testing real games. Each rule has a test in `tests/`.
   turn. Z-Player's computer does not choose moves that leave every piece as
   it was while it has other moves.
 
+### Connection games
+
+`detectConnection` (src/ai-worker.js) treats a game as a connection game when, at the start, at least 90% of each side's moves drop a stone on an empty cell, and each side's zone positions split into two groups of cells far apart (its two edges). A zone that holds both edges, as in Twixt, is split by geometry.
+
+- Neighbours model (Hex, Alta, Apex): the board's links between stone cells, with bridges and edge templates added as extra conductance.
+- Links model (Twixt): used when the board has `L…` directions. Only edges with an `L` direction count; each edge's link is the spot reached by `L<dir>` from the hole or from one of its tunnel spots. A link can be laid only when no link crosses it (checked from the hole centres).
+- Evaluation: the board is an electrical circuit (own stone ≈ wire, empty cell = resistor, enemy stone = cut). The resistance between each side's edges is found by over-relaxation (SOR); the score is the log of the ratio of the two sides' resistances. The current through each empty cell orders the moves, and the search keeps the 16 best at the root and 10 deeper.
+- Twixt's rules do not end the game when a side connects (a repetition is a win there), so the page shows a note instead and the computer scores a connection as won.
+- Akron is not detected: balls move after being placed, it stacks in 3-D and a DLL drives it, so the generic engine plays it.
+
 ## Engine plug-ins
 
 - `(engine "...")` names a plug-in. Usually it is only a stronger computer

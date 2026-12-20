@@ -217,4 +217,26 @@
     const s1 = g.play(g.state, 'A a1xa2');
     eq(s1.off.Black, { A: 1 });
   });
+
+  ZRF.test('moves: rules compiled to JavaScript give the same moves as the interpreter', async (eq) => {
+    const pieces = `(piece (name Q) (image White "q" Black "q")
+        (moves
+          (n (while empty? add n) (verify enemy?) add)
+          (ne (if (in-zone? top) (set-flag edge true)) (verify (or empty? enemy?)) (if (flag? edge) (add R) else add))
+          (e (verify not-friend?) (if (piece? R) capture) add)
+          ((verify (not-in-zone? top)) mark s (verify (on-board? s)) back w (verify (not (or friend? (piece? Q)))) add)))
+      (piece (name R) (image White "r" Black "r") (moves (s (while (not-friend? s) s) add)))`;
+    const setup = '(White (Q a1) (Q c3) (R b2)) (Black (Q a3) (R d3) (Q b4))';
+    const run = async (interpret) => {
+      ZRF.moves.interpret = interpret;
+      try {
+        const g = await game(pieces, setup);
+        const s2 = ZRF.game.play(g.engine, g.state, g.engine.legalMoves(g.state)[0]);
+        return [g.list(), g.list(s2)];
+      } finally { ZRF.moves.interpret = false; }
+    };
+    const a = await run(true), b = await run(false);
+    eq(b, a);
+    eq(a[0].length > 3, true);
+  });
 })();

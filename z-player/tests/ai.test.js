@@ -60,7 +60,7 @@
     let s = g.state;
     for (const d of ['S @a1', 'S @a4', 'S @b1', 'S @b4']) s = ZRF.game.play(g.engine, s, g.engine.legalMoves(s).find((m) => g.engine.describe(m, s) === d));
     const r = await client.think(s, { level: 'medium', timeMs: 3000 });
-    eq([!!client.worker, g.engine.describe(r.move, s)], [true, 'S @c1']);
+    eq([client.workers.length > 0 && !client.local, g.engine.describe(r.move, s)], [true, 'S @c1']);
     client.destroy();
   });
 
@@ -146,5 +146,32 @@
     }
     const r = ZRF.game.result(g.engine, s, 1);
     eq(!!r && r.winners.length === 0, true);
+  });
+
+  ZRF.test('ai: root moves split between searches give the same best score', async (eq) => {
+    const g = await setup(TTT);
+    let s = g.state;
+    for (const d of ['S @a1', 'S @a4', 'S @b2']) s = ZRF.game.play(g.engine, s, g.engine.legalMoves(s).find((m) => g.engine.describe(m, s) === d));
+    const opts = { level: 'hard', timeMs: 20000, maxDepth: 4, noise: 0 };
+    const whole = ZRF.ai.createSearch(g.engine).think(s, opts);
+    const parts = [0, 1, 2].map((index) => ZRF.ai.createSearch(g.engine).think(s, Object.assign({}, opts, { split: { index, count: 3 } })));
+    const both = ZRF.ai.combine(parts);
+    eq([both.score, both.depth], [whole.score, 4]);
+    // A share with no moves is ignored
+    eq(ZRF.ai.combine([null, { empty: true }, whole]).score, whole.score);
+  });
+
+  ZRF.test('ai: a zone holding both edges is split into its two sides (Twixt borders)', async (eq) => {
+    const zones = `(zone (name borders) (players White) (positions a4 b4 c4 d4 a1 b1 c1 d1))
+           (zone (name borders) (players Black) (positions a1 a2 a3 a4 d1 d2 d3 d4))`;
+    const board = BOARD.replace(/\)$/, ' ' + zones + ')');
+    const parsed = await ZRF.parser.load(`(game (title "t") (players White Black) (turn-order White Black) ${board} ${CONNECT})`);
+    const model = ZRF.model.build(parsed, 0);
+    const b = ZRF.board.build(model).board;
+    const c = ZRF.ai.detectConnection(ZRF.moves.createEngine(model, b));
+    eq(!!c && c.kind, 'neighbours');
+    const names = (side) => c.edges.get(side).map((e) => e.map((p) => b.name(p)).sort().join(' ')).sort();
+    eq(names('White'), ['a1 b1 c1 d1', 'a4 b4 c4 d4']);
+    eq(names('Black'), ['a1 a2 a3 a4', 'd1 d2 d3 d4']);
   });
 })();

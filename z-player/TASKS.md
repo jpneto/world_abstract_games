@@ -45,8 +45,8 @@ Estimates are in working days. Tick a box when a task is done.
 - [x] T27 Evaluation: material (values from mobility on an empty board), mobility, distance to goal squares (1)
 - [x] T28 Difficulty levels: easy, medium, hard (0.5)
 - [x] T28b Stronger computer player: faster interpreter (direction tables, cheaper moves), Zobrist hash, killer/history ordering, PVS with late-move reductions, repetition awareness, placement tables; connection games (Hex) by electrical resistance with bridges and edge links; flipping games (Reversi) by mobility, corners and a disc count that grows with the game. Self-play: chess 6-0, Shogi 4-0, 7x7 Hex 8-0, Reversi 8-0 against earlier versions
-- [ ] T28c Use several CPU cores: several workers searching different root moves (about 2x on 4 cores)
-- [ ] T28d Compile ZRF rules to JavaScript functions (new Function) instead of interpreting them: the likely next big speed-up, without a build step
+- [x] T28c Use several CPU cores: up to 4 workers, each searching a share of the root moves; results compared at the deepest depth all finished (about 2x the positions on 2 cores, about 4x on 4)
+- [x] T28d Compile ZRF rules to JavaScript functions (new Function), with the closures kept for rare instructions; identical moves to the interpreter in 19,061 positions of 498 games; with the faster move bookkeeping, about 2x positions per second (chess 37k to 79k, Hnefatafl 6k to 37k)
 
 ## 7 Testing & milestones (10.5 d)
 - [x] T29 Milestone 1: tic-tac-toe end to end vs AI (0.5) — tests/games/tictactoe.zip; medium/hard never lose, hard v hard always draws
@@ -54,9 +54,10 @@ Estimates are in working days. Tick a box when a task is done.
 - [x] T31 Milestone 3: chess (2) — castling, en passant, pins, promotion panel, checkmate, stalemate, threefold repetition
 - [ ] T32 Run the corpus, fix the most common unsupported keywords (5) — 497 games/variants from 43 zips pass, including dice (Backgammon, Ludo), 3-D boards (3D Chess, Go3D), chain reactions (Atomic), Tafl, 4-player games and sowing games (Kalah, Wari, Endodoi) (see docs/zrf-notes.md); more zips welcome
 - [ ] T37 (optional, large) Axiom plug-in games: a Forth interpreter plus the Axiom vocabulary, so games whose rules are in `*.4th` files can be played (e.g. Square Peg Solitaire) (10+)
-- [ ] T33 Polish (2) — done: new layout (board on the left, side column with logo, credits, working bench, moves and info sections), narrow-window layout, result over the board, drag and drop anywhere, pieces in hand as pictures, keyboard (undo/redo, Esc, ← → review); still to do: clearer loading errors
+- [x] T33 Polish (2) — done: new layout (board on the left, side column with logo, credits, working bench, moves and info sections), narrow-window layout, result over the board, drag and drop anywhere, pieces in hand as pictures, keyboard (undo/redo, Esc, ← → review); clearer loading errors (problem panel with file, line and advice; Loading report in Info; a bare .zrf opens too)
 
 ## 8 Converted games, ".zrf2" (after the parser; ~4 d)
+- [x] T38 Connection games — done: detected automatically (placement games with two pairs of opposite edges: Hex, Alta, Apex, every Twixt variant); evaluation by electrical resistance between each side's edges, Twixt links read from the rules, moves ordered by current, wider search at the root; a note when a side has joined its edges in games that do not stop there
 - [ ] T34 Export a converted zip: board images as lossless WebP (or PNG), transparent colour turned into real transparency, paths rewritten (1.5)
 - [x] T35 Built-in SVG pieces for all of Zillions' default pictures (chess and fairy chess, shogi, Chinese/Korean chess, checkers, stones, discs, balls, jungle, tiles, dice...); boards drawn from the game's positions (2)
 - [ ] T36 Mapping from original images to SVG pieces (0.5) — done for Zillions' default picture names (src/default-images.js, "Modern pieces" switch); still to do: storing it in a converted zip

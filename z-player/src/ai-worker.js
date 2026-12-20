@@ -230,173 +230,308 @@ ZRFModule('ai', function (ZRF) {
   }
 
   // ---------------------------------------------------------------------------
-  // Connection games (Hex and the like)
+  // Connection games (Hex, Twixt and the like)
   // ---------------------------------------------------------------------------
   //
-  // A game counts as a connection game when the sides only ever drop stones
-  // (no piece of theirs moves) and every side has two edge zones far apart:
-  // Hex gives Black rows 1 and 7, White columns a and g. Of a side's zones that
-  // lie on the rim of the board, the two furthest apart are its edges.
+  // Recognised from the rules, not from game names:
+  //  - placement: at the start, nearly all of each side's moves are drops onto
+  //    empty cells (rules out chess, Shogi, checkers...);
+  //  - two goal edges per side, found among the side's zones; a zone may hold
+  //    both edges (Twixt's "borders"), so zones are split into groups of
+  //    cells that lie together, and the two groups furthest apart are taken;
+  //  - how stones connect: as neighbours (Hex), or through link pieces between
+  //    holes a knight's move apart (Twixt), when every step between holes has a
+  //    matching link spot (direction "L" + the step's name). Links that would
+  //    cross an existing link are blocked, worked out from the holes' centres.
   //
-  // Evaluation by electrical resistance (as in Queenbee and Hexy): the board is
-  // a circuit where own stones conduct well, empty cells resist and enemy
-  // stones block; each side's resistance between its two edges is found by
-  // relaxation (SOR). Unlike a shortest path, it rewards several independent
-  // routes, bridges and wide groups. The score is the log of the ratio of the
-  // opponents' resistance to one's own. The current through an empty cell
-  // (in either side's circuit) says how much the cell matters: it orders and
+  // Evaluation by electrical resistance (Anshelevich; Hexy, Queenbee): the
+  // connection graph is a circuit; each side's resistance between its two
+  // edges is found by relaxation (SOR). Unlike a shortest path, it rewards
+  // several independent routes, bridges and solid links. The score is the log
+  // of the ratio of the opponents' resistance to one's own; a side whose stones
+  // already join its two edges has won. The current through an empty cell (in
+  // either side's circuit) says how much the cell matters: it orders and
   // filters moves in the search.
+
+  // For the page: the connection-game view of a game, or null.
+  function detectConnectionFor(engine) {
+    const { model, board } = engine;
+    const sides = [...new Set(model.turnOrder.turns.map((t) => t.movesFor))];
+    const undirected = [];
+    for (let p = 0; p < board.size; p++) undirected.push([]);
+    for (const l of board.links) for (let p = 0; p < board.size; p++) if (l[p] >= 0) { undirected[p].push(l[p]); undirected[l[p]].push(p); }
+    return detectConnection(engine, sides, undirected);
+  }
 
   function detectConnection(engine, sides, undirected) {
     const { model, board } = engine;
-    if (sides.length < 2) return null;
-    for (const p of model.pieces.values()) if (!p.dummy && p.moves.length) return null;
-    if (![...model.pieces.values()].some((p) => p.drops.length)) return null;
+    if (sides.length !== 2) return null;
+    const start = ZRF.game.initialState(model, board);
 
-    const cells = [];
-    for (let p = 0; p < board.size; p++) if (!board.positions[p].dummy && board.positions[p].rect) cells.push(p);
+    // 1. Placement: most opening moves of each side are drops onto empty cells
+    const targets = new Set();
+    for (const side of sides) {
+      let total = 0, drops = 0;
+      try {
+        engine.generate(start, side, { depth: 1 }, (m) => {
+          if (m.pass) return true;
+          total++;
+          const k = ZRF.moves.keyMovement(m);
+          if (k.from < 0 && !start.cells[k.to]) { drops++; targets.add(k.to); }
+          return total < 3000;
+        });
+      } catch (e) { return null; }
+      if (!total || drops < total * 0.9) return null;
+    }
+
+    const centre = (p) => { const r = board.positions[p].rect; return r ? [(r[0] + r[2]) / 2, (r[1] + r[3]) / 2] : null; };
     const inPlay = new Uint8Array(board.size);
-    cells.forEach((p) => { inPlay[p] = 1; });
-    const nbrs = [];
-    for (let p = 0; p < board.size; p++) nbrs.push([...new Set(undirected[p])].filter((q) => inPlay[q] && q !== p));
-    const maxDeg = Math.max(...cells.map((p) => nbrs[p].length));
-    const rim = (p) => nbrs[p].length < maxDeg;
-    const bfs = (from) => {
-      const d = new Int32Array(board.size).fill(-1);
-      const q = [...from]; q.forEach((p) => { d[p] = 0; });
-      for (let i = 0; i < q.length; i++) for (const n of nbrs[q[i]]) if (d[n] < 0) { d[n] = d[q[i]] + 1; q.push(n); }
-      return d;
+    const cells = [];
+    for (let p = 0; p < board.size; p++) {
+      if (board.positions[p].dummy || !board.positions[p].rect) continue;
+      if (targets.has(p)) { inPlay[p] = 1; cells.push(p); }
+    }
+    // Zone cells where stones can go count too (a side's own edge row may be
+    // closed to the side that moves first)
+    for (const [, byPlayer] of board.zones) for (const side of sides) {
+      const s = byPlayer.get(side);
+      if (s) for (const p of s) if (!inPlay[p] && !board.positions[p].dummy && board.positions[p].rect && targets.size && isStoneCell(p)) { inPlay[p] = 1; cells.push(p); }
+    }
+    function isStoneCell(p) {
+      // a cell next to (in the board's links) a drop target, on the same grid spacing
+      return undirected[p].some((q) => targets.has(q));
+    }
+    if (cells.length < 4) return null;
+    const ctr = cells.map(centre);
+    const idx = new Int32Array(board.size).fill(-1);
+    cells.forEach((p, i) => { idx[p] = i; });
+    const n = cells.length;
+
+    // Stone-to-stone steps (the board's links between stone cells)
+    const pairs = new Map();             // "i,j" -> { a, b, dir }
+    for (let d = 0; d < board.directions.length; d++) {
+      const l = board.links[d];
+      for (const p of cells) {
+        const q = l[p];
+        if (q < 0 || !inPlay[q]) continue;
+        const i = idx[p], j = idx[q];
+        const key = Math.min(i, j) + ',' + Math.max(i, j);
+        if (!pairs.has(key)) pairs.set(key, { a: Math.min(i, j), b: Math.max(i, j), dirs: [] });
+        pairs.get(key).dirs.push({ from: p, dir: board.directions[d] });
+      }
+    }
+    if (!pairs.size) return null;
+    const edges = [...pairs.values()];
+
+    // 2. Linked (Twixt) or neighbouring (Hex) stones
+    // The link spot of a step in direction d from hole h is reached by the
+    // direction "L"+d, either from h itself or from one of h's "tunnel" spots
+    // (Twixt: Lese and Lsse lead from a hole to its own spot on each link grid,
+    // and the other link directions start from there).
+    const tunnels = (h) => board.directions.filter((d) => /^L/.test(d)).map((d) => board.step(h, d, null)).filter((s) => s >= 0 && !inPlay[s]);
+    let linked = board.directions.some((d) => /^L/.test(d));
+    let withSpot = 0;
+    // Only steps with a matching link direction can be links (Twixt also has
+    // helper directions such as "reflect" between holes)
+    const linkable = edges.filter((e) => e.dirs.some((x) => board.hasDirection('L' + x.dir)));
+    if (linked && linkable.length >= edges.length * 0.3) { edges.length = 0; edges.push(...linkable); } else linked = false;
+    for (const e of edges) {
+      if (!linked) break;
+      e.spot = -1;
+      for (const { from, dir } of e.dirs) {
+        if (!board.hasDirection('L' + dir)) continue;
+        for (const s0 of [from].concat(tunnels(from))) {
+          const s = board.step(s0, 'L' + dir, null);
+          if (s >= 0 && !inPlay[s]) { e.spot = s; break; }
+        }
+        if (e.spot >= 0) break;
+      }
+      if (e.spot >= 0) withSpot++;
+    }
+    // A few links may have no spot (Twixt's corners): those links are impossible
+    linked = linked && withSpot >= edges.length * 0.9;
+
+    // 3. Goal edges: groups of zone cells lying together; the two furthest apart
+    const dist2 = (u, v) => (u[0] - v[0]) ** 2 + (u[1] - v[1]) ** 2;
+    let spacing = Infinity;
+    for (const e of edges) spacing = Math.min(spacing, dist2(ctr[e.a], ctr[e.b]));
+    // cells closer than 1.6 x the nearest-neighbour distance (on the screen) lie together
+    let minGap = Infinity;
+    for (let i = 0; i < Math.min(n, 400); i++) for (let j = i + 1; j < n; j++) { const d = dist2(ctr[i], ctr[j]); if (d > 0 && d < minGap) minGap = d; }
+    const near = minGap * 1.6 * 1.6;
+    const groups = (list) => {
+      const left = new Set(list), out = [];
+      while (left.size) {
+        const first = left.values().next().value; left.delete(first);
+        const g = [first];
+        for (let k = 0; k < g.length; k++) for (const o of [...left]) if (dist2(ctr[g[k]], ctr[o]) <= near) { left.delete(o); g.push(o); }
+        out.push(g);
+      }
+      return out;
     };
     let diameter = 0;
-    { const d = bfs([cells[0]]); const far = cells.reduce((a, p) => (d[p] > d[a] ? p : a), cells[0]); const d2 = bfs([far]); diameter = Math.max(...cells.map((p) => d2[p])); }
-
-    const edges = new Map();
+    for (let i = 0; i < n; i += Math.max(1, n >> 6)) for (let j = 0; j < n; j++) diameter = Math.max(diameter, dist2(ctr[i], ctr[j]));
+    const edgeOf = new Map();
     for (const side of sides) {
       const sets = [];
       for (const [, byPlayer] of board.zones) {
         const s = byPlayer.get(side);
-        if (!s || s.size < 2) continue;
-        const list = [...s].filter((p) => inPlay[p]);
-        if (list.length >= 2 && list.every(rim) && !sets.some((x) => x.length === list.length && x.every((p) => s.has(p)))) sets.push(list);
+        if (!s) continue;
+        const list = [...s].map((p) => idx[p]).filter((i) => i >= 0);
+        for (const g of groups(list)) if (g.length >= 2 && !sets.some((x) => x.length === g.length && x.every((i) => g.includes(i)))) sets.push(g);
       }
       let best = null, bestGap = -1;
-      for (let i = 0; i < sets.length; i++) {
-        const d = bfs(sets[i]);
-        for (let j = i + 1; j < sets.length; j++) {
-          const gap = Math.min(...sets[j].map((p) => d[p]));
-          if (gap > bestGap) { bestGap = gap; best = [sets[i], sets[j]]; }
-        }
+      for (let i = 0; i < sets.length; i++) for (let j = i + 1; j < sets.length; j++) {
+        if (sets[i].some((x) => sets[j].includes(x))) continue;
+        let gap = Infinity;
+        for (const x of sets[i]) for (const y of sets[j]) gap = Math.min(gap, dist2(ctr[x], ctr[y]));
+        if (gap > bestGap) { bestGap = gap; best = [sets[i], sets[j]]; }
       }
-      if (!best || bestGap < Math.max(2, diameter / 2)) return null;
-      edges.set(side, best);
+      // The edges must be far apart: at least half way across the board
+      if (!best || bestGap < diameter * 0.25) return null;
+      edgeOf.set(side, best);
     }
 
-    // Flat adjacency for the solver
-    const idx = new Int32Array(board.size).fill(-1);
-    cells.forEach((p, i) => { idx[p] = i; });
-    const n = cells.length;
-    const start = new Int32Array(n + 1), list = [];
-    cells.forEach((p, i) => { start[i] = list.length; for (const q of nbrs[p]) list.push(idx[q]); });
-    start[n] = list.length;
-    const adj = Int32Array.from(list);
+    // Flat adjacency (CSR) with an edge number per entry
+    const adjStart = new Int32Array(n + 1), adjList = [], adjEdge = [];
+    const per = Array.from({ length: n }, () => []);
+    edges.forEach((e, k) => { per[e.a].push([e.b, k]); per[e.b].push([e.a, k]); });
+    for (let i = 0; i < n; i++) { adjStart[i] = adjList.length; for (const [j, k] of per[i]) { adjList.push(j); adjEdge.push(k); } }
+    adjStart[n] = adjList.length;
+    const adj = Int32Array.from(adjList), adjE = Int32Array.from(adjEdge);
+    const nbrs = (i) => adj.subarray(adjStart[i], adjStart[i + 1]);
+
+    // Twixt: which links cross which (segments between hole centres)
+    let crossers = null;
+    if (linked) {
+      const cross = (p1, p2, p3, p4) => {
+        const o = (a, b, c) => Math.sign((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
+        return o(p1, p2, p3) * o(p1, p2, p4) < 0 && o(p3, p4, p1) * o(p3, p4, p2) < 0;
+      };
+      crossers = edges.map(() => []);
+      const reach = spacing * 9;              // only nearby links can cross
+      for (let x = 0; x < edges.length; x++) {
+        const e = edges[x];
+        for (let y = x + 1; y < edges.length; y++) {
+          const f = edges[y];
+          if (e.a === f.a || e.a === f.b || e.b === f.a || e.b === f.b) continue;
+          if (dist2(ctr[e.a], ctr[f.a]) > reach) continue;
+          if (cross(ctr[e.a], ctr[e.b], ctr[f.a], ctr[f.b])) { crossers[x].push(y); crossers[y].push(x); }
+        }
+      }
+    }
+
     const edgeA = new Map(), edgeB = new Map();
-    for (const [side, [a, b]] of edges) {
+    for (const [side, [a, b]] of edgeOf) {
       const A = new Uint8Array(n), B = new Uint8Array(n);
-      a.forEach((p) => { A[idx[p]] = 1; }); b.forEach((p) => { B[idx[p]] = 1; });
+      a.forEach((i) => { A[i] = 1; }); b.forEach((i) => { B[i] = 1; });
       edgeA.set(side, A); edgeB.set(side, B);
     }
-    const R_OWN = 0.1, ITER = n > 80 ? 70 : 50, OMEGA = 1.75;
-    const r = new Float64Array(n), V = new Float64Array(n);
-
-    // Virtual connections of `side` (cell indices): bridges between two own
-    // stones that share two empty neighbours, and own stones joined to an edge
-    // by two empty edge cells. Neither can be cut in one move.
-    const own = (state, i, side) => { const c = state.cells[cells[i]]; return !!c && c.owner === side; };
-    const empty = (state, i) => !state.cells[cells[i]];
+    const R_OWN = 0.1, OMEGA = 1.75;
+    const ITER = n > 300 ? 45 : n > 80 ? 70 : 50;
+    const GV = 1 / (2 * R_OWN);                 // a solid connection conducts like two own stones
+    const r = new Float64Array(n), V = new Float64Array(n), g = new Float64Array(adj.length);
+    const toEdge = new Uint8Array(n);           // Hex: 1 virtually joined to A, 2 to B
     const extra = new Int32Array(8 * n), extraStart = new Int32Array(n + 1);
-    const toEdge = new Uint8Array(n);                     // 1: virtually joined to A, 2: to B
-    const nb = (i) => adj.subarray(start[i], start[i + 1]);
-    function virtualLinks(state, side) {
-      const A = edgeA.get(side), B = edgeB.get(side);
-      const lists = [];
+    const stoneAt = (state, i) => state.cells[cells[i]];
+    const linkOwner = (state, k) => { const s = edges[k].spot; if (s < 0) return null; const c = state.cells[s]; return c ? c.owner : null; };
+
+    // Conductance of each connection for `side`
+    function conductances(state, side) {
       for (let i = 0; i < n; i++) {
-        lists.push(null);
+        const c = stoneAt(state, i);
+        r[i] = !c ? 1 : c.owner === side ? R_OWN : -1;
         toEdge[i] = 0;
-        if (!own(state, i, side)) continue;
-        const two = new Map();                              // second neighbour -> common empty cells
-        let edgeAEmpty = 0, edgeBEmpty = 0;
-        for (const j of nb(i)) {
-          if (!empty(state, j)) continue;
-          if (A[j]) edgeAEmpty++;
-          if (B[j]) edgeBEmpty++;
-          for (const k of nb(j)) if (k !== i && own(state, k, side)) two.set(k, (two.get(k) || 0) + 1);
-        }
-        if (!A[i] && edgeAEmpty >= 2) toEdge[i] |= 1;
-        if (!B[i] && edgeBEmpty >= 2) toEdge[i] |= 2;
-        const l = [];
-        for (const [k, cnt] of two) if (cnt >= 2 && !nb(i).includes(k)) l.push(k);
-        lists[i] = l;
       }
+      if (linked) {
+        // A link of this side conducts fully; a possible link (no enemy peg at
+        // either end, its spot free, no link crossing it) conducts like the
+        // two holes; anything else is cut.
+        for (let i = 0; i < n; i++) for (let e = adjStart[i]; e < adjStart[i + 1]; e++) {
+          const j = adj[e], k = adjE[e];
+          const lo = linkOwner(state, k);
+          if (lo === side) { g[e] = GV; continue; }
+          if (lo !== null || r[i] < 0 || r[j] < 0 || edges[k].spot < 0) { g[e] = 0; continue; }
+          let cut = false;
+          for (const x of crossers[k]) { const s = edges[x].spot; if (s >= 0 && state.cells[s]) { cut = true; break; } }
+          g[e] = cut ? 0 : 1 / (r[i] + r[j]);
+        }
+        extraStart.fill(0);
+        return;
+      }
+      for (let i = 0; i < n; i++) for (let e = adjStart[i]; e < adjStart[i + 1]; e++) {
+        const j = adj[e];
+        g[e] = r[i] < 0 || r[j] < 0 ? 0 : 1 / (r[i] + r[j]);
+      }
+      // Hex: bridges (two own stones with two empty common neighbours) and
+      // edge links (an own stone with two empty edge cells) cannot be cut
+      const A = edgeA.get(side), B = edgeB.get(side);
       let w = 0;
-      for (let i = 0; i < n; i++) { extraStart[i] = w; if (lists[i]) for (const k of lists[i]) if (w < extra.length) extra[w++] = k; }
+      for (let i = 0; i < n; i++) {
+        extraStart[i] = w;
+        if (r[i] !== R_OWN) continue;
+        const two = new Map();
+        let ea = 0, eb = 0;
+        for (const j of nbrs(i)) {
+          if (stoneAt(state, j)) continue;
+          if (A[j]) ea++;
+          if (B[j]) eb++;
+          for (const k of nbrs(j)) if (k !== i && r[k] === R_OWN) two.set(k, (two.get(k) || 0) + 1);
+        }
+        if (!A[i] && ea >= 2) toEdge[i] |= 1;
+        if (!B[i] && eb >= 2) toEdge[i] |= 2;
+        const ni = nbrs(i);
+        for (const [k, cnt] of two) if (cnt >= 2 && !ni.includes(k) && w < extra.length) extra[w++] = k;
+      }
       extraStart[n] = w;
     }
 
-    // Solves one side's circuit. Returns { R, flow per cell }.
     function solve(state, side, wantFlow) {
       const A = edgeA.get(side), B = edgeB.get(side);
-      for (let i = 0; i < n; i++) {
-        const c = state.cells[cells[i]];
-        r[i] = !c ? 1 : c.owner === side ? R_OWN : -1;        // -1: blocked
-        V[i] = 0.5;
-      }
-      virtualLinks(state, side);
-      const GV = 1 / (2 * R_OWN);                           // a virtual connection conducts like a stone
+      conductances(state, side);
+      for (let i = 0; i < n; i++) V[i] = 0.5;
+      const ga = (i) => (r[i] < 0 ? 0 : 1 / (r[i] + 0.01));
       for (let it = 0; it < ITER; it++) {
         for (let i = 0; i < n; i++) {
           if (r[i] < 0) continue;
           let num = 0, den = 0;
-          for (let k = start[i]; k < start[i + 1]; k++) {
-            const j = adj[k];
-            if (r[j] < 0) continue;
-            const g = 1 / (r[i] + r[j]);
-            num += g * V[j]; den += g;
-          }
+          for (let e = adjStart[i]; e < adjStart[i + 1]; e++) { const gv = g[e]; if (gv) { num += gv * V[adj[e]]; den += gv; } }
           for (let k = extraStart[i]; k < extraStart[i + 1]; k++) { num += GV * V[extra[k]]; den += GV; }
-          if (A[i] || (toEdge[i] & 1)) { const g = 1 / (r[i] + 0.01); num += g; den += g; }
-          if (B[i] || (toEdge[i] & 2)) { den += 1 / (r[i] + 0.01); }
+          if (A[i] || (toEdge[i] & 1)) { const x = ga(i); num += x; den += x; }
+          if (B[i] || (toEdge[i] & 2)) den += ga(i);
           if (den > 0) V[i] += OMEGA * (num / den - V[i]);
         }
       }
       let I = 0;
-      for (let i = 0; i < n; i++) if ((A[i] || (toEdge[i] & 1)) && r[i] >= 0) I += (1 - V[i]) / (r[i] + 0.01);
+      for (let i = 0; i < n; i++) if ((A[i] || (toEdge[i] & 1)) && r[i] >= 0) I += (1 - V[i]) * ga(i);
       const R = I > 1e-9 ? 1 / I : 1e9;
       if (!wantFlow) return { R };
       const flow = new Float64Array(n);
       for (let i = 0; i < n; i++) {
         if (r[i] < 0) continue;
         let f = 0;
-        for (let k = start[i]; k < start[i + 1]; k++) { const j = adj[k]; if (r[j] >= 0) f += Math.abs(V[i] - V[j]) / (r[i] + r[j]); }
-        if (A[i] || (toEdge[i] & 1)) f += Math.abs(1 - V[i]) / (r[i] + 0.01);
-        if (B[i] || (toEdge[i] & 2)) f += Math.abs(V[i]) / (r[i] + 0.01);
-        flow[i] = I > 1e-9 ? f / 2 / I : 0;                    // share of the total current
+        for (let e = adjStart[i]; e < adjStart[i + 1]; e++) if (g[e]) f += Math.abs(V[i] - V[adj[e]]) * g[e];
+        if (A[i] || (toEdge[i] & 1)) f += Math.abs(1 - V[i]) * ga(i);
+        if (B[i] || (toEdge[i] & 2)) f += Math.abs(V[i]) * ga(i);
+        flow[i] = I > 1e-9 ? f / 2 / I : 0;
       }
       return { R, flow };
     }
 
-    // Has `side` joined its two edges with its own stones?
+    // Do `side`'s stones join its two edges (through links, in Twixt)?
     function connected(state, side) {
       const A = edgeA.get(side), B = edgeB.get(side);
+      const own = (i) => { const c = stoneAt(state, i); return !!c && c.owner === side; };
       const seen = new Uint8Array(n), q = [];
-      for (let i = 0; i < n; i++) { const c = state.cells[cells[i]]; if (A[i] && c && c.owner === side) { seen[i] = 1; q.push(i); } }
-      for (let k = 0; k < q.length; k++) {
-        const i = q[k];
+      for (let i = 0; i < n; i++) if (A[i] && own(i)) { seen[i] = 1; q.push(i); }
+      for (let x = 0; x < q.length; x++) {
+        const i = q[x];
         if (B[i]) return true;
-        for (let e = start[i]; e < start[i + 1]; e++) {
+        for (let e = adjStart[i]; e < adjStart[i + 1]; e++) {
           const j = adj[e];
-          if (seen[j]) continue;
-          const c = state.cells[cells[j]];
-          if (c && c.owner === side) { seen[j] = 1; q.push(j); }
+          if (seen[j] || !own(j)) continue;
+          if (linked && linkOwner(state, adjE[e]) !== side) continue;
+          seen[j] = 1; q.push(j);
         }
       }
       return false;
@@ -421,31 +556,32 @@ ZRFModule('ai', function (ZRF) {
       const m = info(state, false);
       if (m.won) return m.won === me ? 50000 : -50000;
       const mine = m.R.get(me);
-      let theirs = 0, k = 0;
-      for (const s of sides) if (s !== me) { theirs += Math.log(m.R.get(s)); k++; }
-      return Math.max(-2000, Math.min(2000, 100 * (theirs / Math.max(1, k) - Math.log(mine))));
+      const theirs = m.R.get(sides.find((s) => s !== me));
+      return Math.max(-2000, Math.min(2000, 100 * (Math.log(theirs) - Math.log(mine))));
     }
 
     // How much each empty cell matters for the side to move: its share of the
-    // current in both sides' circuits, plus the cell that saves a bridge the
-    // opponent just played into (two own stones not side by side whose two
-    // common neighbours were both empty: one is now taken, take the other).
+    // current in both circuits. In Hex, the cell that saves a bridge the
+    // opponent just played into comes first.
     function hot(state, side) {
       const m = info(state, true);
       const h = Float64Array.from(m.flow);
       const last = state.lastTo;
-      if (last >= 0 && state.cells[last] && state.cells[last].owner !== side && inPlay[last]) {
-        const own = nbrs[last].filter((p) => state.cells[p] && state.cells[p].owner === side);
-        for (let a = 0; a < own.length; a++) for (let b = a + 1; b < own.length; b++) {
-          const p = own[a], q = own[b];
-          if (nbrs[p].includes(q)) continue;
-          for (const c of nbrs[p]) if (c !== last && !state.cells[c] && nbrs[q].includes(c)) h[c] += 10;
+      if (!linked && last >= 0 && idx[last] >= 0 && state.cells[last] && state.cells[last].owner !== side) {
+        const li = idx[last];
+        const own = [...nbrs(li)].filter((j) => { const c = stoneAt(state, j); return c && c.owner === side; });
+        for (let x = 0; x < own.length; x++) for (let y = x + 1; y < own.length; y++) {
+          const p = own[x], q = own[y];
+          if (nbrs(p).includes(q)) continue;
+          for (const c of nbrs(p)) if (c !== li && !stoneAt(state, c) && nbrs(q).includes(c)) h[cells[c]] += 10;
         }
       }
       return h;
     }
 
-    return { evaluate, hot, edges, cells: n };
+    // Edges as board positions, for display and tests
+    const edgesOut = new Map([...edgeOf].map(([side, [a, b]]) => [side, [a.map((i) => cells[i]), b.map((i) => cells[i])]]));
+    return { evaluate, hot, connected, edges: edgesOut, cells: n, linked, kind: linked ? 'links' : 'neighbours', spotShare: edges.length ? withSpot / edges.length : 0, links: edges.length };
   }
 
   // ---------------------------------------------------------------------------
@@ -578,6 +714,14 @@ ZRFModule('ai', function (ZRF) {
       if (real.length && real.length < rootMoves.filter((m) => !m.pass).length) rootMoves = real.concat(rootMoves.filter((m) => m.pass));
       if (rootMoves.length === 1) return { move: rootMoves[0], score: 0, depth: 0, nodes: 0, ms: 0 };
       if (helpers.has(engine.currentTurn(state).player)) return { move: rootMoves.find((m) => !m.pass) || rootMoves[0], score: 0, depth: 0, nodes: 0, ms: 0 };
+      // Several workers (T28c): each searches its share of the root moves,
+      // every count-th one starting at index; the page compares the results.
+      if (opts.split && opts.split.count > 1) {
+        const { index, count } = opts.split;
+        rootMoves = rootMoves.filter((_, i) => i % count === index);
+        if (!rootMoves.length) return { move: null, score: -Infinity, depth: 0, nodes: 0, ms: 0, byDepth: [], empty: true };
+      }
+      const byDepth = [];             // best move and score after each completed depth
 
       const terminal = (s, legal, ply) => {
         if (s.partial) return null;
@@ -806,6 +950,7 @@ ZRFModule('ai', function (ZRF) {
             alpha = Math.max(alpha, iterScore);
           }
           bestMove = iterBest; bestScore = iterScore; doneDepth = depth;
+          byDepth.push({ depth, move: bestMove, score: bestScore });
           // Best first next time; the others keep their order (their scores are only bounds).
           rootOrder = [iterBest].concat(rootOrder.filter((m) => m !== iterBest));
           if (Math.abs(bestScore) > WIN / 2) break;          // a forced win or loss is found
@@ -818,7 +963,7 @@ ZRFModule('ai', function (ZRF) {
         if (!doneDepth && iterBest) { bestMove = iterBest; bestScore = iterScore; }
         else if (iterBest) { bestMove = iterBest; bestScore = iterScore; }
       }
-      return { move: bestMove, score: Math.round(bestScore), depth: doneDepth, nodes, ms: Date.now() - t0 };
+      return { move: bestMove, score: Math.round(bestScore), depth: doneDepth, nodes, ms: Date.now() - t0, byDepth };
     }
 
     return { think, evaluate: evaluator.evaluate, values: evaluator.values };
@@ -863,49 +1008,87 @@ ZRFModule('ai', function (ZRF) {
     }
   }
 
-  // Page side. Falls back to searching on the page if a worker cannot start.
+  // Combines the results of workers that each searched a share of the root
+  // moves (T28c). Scores are only comparable at the same depth, so the
+  // deepest depth every worker completed is used; a worker that found a
+  // forced win or loss keeps that result at every deeper depth.
+  function combine(results) {
+    const real = results.filter((r) => r && !r.empty);
+    if (!real.length) return null;
+    const quick = real.find((r) => r.depth === 0 && r.nodes === 0);
+    if (quick) return quick;                              // one move only, or a helper's turn
+    const nodes = real.reduce((n, r) => n + r.nodes, 0);
+    const ms = Math.max(...real.map((r) => r.ms));
+    const decided = (r) => r.byDepth.length && Math.abs(r.byDepth[r.byDepth.length - 1].score) > WIN / 2;
+    const open = real.filter((r) => !decided(r));
+    const D = open.length ? Math.min(...open.map((r) => r.depth)) : Math.max(...real.map((r) => r.depth));
+    let best = null;
+    for (const r of real) {
+      let at = null;
+      for (const x of r.byDepth) if (x.depth <= D) at = x;         // its result at depth D (or its decided one)
+      if (!at && r.move) at = { depth: r.depth, move: r.move, score: r.score };   // nothing completed: its best guess
+      if (at && (!best || at.score > best.score)) best = at;
+    }
+    if (!best) return Object.assign({}, real[0], { nodes, ms });
+    return { move: best.move, score: Math.round(best.score), depth: D, nodes, ms, workers: results.length };
+  }
+
+  // Page side: a pool of workers (one per core, at most 4). Falls back to
+  // searching on the page if a worker cannot start.
+  const WORKERS = () => Math.max(1, Math.min(4, (ZRF.ai && ZRF.ai.workers) || (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 2));
   class Client {
     // info: { text, includes, file, gameIndex, engine }
     constructor(info) {
       this.info = info;
-      this.worker = null;
+      this.workers = [];
       this.request = 0;
       this.pending = null;
       this.local = null;
     }
 
     start() {
-      if (this.worker || this.local) return;
+      if (this.workers.length || this.local) return;
       try {
         const src = 'self.window = self; self.ZRF = {};\n' +
           ZRFModule.source(['parser', 'model', 'board', 'moves', 'game', 'ai']) +
           '\n(' + workerMain.toString() + ')();';
         const url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
-        this.worker = new Worker(url);
-        URL.revokeObjectURL(url);
-        this.worker.onmessage = (e) => this.onMessage(e.data);
-        this.worker.onerror = (e) => { console.warn('AI worker failed, searching on the page instead', e.message); this.useLocal(); };
         const { text, includes, file, gameIndex } = this.info;
-        this.worker.postMessage({ type: 'init', id: 1, text, includes, file, gameIndex });
+        const n = WORKERS();
+        for (let i = 0; i < n; i++) {
+          const w = new Worker(url);
+          w.onmessage = (e) => this.onMessage(i, e.data);
+          w.onerror = (e) => { console.warn('AI worker failed, searching on the page instead', e.message); this.useLocal(); };
+          w.postMessage({ type: 'init', id: 1, text, includes, file, gameIndex });
+          this.workers.push(w);
+        }
+        URL.revokeObjectURL(url);
       } catch (err) {
-        console.warn('Could not start the AI worker, searching on the page instead:', err.message);
+        console.warn('Could not start the AI workers, searching on the page instead:', err.message);
         this.useLocal();
       }
     }
 
+    stopWorkers() {
+      for (const w of this.workers) w.terminate();
+      this.workers = [];
+    }
+
     useLocal() {
-      if (this.worker) { this.worker.terminate(); this.worker = null; }
+      this.stopWorkers();
       this.local = createSearch(this.info.engine);
       if (this.pending) { const p = this.pending; this.pending = null; this.thinkLocal(p); }
     }
 
-    onMessage(d) {
+    onMessage(i, d) {
       if (d.type === 'ready') return;
-      if (!this.pending || d.request !== this.pending.request) return;
       const p = this.pending;
+      if (!p || d.request !== p.request) return;
+      if (d.type !== 'move') { this.pending = null; p.reject(new Error(d.message)); return; }
+      p.results[i] = d.result;
+      if (++p.got < p.results.length) return;
       this.pending = null;
-      if (d.type === 'move') p.resolve(d.result);
-      else p.reject(new Error(d.message));
+      p.resolve(combine(p.results));
     }
 
     // Returns a promise of { move, score, depth, nodes, ms }.
@@ -913,10 +1096,12 @@ ZRFModule('ai', function (ZRF) {
       this.start();
       this.cancel(true);
       return new Promise((resolve, reject) => {
-        const p = { request: ++this.request, state, options, resolve, reject };
+        const n = this.workers.length || 1;
+        const p = { request: ++this.request, state, options, resolve, reject, results: new Array(n), got: 0 };
         this.pending = p;
-        if (this.local) this.thinkLocal(p);
-        else this.worker.postMessage({ type: 'think', request: p.request, state, options });
+        if (this.local) { this.thinkLocal(p); return; }
+        this.workers.forEach((w, i) => w.postMessage({ type: 'think', request: p.request, state,
+          options: Object.assign({}, options, n > 1 ? { split: { index: i, count: n } } : {}) }));
       });
     }
 
@@ -928,19 +1113,19 @@ ZRFModule('ai', function (ZRF) {
       }, 20);
     }
 
-    // Stops any thinking. A busy worker cannot be interrupted, so it is
-    // replaced (and re-initialised on the next think).
+    // Stops any thinking. A busy worker cannot be interrupted, so the workers
+    // are replaced (and re-initialised on the next think).
     cancel(keepWorker) {
       if (!this.pending) return;
       this.pending = null;
-      if (!keepWorker && this.worker) { this.worker.terminate(); this.worker = null; }
+      if (!keepWorker) this.stopWorkers();
     }
 
     destroy() {
       this.pending = null;
-      if (this.worker) { this.worker.terminate(); this.worker = null; }
+      this.stopWorkers();
     }
   }
 
-  ZRF.ai = { createSearch, createEvaluator, randomMove, Client, LEVELS };
+  ZRF.ai = { createSearch, createEvaluator, randomMove, Client, LEVELS, combine, detectConnection: (engine) => detectConnectionFor(engine) };
 });
