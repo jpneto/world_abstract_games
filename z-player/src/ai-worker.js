@@ -556,8 +556,24 @@ ZRFModule('ai', function (ZRF) {
       const seen = new Set((opts.history || []).filter((h) => h && !h.partial).map(hash));
       const onPath = new Set();
 
-      const rootMoves = engine.legalMoves(state);
+      let rootMoves = engine.legalMoves(state);
       if (!rootMoves.length) return null;
+      // Moves that leave every piece as it was (only flags or attributes
+      // change) are bookkeeping, or tricks: in Twixt, clicking one's own peg
+      // enters "manual mode", which forces the opponent to pass. The computer
+      // does not choose them while it has real moves.
+      const changes = (m) => {
+        if (m.pass) return true;
+        const after = ZRF.game.play(engine, state, m);
+        if (after.partial) return true;
+        for (let i = 0; i < state.cells.length; i++) {
+          const a = state.cells[i], b = after.cells[i];
+          if (!a !== !b || (a && (a.type !== b.type || a.owner !== b.owner))) return true;
+        }
+        return JSON.stringify(after.off) !== JSON.stringify(state.off);
+      };
+      const real = rootMoves.filter((m) => !m.pass && changes(m));
+      if (real.length && real.length < rootMoves.filter((m) => !m.pass).length) rootMoves = real.concat(rootMoves.filter((m) => m.pass));
       if (rootMoves.length === 1) return { move: rootMoves[0], score: 0, depth: 0, nodes: 0, ms: 0 };
       if (helpers.has(engine.currentTurn(state).player)) return { move: rootMoves.find((m) => !m.pass) || rootMoves[0], score: 0, depth: 0, nodes: 0, ms: 0 };
 

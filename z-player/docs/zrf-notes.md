@@ -46,6 +46,11 @@ Found while testing real games. Each rule has a test in `tests/`.
 - "Friend", zones and symmetry are judged from the side whose pieces are moved
   (the Hex Referee moves Black's pieces, so they are its friends).
 - Zillions never allows leaving a `checkmated` piece attacked.
+- **In a drop, "from" is where the drop started** (and, after a `cascade`,
+  the position of that cascade), so `(go from)` returns there. The
+  reference's own drop example does this, and Kalah needs it: its sowing
+  walks into a store and comes back with `(go from)`. The dropped piece
+  itself still comes from off the board.
 - **`flip` gives a piece to the previous player** in the `(players ...)` list
   (the reference says "next"; with two players both are the same). The list
   is taken as written, duplicates included, leaving out players that never
@@ -72,6 +77,14 @@ Found while testing real games. Each rule has a test in `tests/`.
   (loses in a one-player game).
 - No end condition at all is valid (Go, Go3D): the players count the
   territory themselves once both have passed.
+
+## Computer player and loopholes
+
+- Some scripts have moves that change no piece, only flags, and make the
+  opponent pass: Twixt's "manual mode" (click your own peg or link) is for
+  fixing links by hand, but a computer could use it to skip the opponent's
+  turn. Z-Player's computer does not choose moves that leave every piece as
+  it was while it has other moves.
 
 ## Engine plug-ins
 

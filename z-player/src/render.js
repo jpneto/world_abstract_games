@@ -157,12 +157,12 @@
       else this.drawPlainBoard(g, w, h);
 
       // Last move, selection and highlights under the pieces
+      // Round marks, so they suit square and hexagonal cells alike
       if (marks.lastMove) {
-        if (marks.lastMove.from >= 0) this.fillRect(g, marks.lastMove.from, 'rgba(80, 140, 255, 0.22)');
-        this.fillRect(g, marks.lastMove.to, 'rgba(80, 140, 255, 0.35)');
+        if (marks.lastMove.from >= 0) this.softDisc(g, marks.lastMove.from, 'rgba(80, 140, 255, 0.28)');
+        this.softDisc(g, marks.lastMove.to, 'rgba(80, 140, 255, 0.45)');
       }
-      if (marks.selected >= 0) this.fillRect(g, marks.selected, 'rgba(255, 215, 0, 0.55)');
-      if (this.showPositions) for (const p of this.board.positions) this.outlineRect(g, p.index, 'rgba(255,0,255,0.8)');
+      if (marks.selected >= 0) this.softDisc(g, marks.selected, 'rgba(255, 215, 0, 0.6)');
 
       // Pieces
       if (state) {
@@ -170,7 +170,11 @@
       }
 
       // Targets and arrows on top
-      for (const pos of marks.highlights || []) this.dot(g, pos, 'rgba(40, 170, 60, 0.85)');
+      for (const pos of marks.highlights || []) this.target(g, pos);
+      if (marks.selected >= 0) this.ring(g, marks.selected);
+      // Position outlines over the pieces, so cells covered by a picture
+      // (Lambchop's grass) still show theirs
+      if (this.showPositions) for (const p of this.board.positions) this.outlineRect(g, p.index, 'rgba(255,0,255,0.85)');
       for (const a of marks.arrows || []) this.arrow(g, a.from, a.to, a.label);
       if (this.showLabels) for (const p of this.board.positions) this.label(g, p.index);
     }
@@ -343,6 +347,39 @@
       g.strokeStyle = colour;
       g.lineWidth = 1;
       g.strokeRect(r[0] + 0.5, r[1] + 0.5, r[2] - r[0] - 1, r[3] - r[1] - 1);
+    }
+
+    // A soft disc filling most of a cell
+    softDisc(g, pos, colour) {
+      const c = this.centre(pos), r = this.rect(pos);
+      if (!c) return;
+      const rad = Math.min(r[2] - r[0], r[3] - r[1]) / 2 * 0.95;
+      g.fillStyle = colour;
+      g.beginPath();
+      g.arc(c[0], c[1], rad, 0, Math.PI * 2);
+      g.fill();
+    }
+
+    // Outline of the selected cell, drawn over its piece
+    ring(g, pos) {
+      const c = this.centre(pos), r = this.rect(pos);
+      if (!c) return;
+      const rad = Math.min(r[2] - r[0], r[3] - r[1]) / 2 * 0.95;
+      const lw = Math.max(1.5, rad / 9);
+      g.beginPath(); g.arc(c[0], c[1], rad, 0, Math.PI * 2);
+      g.lineWidth = lw * 2; g.strokeStyle = 'rgba(20, 20, 20, 0.7)'; g.stroke();
+      g.lineWidth = lw; g.strokeStyle = 'rgba(255, 210, 0, 0.95)'; g.stroke();
+    }
+
+    // Where the selected piece can go: a white dot in a dark ring, visible on
+    // any board and not to be mistaken for part of a picture
+    target(g, pos) {
+      const c = this.centre(pos), r = this.rect(pos);
+      if (!c) return;
+      const rad = Math.max(3, Math.min(r[2] - r[0], r[3] - r[1]) / 6);
+      g.beginPath(); g.arc(c[0], c[1], rad, 0, Math.PI * 2);
+      g.fillStyle = 'rgba(255, 255, 255, 0.92)'; g.fill();
+      g.lineWidth = Math.max(1, rad / 3); g.strokeStyle = 'rgba(25, 30, 40, 0.85)'; g.stroke();
     }
 
     dot(g, pos, colour) {

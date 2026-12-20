@@ -192,7 +192,10 @@ ZRFModule('moves', function (ZRF) {
           const what = String(args[0]);
           return (ctx) => {
             let p = -1;
-            if (what === 'from') p = ctx.from;
+            // In a drop, "from" is where the drop started (or the position
+            // of the last cascade): the reference's own drop example walks
+            // away and comes back with (go from).
+            if (what === 'from') p = ctx.from >= 0 ? ctx.from : ctx.dropFrom;
             else if (what === 'to') p = ctx.to >= 0 ? ctx.to : -1;
             else if (what === 'mark') p = ctx.mark;
             else if (what === 'last-from') p = ctx.state.lastFrom;
@@ -233,6 +236,7 @@ ZRFModule('moves', function (ZRF) {
           if (ctx.from < 0) ctx.cascades.push({ from: -1, to, drop: ctx.pieceType, owner: ctx.player, copy: false, promote: null });
           else ctx.cascades.push({ from: ctx.from, to, drop: null, copy: false, promote: null });
           if (!ctx.isDrop || ctx.from >= 0) ctx.from = ctx.cur;
+          else ctx.dropFrom = ctx.baseDropFrom = ctx.cur;
           ctx.baseFrom = ctx.from;          // an add later resets "from" to here
           ctx.to = -1;
           return true;
@@ -298,6 +302,7 @@ ZRFModule('moves', function (ZRF) {
       if (ctx.captures.length) ctx.captures = [];
       if (model.options['discard cascades'] === true) { ctx.cascades = []; ctx.baseFrom = ctx.startFrom; }
       ctx.from = ctx.baseFrom;
+      ctx.dropFrom = ctx.baseDropFrom;
       ctx.to = -1;
     }
 
@@ -431,6 +436,7 @@ ZRFModule('moves', function (ZRF) {
       return {
         state, player, pieceType, moveType, isDrop, depth: depth || 0,
         cur: start, from, startFrom: from, baseFrom: from, to: -1, mark: start,
+        dropFrom: isDrop ? start : -1, baseDropFrom: isDrop ? start : -1,
         flags: null, posFlags: null, effects: [], captures: [], cascades: [],
         L: tablesFor(player), R: BACK.get(player),
         sink, halt: false, steps: 0,
@@ -715,6 +721,7 @@ ZRFModule('moves', function (ZRF) {
       model, board, warnings, royal,
       generate, legalMoves, candidateMoves, apply, currentTurn, inCheck, isAttacked, capturesRoyal,
       takenSquares,
+      describeFull: (move, state) => describeFull(move, state, board, model),
       describe: (move, state) => describe(move, state, board, model),
     };
   }
@@ -757,6 +764,34 @@ ZRFModule('moves', function (ZRF) {
     if (last.promote && last.promote !== move.pieceType) s += '=' + last.promote;
     for (const e of move.effects) if (e.kind === 'change-type' && e.pos === k.to) s += '=' + e.type;
     return s;
+  }
+
+  // A longer description that lists every piece's movement, captures and
+  // changes, to tell apart moves that share a short description (Pompeii: a
+  // swap and a push are both "Roman b2-b3 (+1)").
+  function describeFull(move, state, board, model) {
+    if (move.pass) return 'pass';
+    const k = keyMovement(move);
+    const nameOf = (type) => { const p = model.pieces.get(type); return (p && p.notation) || type; };
+    const parts = [];
+    const one = (m) => {
+      if (m.from === m.to && !m.promote) return null;
+      const cell = m.from >= 0 && state ? state.cells[m.from] : null;
+      const type = m.from < 0 ? (m.drop || move.pieceType) : (cell ? cell.type : move.pieceType);
+      let s = nameOf(type) + ' ' + (m.from < 0 ? '@' + board.name(m.to) : board.name(m.from) + '-' + board.name(m.to));
+      if (m.promote && m.promote !== type) s += '=' + nameOf(m.promote);
+      return s;
+    };
+    const first = one(k);
+    if (first) parts.push(first);
+    for (const m of move.movements) if (m !== k) { const s = one(m); if (s) parts.push(s); }
+    for (const c of move.captures) parts.push('x' + board.name(c));
+    for (const e of move.effects) {
+      if (e.kind === 'change-type') parts.push(board.name(e.pos) + '=' + nameOf(e.type));
+      else if (e.kind === 'change-owner' || e.kind === 'flip') parts.push(board.name(e.pos) + ' changes side');
+      else if (e.kind === 'create') parts.push(nameOf(e.type) + ' @' + board.name(e.pos));
+    }
+    return parts.join(', ') || describe(move, state, board, model);
   }
 
   function findCheckmated(goal) {

@@ -324,7 +324,10 @@ function randTurn(S){
    empty points; enemy stones block); each player's "virtual groups" are their stones plus the empty points they
    are nearer to, scored by the blue stones they touch. The sorted list of virtual group scores (weights 1, .3,
    .09, ...) plus .6 times the same for the real groups gives a player's value; the evaluation is the difference.
-   This mirrors the scoring: the highest group counts most, the next ones break ties. */
+   This mirrors the scoring: the highest group counts most, the next ones break ties.
+   Links between virtual groups are judged by who is to move, so the evaluation sees the pincer: two diamond
+   bridges hanging on the same group, each entered by one enemy stone, cannot both be closed in one turn
+   ("no same group" rule). Pincer turns against the opponent's bridges are always among the candidates. */
 var DA,DB2,OW,WIN=10000,INF=1e9,TL=0,ABORT={},NODES=0,WT=.3;
 function dists(o,v,D){
   var c,h,t=0,u,k,e;D.fill(999);
@@ -332,18 +335,71 @@ function dists(o,v,D){
   for(h=0;h<t;h++){u=QU[h];for(k=NO[u];k<NO[u+1];k++){e=NA[k];if(!o[e]&&D[e]>D[u]+1){D[e]=D[u]+1;QU[t++]=e}}}}
 function listVal(L){L.sort(function(a,b){return b-a});var s=0,w=1;for(var i=0;i<L.length&&i<8;i++){s+=L[i]*w;w*=WT}return s}
 // value of colour v: virtual groups (own stones + empty points owned) and real groups
-function sideVal(o,v){
-  var c,h,t,u,k,e,L=[],sc;STP++;var mk=STP;
-  for(c=0;c<NN;c++)if((o[c]===v||(!o[c]&&OW[c]===v))&&VS[c]!==mk){
-    VS[c]=mk;QU[0]=c;t=1;
-    for(h=0;h<t;h++){u=QU[h];for(k=NO[u];k<NO[u+1];k++){e=NA[k];if(VS[e]!==mk&&(o[e]===v||(!o[e]&&OW[e]===v))){VS[e]=mk;QU[t++]=e}}}
-    sc=bluesOf(t);if(sc)L.push(sc)}
+var CMP=null,ML,MH,PAR,LKA,LKB,LKN;
+function pc32(x){x=x-((x>>>1)&0x55555555);x=(x&0x33333333)+((x>>>2)&0x33333333);return(((x+(x>>>4))&0x0F0F0F0F)*0x01010101)>>>24}
+function fnd(a){while(PAR[a]!==a){PAR[a]=PAR[PAR[a]];a=PAR[a]}return a}
+function uni(a,b){a=fnd(a);b=fnd(b);if(a!==b){PAR[b]=a;ML[a]|=ML[b];MH[a]|=MH[b]}return a}
+// value of colour v: virtual groups (own stones + empty points owned), joined across contested links, and real groups.
+// A link is an empty contested point touching two virtual groups. Two or more such points between the same two
+// groups: joined (one enemy stone cannot cut it). Exactly one: cut if the enemy is to move; if v is to move, v can
+// close it, but only one link per hub: the second stone of a turn may not join the first stone's group, so after
+// closing one link v may only close another link that touches neither of the two groups just joined (the pincer).
+function sideVal(o,v,mv){
+  if(!CMP||CMP.length!==NN){CMP=new Int16Array(NN);ML=new Int32Array(NN);MH=new Int32Array(NN);PAR=new Int16Array(NN);LKA=new Int16Array(NN*6);LKB=new Int16Array(NN*6);LKN=new Int16Array(NN*6)}
+  var c,h,t,u,k,e,L=[],nc=0,b,i,j,nl=0,nb,ad=[],a1,b1,ra,rb;
+  CMP.fill(-1);
+  for(c=0;c<NN;c++)if((o[c]===v||(!o[c]&&OW[c]===v))&&CMP[c]<0){
+    CMP[c]=nc;QU[0]=c;t=1;ML[nc]=0;MH[nc]=0;
+    for(h=0;h<t;h++){u=QU[h];
+      b=BLA[u];if(b>=0){if(b<30)ML[nc]|=1<<b;else MH[nc]|=1<<(b-30)}
+      b=BLB[u];if(b>=0){if(b<30)ML[nc]|=1<<b;else MH[nc]|=1<<(b-30)}
+      for(k=NO[u];k<NO[u+1];k++){e=NA[k];if(CMP[e]<0&&(o[e]===v||(!o[e]&&OW[e]===v))){CMP[e]=nc;QU[t++]=e}}}
+    PAR[nc]=nc;nc++}
+  // contested links
+  for(c=0;c<NN;c++){if(o[c]||CMP[c]>=0)continue;
+    ad.length=0;for(k=NO[c];k<NO[c+1];k++){e=CMP[NA[k]];if(e>=0&&ad.indexOf(e)<0)ad.push(e)}
+    if(ad.length<2)continue;
+    for(i=0;i<ad.length;i++)for(j=i+1;j<ad.length;j++){a1=Math.min(ad[i],ad[j]);b1=Math.max(ad[i],ad[j]);
+      for(h=0;h<nl;h++)if(LKA[h]===a1&&LKB[h]===b1)break;
+      if(h<nl)LKN[h]++;else if(nl<LKA.length){LKA[nl]=a1;LKB[nl]=b1;LKN[nl]=1;nl++}}}
+  for(h=0;h<nl;h++)if(LKN[h]>=2)uni(LKA[h],LKB[h]);
+  if(mv){var R1a=-1,R1b=-1,pass,best,bh,g,x,y;
+    for(pass=0;pass<2;pass++){best=0;bh=-1;
+      for(h=0;h<nl;h++){if(LKN[h]!==1)continue;ra=fnd(LKA[h]);rb=fnd(LKB[h]);if(ra===rb)continue;
+        if(pass&&(ra===R1a||rb===R1a||ra===R1b||rb===R1b))continue;
+        x=pc32(ML[ra])+pc32(MH[ra]);y=pc32(ML[rb])+pc32(MH[rb]);
+        g=pc32(ML[ra]|ML[rb])+pc32(MH[ra]|MH[rb])-Math.max(x,y);
+        if(g>best){best=g;bh=h}}
+      if(bh<0)break;
+      R1a=uni(LKA[bh],LKB[bh]);R1b=R1a}}
+  for(i=0;i<nc;i++)if(fnd(i)===i){nb=pc32(ML[i])+pc32(MH[i]);if(nb)L.push(nb)}
   if(VAR)return starTot(L)+.6*starTot(groupScores(o,v));
   return listVal(L)+.6*listVal(groupScores(o,v))}
 function evalFor(o,me){
   var c;dists(o,1,DA);dists(o,2,DB2);
   for(c=0;c<NN;c++)OW[c]=o[c]?0:DA[c]<DB2[c]?1:DB2[c]<DA[c]?2:0;
-  return sideVal(o,me+1)-sideVal(o,2-me)}
+  return sideVal(o,me+1,true)-sideVal(o,2-me,false)}
+// pincer turns against colour u: the enemy's diamond bridges (two touching empty points, both next to the same
+// two enemy groups) that share a group; one stone into each leaves two links the enemy cannot both close.
+function pincers(S,v,add){
+  var o=S.o,u=3-v,c,d,k,e,h,t,n=0,G=new Int16Array(NN).fill(-1),A=[],br=[],i,j,a,b,x,y,cnt=0;
+  for(c=0;c<NN;c++)if(o[c]===u&&G[c]<0){G[c]=n;QU[0]=c;t=1;
+    for(h=0;h<t;h++){var q=QU[h];for(k=NO[q];k<NO[q+1];k++){e=NA[k];if(o[e]===u&&G[e]<0){G[e]=n;QU[t++]=e}}}n++}
+  if(n<3)return;
+  function gs(c){var r=[];for(var k=NO[c];k<NO[c+1];k++){var g=G[NA[k]];if(g>=0&&r.indexOf(g)<0)r.push(g)}return r}
+  for(c=0;c<NN;c++)A.push(o[c]?null:gs(c));
+  for(c=0;c<NN;c++){if(o[c]||A[c].length<2)continue;
+    for(k=NO[c];k<NO[c+1];k++){d=NA[k];if(d<=c||o[d]||A[d].length<2)continue;
+      var cm=A[c].filter(function(g){return A[d].indexOf(g)>=0});
+      for(i=0;i<cm.length;i++)for(j=i+1;j<cm.length;j++)br.push([cm[i],cm[j],c,d])}}
+  for(i=0;i<br.length&&cnt<16;i++)for(j=i+1;j<br.length&&cnt<16;j++){a=br[i];b=br[j];
+    var sh=(a[0]===b[0]||a[0]===b[1]||a[1]===b[0]||a[1]===b[1]),same=(a[0]===b[0]&&a[1]===b[1])||(a[0]===b[1]&&a[1]===b[0]);
+    if(!sh||same)continue;
+    found:for(x=2;x<4;x++)for(y=2;y<4;y++){var p=a[x],q2=b[y];
+      if(p===q2||!canPut(o,p,v))continue;
+      var o1=o.slice();put(o1,p,v,null);
+      if(o1[q2]||!secondOK(o1,p,v,q2))continue;
+      add([p,q2]);cnt++;break found}}}
 function evalS(S){var v=evalFor(S.o,S.p);
   if(TIE===2&&S.fp>=0)v+=S.fp===S.p?.05:-.05;
   return v}
@@ -369,6 +425,7 @@ function genTurns(S,F,ply){
   for(i=0;i<fs.length&&i<F;i++){x=fs[i].x;o=fs[i].o;
     m=secondPts(o,x,v,GB2);
     add([x]);for(j=0;j<m;j++)add([x,GB2[j]])}
+  pincers(S,v,add);
   out.sort(function(a,b){return b.v-a.v});
   return out}
 // negamax over turns: value of S for its player to move

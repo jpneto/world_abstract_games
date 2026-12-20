@@ -506,12 +506,21 @@
     label.textContent = 'Choose:';
     label.style.fontSize = '13px';
     box.appendChild(label);
-    for (const m of options) {
+    // Short labels, or the detailed ones when two options would look the same
+    // (a swap and a push in Pompeii); options that still look the same are numbered.
+    let labels = options.map((m) => cur.engine.describe(m, cur.state));
+    const dup = (list) => list.some((l, i) => list.indexOf(l) !== i);
+    if (dup(labels)) labels = options.map((m, i) => (labels.filter((l) => l === labels[i]).length > 1 ? cur.engine.describeFull(m, cur.state) : labels[i]));
+    if (dup(labels)) {
+      const seen = {};
+      labels = labels.map((l) => (labels.filter((x) => x === l).length > 1 ? l + ' (option ' + (seen[l] = (seen[l] || 0) + 1) + ')' : l));
+    }
+    options.forEach((m, i) => {
       const b = document.createElement('button');
-      b.textContent = cur.engine.describe(m, cur.state);
+      b.textContent = labels[i];
       b.onclick = () => playMove(m);
       box.appendChild(b);
-    }
+    });
   }
 
   function snapshot() {

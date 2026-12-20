@@ -52,7 +52,7 @@ Estimates are in working days. Tick a box when a task is done.
 - [ ] T29 Milestone 1: tic-tac-toe end to end vs AI (0.5)
 - [ ] T30 Milestone 2: checkers (1)
 - [ ] T31 Milestone 3: chess (2)
-- [ ] T32 Run the corpus, fix the most common unsupported keywords (5) — 351 games/variants from 38 zips pass, including dice (Backgammon, Ludo), 3-D boards (3D Chess, Go3D), chain reactions (Atomic), Tafl and 4-player games (see docs/zrf-notes.md); more zips welcome
+- [ ] T32 Run the corpus, fix the most common unsupported keywords (5) — 497 games/variants from 43 zips pass, including dice (Backgammon, Ludo), 3-D boards (3D Chess, Go3D), chain reactions (Atomic), Tafl, 4-player games and sowing games (Kalah, Wari, Endodoi) (see docs/zrf-notes.md); more zips welcome
 - [ ] T37 (optional, large) Axiom plug-in games: a Forth interpreter plus the Axiom vocabulary, so games whose rules are in `*.4th` files can be played (e.g. Square Peg Solitaire) (10+)
 - [ ] T33 Polish (2) — done: new layout (board on the left, side column with logo, credits, working bench, moves and info sections), narrow-window layout, result over the board, drag and drop anywhere, pieces in hand as pictures, keyboard (undo/redo, Esc, ← → review); still to do: clearer loading errors
 
