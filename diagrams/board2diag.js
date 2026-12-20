@@ -213,7 +213,7 @@ function board2diag(boardstr) {
 }
 
 function boardgv2diag(boardstr) {  //jpn note: to use in the WGA website
-	board2diagp(boardstr,"diagrams/");
+	board2diagp(boardstr,"board2diag/");
 }
 
 function board2diagp(boardstr,gifpath) {
@@ -260,6 +260,13 @@ function _b2d_render(rows, gifpath) {
   function cell(r, c) { return (r >= 0 && r < nr && c >= 0 && c < rows[r].length) ? rows[r][c] : null; }
   function kindAt(r, c) { var x = cell(r, c); return x ? _b2d_kind(x.p) : "none"; }
   function solid(r, c) { var k = kindAt(r, c); return k != "none" && k != "hole"; }
+  function open(r, c) {
+    if (r < 0) return !bu;
+    if (r >= nr) return !bd;
+    if (c < 0) return !bl;
+    if (c >= nc) return !br;
+    return solid(r, c);
+  }
   function hasStarNb(r, c) {
     return kindAt(r-1,c-1) == "star" || kindAt(r-1,c+1) == "star" || kindAt(r+1,c-1) == "star" || kindAt(r+1,c+1) == "star";
   }
@@ -285,14 +292,13 @@ function _b2d_render(rows, gifpath) {
     var left  = j == 0 ? !bl : solid(i, j - 1);
     var right = j == rows[i].length - 1 ? (j == nc - 1 ? !br : false) : solid(i, j + 1);
 
-    var hEdge = !up || !down, vEdge = !left || !right;      // this point lies on a border line
-    var hs = "", vs = "";
-    if (left)  hs += "M" + f(x - H) + "," + y + "H" + x;
-    if (right) hs += "M" + x + "," + y + "H" + f(x + H);
-    if (up)    vs += "M" + x + "," + f(y - H) + "V" + y;
-    if (down)  vs += "M" + x + "," + y + "V" + f(y + H);
-    if (hEdge) thick += hs; else thin += hs;
-    if (vEdge) thick += vs; else thin += vs;
+    // a line segment is drawn bold when it is not shared by two squares of the board
+    // (outer edges, and the edges around holes and missing corners)
+    function seg(cond, bold, d) { if (cond) { if (bold) thick += d; else thin += d; } }
+    seg(left,  !(open(i-1,j-1) && open(i-1,j) && open(i+1,j-1) && open(i+1,j)), "M" + f(x - H) + "," + y + "H" + x);
+    seg(right, !(open(i-1,j) && open(i-1,j+1) && open(i+1,j) && open(i+1,j+1)), "M" + x + "," + y + "H" + f(x + H));
+    seg(up,    !(open(i-1,j-1) && open(i,j-1) && open(i-1,j+1) && open(i,j+1)), "M" + x + "," + f(y - H) + "V" + y);
+    seg(down,  !(open(i,j-1) && open(i+1,j-1) && open(i,j+1) && open(i+1,j+1)), "M" + x + "," + y + "V" + f(y + H));
 
     if (starish(i, j)) {
       var dd = [[-1,-1],[-1,1],[1,-1],[1,1]];
@@ -344,13 +350,19 @@ var _b2d_chess = {
   q: "M5 17.2h10v-1.9H5zM6 14.6h8l1.4-7.2-3 3.1L10 5.2l-2.4 5.3-3-3.1zM4.6 6.6a1.1 1.1 0 1 0 0 .01zM10 3.6a1.1 1.1 0 1 0 0 .01zM15.4 6.6a1.1 1.1 0 1 0 0 .01z"
 };
 
+function _b2d_mark(x, y, size, txt) {
+  return __b2d_label(x, y, size, txt, "#1b1b1b").replace("<text ", "<text stroke=\"#ffffff\" stroke-width=\"4\" " +
+         "stroke-linejoin=\"round\" paint-order=\"stroke\" ");
+}
+
 function _b2d_piece(ctx, p, path, x, y) {
   var R = 10.3, s, key, m;
 
   if (_b2d_stones[p]) return __b2d_stone(ctx, x, y, R, p);
 
-  if (_b2d_numbers[p]) return __b2d_stone(ctx, x, y, R, "w") + __b2d_label(x, y, 13, _b2d_numbers[p], "#1b1b1b");
-  if (_b2d_letters[p]) return __b2d_stone(ctx, x, y, R, "w") + __b2d_label(x, y - .8, 14, _b2d_letters[p], "#1b1b1b");
+  // numbers and letters mark empty points: only the label, with a white halo over the lines
+  if (_b2d_numbers[p]) return _b2d_mark(x, y, 14, _b2d_numbers[p]);
+  if (_b2d_letters[p]) return _b2d_mark(x, y - .8, 15, _b2d_letters[p]);
 
   if (_b2d_stars[p]) {
     key = _b2d_stars[p];

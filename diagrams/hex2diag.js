@@ -228,7 +228,7 @@ function hex2diag(boardstr) {
 }
 
 function hexgv2diag(boardstr) {  //jpn note: to use in the WGA website
-	hex2diagp(boardstr,"diagrams/");
+	hex2diagp(boardstr,"hex2diag/");
 }
 
 function hex2diagp(boardstr,gifpath) {
@@ -321,6 +321,11 @@ function _h2d_stack(ctx, cx, cy, slots) {
   return __h2d_stack(ctx, cx, cy + top * t / 2 + 1, w, ry, t, slots, marks);
 }
 
+function _h2d_mark(x, y, size, txt) {
+  return __h2d_label(x, y, size, txt, "#1b1b1b").replace("<text ", "<text stroke=\"#ffffff\" stroke-width=\"4\" " +
+         "stroke-linejoin=\"round\" paint-order=\"stroke\" ");
+}
+
 function _h2d_piece(ctx, c) {
   var p = c.p, x = c.cx, y = c.cy, R = 11.3, key, m, i, s;
 
@@ -330,8 +335,9 @@ function _h2d_piece(ctx, c) {
   if (p == "ptb") return __h2d_stone(ctx, x, y, 4.8, "s");
 
   if (_h2d_stones[p])  return __h2d_stone(ctx, x, y, R, p);
-  if (_h2d_numbers[p]) return __h2d_stone(ctx, x, y, R, "w") + __h2d_label(x, y, 14, _h2d_numbers[p], "#1b1b1b");
-  if (_h2d_letters[p]) return __h2d_stone(ctx, x, y, R, "w") + __h2d_label(x, y - .8, 15, _h2d_letters[p], "#1b1b1b");
+  // numbers and letters mark empty points: only the label, with a white halo over the lines
+  if (_h2d_numbers[p]) return _h2d_mark(x, y, 16, _h2d_numbers[p]);
+  if (_h2d_letters[p]) return _h2d_mark(x, y - .8, 17, _h2d_letters[p]);
   if (_h2d_tri[p])     { key = _h2d_tri[p]; return __h2d_stone(ctx, x, y, R, key) + __h2d_triangle(x, y + .8, 6.2, __h2d_ink(key)); }
 
   // blocked cells
