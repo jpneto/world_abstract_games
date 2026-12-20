@@ -89,7 +89,7 @@
     const mate = await game('(loss-condition (White Black) (checkmated K))', '(White (K a4)) (Black (K b4) (K b3))');
     eq(mate.engine.legalMoves(mate.state).length, 0);
     eq(mate.brief(mate.result()), 'win:Black');
-    eq(mate.result().reason, 'White loses: (checkmated K)');
+    eq(mate.result().reason, 'White: K checkmated');
     // stalemate: no check, but b4 and a3 are both covered
     const stale = await game('(loss-condition (White Black) (checkmated K))', '(White (K a4)) (Black (K b3) (K c4))');
     eq(stale.engine.legalMoves(stale.state).length, 0);

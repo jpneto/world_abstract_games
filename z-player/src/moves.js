@@ -758,8 +758,14 @@ ZRFModule('moves', function (ZRF) {
     const taken = (pos) => state && state.cells[pos] && state.cells[pos].owner !== move.player;
     const captured = takenSquares(move).some(taken);
     let s = k.from < 0 ? name + ' @' + board.name(k.to) : name + ' ' + board.name(k.from) + (captured ? 'x' : '-') + board.name(k.to);
-    const others = move.movements.filter((m) => m !== k && m.from !== m.to).length;
-    if (others) s += ' (+' + others + ')';
+    const extra = move.movements.filter((m) => m !== k && m.from !== m.to);
+    // One other piece of a different kind moving with it is named (castling:
+    // "King e1-g1, Rook h1-f1"); otherwise only counted (Abalone: "(+2)").
+    const extraCell = extra.length === 1 && extra[0].from >= 0 && state ? state.cells[extra[0].from] : null;
+    if (extraCell && extraCell.owner === move.player && extraCell.type !== move.pieceType && !takenSquares(move).includes(extra[0].from)) {
+      const p2 = model.pieces.get(extraCell.type);
+      s += ', ' + ((p2 && p2.notation) || extraCell.type) + ' ' + board.name(extra[0].from) + '-' + board.name(extra[0].to);
+    } else if (extra.length) s += ' (+' + extra.length + ')';
     const last = move.movements[move.movements.length - 1];
     if (last.promote && last.promote !== move.pieceType) s += '=' + last.promote;
     for (const e of move.effects) if (e.kind === 'change-type' && e.pos === k.to) s += '=' + e.type;

@@ -5,7 +5,7 @@ Estimates are in working days. Tick a box when a task is done.
 ## 0 Setup (1.5 d)
 - [x] T01 Static page skeleton: plain scripts, bundled JSZip, upload button and drop zone, works from file:// (0.5)
 - [x] T01b Choose a project name: Z-Player
-- [ ] T02 Collect 10–20 test game zips: tic-tac-toe, checkers, chess, a drop game, a hex game (1)
+- [x] T02 Collect 10–20 test game zips: tic-tac-toe, checkers, chess, a drop game, a hex game (1)
 
 ## 1 Zip loading (2 d)
 - [x] T03 Load the zip with JSZip and find the .zrf file(s) (0.5)
@@ -37,7 +37,7 @@ Estimates are in working days. Tick a box when a task is done.
 - [x] T21 Turn loop, legal move list, highlighting; Human/Computer per player (basic computer for now), forced passes and random players automatic (2)
 - [x] T22 Win/loss/draw conditions: all goals, count-condition, default draws, repetition (2.5)
 - [x] T23 Undo/redo, move list, new game, choose side (1)
-- [ ] T24 Promotion choice UI (0.5)
+- [x] T24 Promotion choice UI (0.5) — a panel of piece pictures over the target square (chess, Shogi promote-or-keep), keys 1–n, Esc
 
 ## 6 AI (5 d)
 - [x] T25 Web Worker created from a Blob (file:// safe), engine rebuilt in the worker; falls back to the page if no worker (1.5)
@@ -49,9 +49,9 @@ Estimates are in working days. Tick a box when a task is done.
 - [ ] T28d Compile ZRF rules to JavaScript functions (new Function) instead of interpreting them: the likely next big speed-up, without a build step
 
 ## 7 Testing & milestones (10.5 d)
-- [ ] T29 Milestone 1: tic-tac-toe end to end vs AI (0.5)
-- [ ] T30 Milestone 2: checkers (1)
-- [ ] T31 Milestone 3: chess (2)
+- [x] T29 Milestone 1: tic-tac-toe end to end vs AI (0.5) — tests/games/tictactoe.zip; medium/hard never lose, hard v hard always draws
+- [x] T30 Milestone 2: checkers (1) — multi-jumps clicked step by step, kings, end of game
+- [x] T31 Milestone 3: chess (2) — castling, en passant, pins, promotion panel, checkmate, stalemate, threefold repetition
 - [ ] T32 Run the corpus, fix the most common unsupported keywords (5) — 497 games/variants from 43 zips pass, including dice (Backgammon, Ludo), 3-D boards (3D Chess, Go3D), chain reactions (Atomic), Tafl, 4-player games and sowing games (Kalah, Wari, Endodoi) (see docs/zrf-notes.md); more zips welcome
 - [ ] T37 (optional, large) Axiom plug-in games: a Forth interpreter plus the Axiom vocabulary, so games whose rules are in `*.4th` files can be played (e.g. Square Peg Solitaire) (10+)
 - [ ] T33 Polish (2) — done: new layout (board on the left, side column with logo, credits, working bench, moves and info sections), narrow-window layout, result over the board, drag and drop anywhere, pieces in hand as pictures, keyboard (undo/redo, Esc, ← → review); still to do: clearer loading errors

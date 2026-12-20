@@ -53,6 +53,9 @@ sections that can be folded away:
 - **Info:** the game's description, history and strategy, the game model and
   the expanded rules.
 
+When a move can promote (chess, Shogi), a panel with a picture of each
+choice opens over the square: click one, or press its number; Esc cancels.
+
 Keys: ← and → step through the moves (Home and End jump to the start and back
 to the game), Ctrl+Z undo, Ctrl+Y redo, Esc cancels a selection. While looking
 at an earlier position the game goes on; a click on the board comes back to it.

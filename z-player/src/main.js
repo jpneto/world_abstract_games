@@ -497,9 +497,87 @@
     render();
   }
 
+  // A promotion: every option moves the same piece between the same squares
+  // and only what it becomes differs (chess: Queen, Rook, Bishop, Knight;
+  // Shogi: promote or not).
+  // What a move leaves on its target square (a promotion may be written as
+  // (add Queen) or as a change-type effect, as in Shogi captures).
+  const resultCache = new WeakMap();
+  function resultType(m) {
+    if (resultCache.has(m)) return resultCache.get(m);
+    const cur = ZRF.current;
+    const k = ZRF.moves.keyMovement(m);
+    let type = null;
+    try { const c = ZRF.game.play(cur.engine, cur.state, m).cells[k.to]; type = c ? c.type : null; } catch (e) { /* ignore */ }
+    resultCache.set(m, type);
+    return type;
+  }
+  function isPromotion(options) {
+    if (options.length < 2 || options.some((m) => m.pass)) return false;
+    const keys = options.map((m) => ZRF.moves.keyMovement(m));
+    if (keys.some((k) => k.from !== keys[0].from || k.to !== keys[0].to)) return false;
+    const types = options.map(resultType);
+    return !types.includes(null) && new Set(types).size === options.length;
+  }
+
+  // The promotion panel: a picture of each choice, over the target square.
+  function showPromotion(options) {
+    const old = document.getElementById('promo');
+    if (old) old.remove();
+    const cur = ZRF.current;
+    if (!options || !isPromotion(options) || cur.review !== null) return false;
+    const key = ZRF.moves.keyMovement(options[0]);
+    const view = cur.view;
+    const owner = options[0].player;
+    const panel = document.createElement('div');
+    panel.id = 'promo';
+    const title = document.createElement('div');
+    title.className = 'title';
+    title.textContent = 'Promote to';
+    panel.appendChild(title);
+    const row = document.createElement('div');
+    row.className = 'row';
+    options.forEach((m, i) => {
+      const type = resultType(m);
+      const piece = cur.model.pieces.get(type);
+      const label = piece ? piece.name.replace(/-/g, ' ') : type;
+      const b = document.createElement('button');
+      b.title = label + ' (' + (i + 1) + ')';
+      b.appendChild(view.pieceIcon(owner, type, 44));
+      const name = document.createElement('span');
+      name.textContent = type === m.pieceType ? 'Keep ' + label : label;
+      b.appendChild(name);
+      b.onclick = (e) => { e.stopPropagation(); playMove(m); };
+      row.appendChild(b);
+    });
+    panel.appendChild(row);
+    const hint = document.createElement('div');
+    hint.className = 'hint';
+    hint.textContent = 'Keys 1–' + options.length + ' · Esc cancels';
+    panel.appendChild(hint);
+    panel.onclick = (e) => e.stopPropagation();
+    const container = $('board');
+    container.appendChild(panel);
+    // Over the target square, kept inside the board area
+    const c = view.centre(key.to);
+    const rect = view.canvas.getBoundingClientRect(), box = container.getBoundingClientRect();
+    const [w, h] = view.worldSize();
+    const x = rect.left - box.left + (c ? c[0] / w * rect.width : rect.width / 2);
+    const y = rect.top - box.top + (c ? c[1] / h * rect.height : rect.height / 2);
+    const pw = panel.offsetWidth, ph = panel.offsetHeight;
+    panel.style.left = Math.max(6, Math.min(box.width - pw - 6, x - pw / 2)) + 'px';
+    panel.style.top = Math.max(6, Math.min(box.height - ph - 6, y - ph / 2)) + 'px';
+    return true;
+  }
+
   function showChoices(options) {
     const box = $('choices');
     box.innerHTML = '';
+    if (showPromotion(options)) {
+      box.textContent = 'Choose the new piece on the board.';
+      box.style.fontSize = '13px';
+      return;
+    }
     if (!options) return;
     const cur = ZRF.current;
     const label = document.createElement('div');
@@ -735,6 +813,7 @@
     else if (ctrl && !e.altKey && (k === 'y' || k === 'Y' || ((k === 'z' || k === 'Z') && e.shiftKey))) redo();
     else if (ctrl || e.altKey) return;
     else if (k === 'Escape') { if (cur.review !== null) reviewAt(Infinity); else cancelSelection(); }
+    else if (/^[1-9]$/.test(k) && cur.choices && isPromotion(cur.choices) && cur.choices[Number(k) - 1]) playMove(cur.choices[Number(k) - 1]);
     else if (k === 'ArrowLeft') reviewStep(-1);
     else if (k === 'ArrowRight') reviewStep(1);
     else if (k === 'Home') reviewAt(-1);
@@ -758,4 +837,15 @@
   });
 
   ZRF.openZip = openZip;
+  // For the test pages: start from a given position.
+  ZRF.page = {
+    setPosition(state) {
+      const cur = ZRF.current;
+      clearTimeout(cur.autoTimer);
+      stopThinking();
+      Object.assign(cur, { state, start: state, history: [], redo: [], moveLog: [], review: null, selected: -1, choices: null,
+        keys: [ZRF.game.positionKey(state)], resultFor: null });
+      refresh();
+    },
+  };
 })(window.ZRF = window.ZRF || {});

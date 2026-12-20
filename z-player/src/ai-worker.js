@@ -471,8 +471,9 @@ ZRFModule('ai', function (ZRF) {
     for (let i = 0; i < Z1.length; i++) { Z1[i] = rnd(); Z2[i] = rnd(); }
     const strHash = (s) => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h | 0; };
     const hasAttributes = [...model.pieces.values()].some((p) => p.attributes.length);
+    let hashSalt = 0;      // the thinking side, so the table keeps scores per side
     function hash(s) {
-      let h1 = Math.imul(s.turn + 1, 0x9E3779B1), h2 = Math.imul(s.turn + 7, 0x85EBCA6B);
+      let h1 = Math.imul(s.turn + 1, 0x9E3779B1) ^ hashSalt, h2 = Math.imul(s.turn + 7, 0x85EBCA6B);
       const cells = s.cells;
       for (let i = 0; i < cells.length; i++) {
         const c = cells[i];
@@ -544,6 +545,7 @@ ZRFModule('ai', function (ZRF) {
     function think(state, options) {
       const opts = Object.assign({}, LEVELS[options.level] || LEVELS.medium, options);
       const me = sideOfTurn(engine.currentTurn(state));
+      hashSalt = strHash('side:' + me);
       const t0 = Date.now();
       const deadline = t0 + opts.timeMs;
       let nodes = 0;
@@ -660,7 +662,10 @@ ZRFModule('ai', function (ZRF) {
 
         const key = hash(s);
         if (!s.partial && ply > 0 && (seen.has(key) || onPath.has(key))) return 0;
-        const entry = tt.get(key);
+        // Scores are from `me`'s point of view, so the table is kept per side:
+        // one search object may think for both sides (computer v computer).
+        const tkey = key;
+        const entry = tt.get(tkey);
         if (entry && entry.depth >= depth) {
           if (entry.flag === 0) return entry.value;
           if (entry.flag === 1 && entry.value >= beta) return entry.value;
@@ -731,7 +736,7 @@ ZRFModule('ai', function (ZRF) {
         }
         if (!searched) return evaluator.evaluate(s, me, mob);   // every move went round in circles
         const flag = best <= a0 ? -1 : best >= b0 ? 1 : 0;
-        tt.set(key, { depth, value: best, flag, best: bestKey });
+        tt.set(tkey, { depth, value: best, flag, best: bestKey });
         return best;
       }
 

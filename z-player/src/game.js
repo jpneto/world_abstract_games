@@ -116,11 +116,11 @@ ZRFModule('game', function (ZRF) {
         const who = c.implicit && state.lastMover ? [state.lastMover.player] : c.players;
         for (const p of who) {
           if (!goal(c.goal, p, ctx)) continue;
-          const text = P.toText(c.goal).replace(/\s+/g, ' ');
-          if (kind === 'win') { outcome.winners.add(p); outcome.reasons.push(p + ' wins: ' + text); }
-          else if (kind === 'loss') { outcome.losers.add(p); outcome.reasons.push(p + ' loses: ' + text); }
-          else if (kind === 'draw') { outcome.draw = true; outcome.reasons.push('draw: ' + text); }
-          else if (kind === 'count') { countResult(state, active, outcome); outcome.reasons.push('counting pieces (' + text + ')'); }
+          const text = explain(c.goal, p, ctx, kind);
+          if (kind === 'win') { outcome.winners.add(p); outcome.reasons.push(text); }
+          else if (kind === 'loss') { outcome.losers.add(p); outcome.reasons.push(text); }
+          else if (kind === 'draw') { outcome.draw = true; outcome.reasons.push(text); }
+          else if (kind === 'count') { countResult(state, active, outcome); }
         }
       }
     }
@@ -128,10 +128,10 @@ ZRFModule('game', function (ZRF) {
     // Defaults from the reference: a repeated position is a draw; a side that
     // cannot move draws (or loses in a one-player game).
     if (!outcome.winners.size && !outcome.losers.size && !outcome.draw) {
-      if (repetition && !mentionsRepetition.length) { outcome.draw = true; outcome.reasons.push('draw: position repeated three times'); }
+      if (repetition && !mentionsRepetition.length) { outcome.draw = true; outcome.reasons.push('the same position came up three times'); }
       else if (stuck && !mentionsStalemate.length && !checkmatedPlayer(ctx)) {
         if (active.length === 1) { outcome.losers.add(turn.player); outcome.reasons.push(turn.player + ' cannot move'); }
-        else { outcome.draw = true; outcome.reasons.push('draw: ' + turn.player + ' cannot move'); }
+        else { outcome.draw = true; outcome.reasons.push(turn.player + ' cannot move'); }
       }
     }
     if (!outcome.winners.size && !outcome.losers.size && !outcome.draw) return null;
@@ -141,7 +141,8 @@ ZRFModule('game', function (ZRF) {
     if (winners.length && !losers.length) losers = active.filter((p) => !winners.includes(p));
     if (losers.length && !winners.length && active.length - losers.length === 1) winners = active.filter((p) => !losers.includes(p));
     const draw = !winners.length && (outcome.draw || !losers.length);
-    return { winners, losers, draw, reason: outcome.reasons.join('; ') };
+    // One reason is enough: "no pieces left" usually also means "no legal move".
+    return { winners, losers, draw, reason: outcome.reasons.filter(Boolean)[0] || '' };
   }
 
   function countResult(state, active, outcome) {
@@ -152,7 +153,7 @@ ZRFModule('game', function (ZRF) {
     const top = active.filter((p) => n[p] === best);
     if (top.length === 1) top.forEach((p) => outcome.winners.add(p));
     else outcome.draw = true;
-    outcome.reasons.push('pieces: ' + active.map((p) => p + ' ' + n[p]).join(', '));
+    outcome.reasons.push('counting pieces: ' + active.map((p) => p + ' ' + n[p]).join(', '));
   }
 
   // Is player `p` checkmated with respect to any (checkmated ...) goal?
@@ -220,6 +221,61 @@ ZRFModule('game', function (ZRF) {
       case 'relative-config': return relativeConfig(args, p, ctx);
     }
     return false;
+  }
+
+  // A short, readable account of why goal `g` holds for player `p`: for an
+  // (or ...) only the branch that is true, e.g. "three in a row",
+  // "Pawn reached the goal", "King checkmated", "no Men left".
+  const NUMBERS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+  const plural = (w, n) => (n === 1 ? w : /s$/.test(w) ? w : /man$/i.test(w) ? w.replace(/man$/i, (m) => m[0] + 'en') : w + 's');
+  const nice = (s) => String(s).replace(/-/g, ' ');
+  function occupantText(o, p) {
+    if (isList(o)) {
+      const h = head(o);
+      if (h === 'opponent') return 'the opponent’s ' + nice(o[1]);
+      if (h === 'any-owner') return 'a ' + nice(o[1]);
+      if (h === 'not') return 'no ' + occupantText(o[1], p);
+    }
+    return nice(o);
+  }
+  function explain(g, p, ctx, kind) {
+    const who = (kind === 'loss' || kind === 'draw') ? p + ': ' : '';
+    const why = explainGoal(g, p, ctx);
+    if (!why) return kind === 'draw' ? 'draw' : '';
+    return /^(the same|nobody|counting)/.test(why) ? why : who + why;
+  }
+  function explainGoal(g, p, ctx) {
+    if (g === 'stalemated') return 'no legal move';
+    if (g === 'repetition') return 'the same position came up three times';
+    if (!isList(g)) return '';
+    const h = head(g);
+    const args = g.slice(1);
+    switch (h) {
+      case 'or': { const b = args.find((x) => goal(x, p, ctx)); return b ? explainGoal(b, p, ctx) : ''; }
+      case 'and': return args.map((x) => explainGoal(x, p, ctx)).filter(Boolean).join(' and ');
+      case 'not': return 'not ' + explainGoal(args[0], p, ctx);
+      case 'captured': return args.map(nice).join('/') + ' captured';
+      case 'checkmated': return args.map(nice).join('/') + ' checkmated';
+      case 'pieces-remaining': {
+        const n = Number(args[0]); const type = args[1] !== undefined ? nice(args[1]) : 'piece';
+        return (NUMBERS[n] || n) + ' ' + plural(type, n) + ' left';
+      }
+      case 'total-piece-count': return Number(args[0]) + ' pieces on the board';
+      case 'absolute-config': {
+        const last = args[args.length - 1];
+        const places = isList(last) && !isOccupant(last) ? last : [last];
+        const what = args.slice(0, -1).map((o) => occupantText(o, p)).join(' or ');
+        return what + ' reached ' + places.map((x) => (ctx.board.zones.has(String(x)) ? 'the ' + nice(x) : x)).join(', ');
+      }
+      case 'relative-config': {
+        const items = args.filter((a) => !(isSym(a) && ctx.board.hasDirection(a)));
+        const dirs = args.filter((a) => isSym(a) && ctx.board.hasDirection(a));
+        const same = items.every((x) => P.toText(x) === P.toText(items[0]));
+        if (same && new Set(dirs.map(String)).size <= 1 && items.length >= 3) return (NUMBERS[items.length] || items.length) + ' in a row';
+        return 'made the pattern ' + items.map((o) => occupantText(o, p)).join('–');
+      }
+    }
+    return P.toText(g).replace(/\s+/g, ' ');
   }
 
   // (piece), (opponent piece), (any-owner piece), (not ...) -> test(cell)

@@ -127,4 +127,24 @@
     const r = g.search.think(s2, { level: 'hard', timeMs: 800, history: [s0, s1] });
     eq(g.engine.describe(r.move, s2) !== 'K b1-a1', true);
   });
+
+  ZRF.test('ai: one search object playing both sides of tic-tac-toe draws', async (eq) => {
+    // Scores in the position table are per side: reusing them for the other
+    // side once made O "see" a win and walk into a loss.
+    const B3 = `(board (grid (start-rectangle 0 0 10 10) (dimensions ("a/b/c" (10 0)) ("3/2/1" (0 10)))
+      (directions (n 0 -1) (e 1 0) (s 0 1) (w -1 0) (ne 1 -1) (nw -1 -1) (se 1 1) (sw -1 1))))`;
+    const parsed = await ZRF.parser.load(`(game (title "t") (players White Black) (turn-order White Black) ${B3} ${TTT})`);
+    const model = ZRF.model.build(parsed, 0);
+    const { board } = ZRF.board.build(model);
+    const engine = ZRF.moves.createEngine(model, board);
+    const g = { engine, search: ZRF.ai.createSearch(engine) };
+    let s = ZRF.game.initialState(model, board);
+    for (let i = 0; i < 9; i++) {
+      if (ZRF.game.result(g.engine, s, 1)) break;
+      const r = g.search.think(s, { level: 'hard', timeMs: 400 });
+      s = ZRF.game.play(g.engine, s, r.move);
+    }
+    const r = ZRF.game.result(g.engine, s, 1);
+    eq(!!r && r.winners.length === 0, true);
+  });
 })();
