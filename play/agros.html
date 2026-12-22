@@ -1,0 +1,668 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Agros</title>
+<meta name="claude:search" content="Agros is an abstract strategy board game of farmers, seeds and fields, played in the browser against another person or the computer at Easy, Medium or Hard level. Click a farmer to harvest (move its whole stack and grow it) or sow (leave a line of seeds) and control the most valuable fields. The page shows the rules, live field values, move history with undo and redo, match links, and a computer-vs-computer simulation tool.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&display=swap">
+<style>
+:root{--bg:#eef0e6;--ink:#1f2a1c;--mute:#5d6a56;--cell:#dfe3cf;--edge:#b9bfa3;--hi:#e0803a;--panel:#fff;--line:#c5cab4;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}}
+:root[data-theme="dark"]{--bg:#161c14;--ink:#e8ecdc;--mute:#9aa68f;--cell:#2a3325;--edge:#3b4733;--panel:#1f271c;--line:#37422f}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100%}
+main{max-width:1080px;margin:0 auto;padding:16px 12px 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.right>.bar:first-child{margin-top:0}
+@media (min-width:860px){.layout{grid-template-columns:minmax(0,600px) minmax(300px,1fr);gap:28px;align-items:start}}
+h1{font:700 2rem/1.1 "Bricolage Grotesque",Georgia,serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+select,button.ctl{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button.ctl:disabled,select:disabled,input:disabled{opacity:.45;cursor:default}
+label.f{color:var(--mute);font-size:.9rem}
+input[type=number]{width:4.5em;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button.ctl.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.ctl.icon{display:inline-flex;align-items:center;justify-content:center;padding:6px 10px}
+button.ctl.icon svg{width:18px;height:18px;fill:currentColor;display:block}
+.navlab{min-width:7.5em;text-align:center;color:var(--mute);font-variant-numeric:tabular-nums}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.pl{background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.pl.on{border-color:var(--hi)}
+.pl b{font:700 1.6rem "Bricolage Grotesque",Georgia,serif}
+.pl small{color:var(--mute)}
+#status{min-height:1.5em;font-weight:600;margin:6px 0}
+#board svg{display:block;width:100%;max-width:600px;margin:0 auto;touch-action:manipulation}
+#board .sl{cursor:pointer}
+#board .sl .pv{opacity:0;transition:opacity .08s}
+#board .sl:hover .pv{opacity:.6}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-top:12px}
+details.sec[open]>summary{margin-bottom:4px}
+#secSetup{margin-top:0}
+textarea{width:100%;box-sizing:border-box;font:13px/1.45 ui-monospace,Menlo,Consolas,monospace;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 8px;resize:vertical;margin-top:4px}
+#explink{width:100%;box-sizing:border-box;font:inherit;font-size:.85rem;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:5px 8px}
+#picbox{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;z-index:9;padding:16px}
+#picbox[hidden]{display:none}
+.pbin{background:var(--panel);border-radius:12px;padding:12px;max-width:min(92vw,640px);text-align:center}
+.pbin img{display:block;width:100%;height:auto;border-radius:6px}
+summary{cursor:pointer;font-weight:600}
+details li{margin:4px 0}
+.legend{color:var(--mute);font-size:.9rem;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<h1 id="gtitle"></h1>
+<p class="sub" id="gsub"></p>
+<div class="layout">
+<div class="left">
+<div id="board"></div>
+<p class="legend" id="legend"></p>
+</div>
+<aside class="right">
+<details id="secSetup" class="sec" open>
+<summary>Setup</summary>
+<div class="bar">
+  <select id="vr" aria-label="Variant"><option value="5" selected>Five farmers each (standard)</option><option value="3">Three farmers each</option><option value="7">Seven farmers each</option></select>
+  <select id="size" aria-label="Board size"><option value="8">8×8 board</option><option value="10" selected>10×10 board</option><option value="12">12×12 board</option></select>
+</div>
+<div class="bar">
+  <select id="mode" aria-label="Opponent"><option value="ai">Play the computer</option><option value="2p">Two players</option></select>
+  <select id="side" aria-label="Your side"></select>
+</div>
+<div class="bar">
+  <select id="level" aria-label="Computer strength"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option></select>
+  <label class="f" title="Maximum thinking time per turn for the Hard level, 1 to 60 seconds">Hard time (s) <input id="hardT" type="number" min="1" max="60" step="1" value="5"></label>
+</div>
+</details>
+<div class="score">
+  <div class="pl" id="p0"><span><span id="n0"></span> <small id="d0"></small></span><b id="s0">0</b></div>
+  <div class="pl" id="p1"><span><span id="n1"></span> <small id="d1"></small></span><b id="s1">0</b></div>
+</div>
+<div id="status" aria-live="polite"></div>
+<div class="bar">
+  <button class="ctl" id="pass" title="The game ends when both players pass one after the other">Pass</button>
+</div>
+<div id="last" class="legend" style="min-height:2.6em;margin:0 0 8px"></div>
+<details id="secMoves" class="sec">
+<summary>Moves</summary>
+<div class="bar">
+  <button class="ctl primary" id="new" title="Ctrl+G">New game</button>
+  <button class="ctl" id="undo" title="Ctrl+Z">Undo</button>
+  <button class="ctl" id="redo" title="Ctrl+Y">Redo</button>
+  <button class="ctl" id="resign">Resign</button>
+</div>
+<div class="bar" id="nav" role="group" aria-label="Game history">
+  <button class="ctl icon" id="nFirst" aria-label="Go to the beginning" title="Go to the beginning (Home)"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="2.5" height="14"/><path d="M19 5v14L8 12z"/></svg></button>
+  <button class="ctl icon" id="nPrev" aria-label="One move back" title="One move back (Left arrow)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14L6 12z"/></svg></button>
+  <span class="navlab" id="nlab" aria-live="polite">Move 0 of 0</span>
+  <button class="ctl icon" id="nNext" aria-label="One move forward" title="One move forward (Right arrow)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg></button>
+  <button class="ctl icon" id="nLast" aria-label="Go to the last move" title="Go to the last move (End)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7z"/><rect x="17.5" y="5" width="2.5" height="14"/></svg></button>
+</div>
+<div class="bar">
+  <label class="f" title="Ctrl+H"><input type="checkbox" id="showHL" checked> Show highlights</label>
+  <label class="f"><input type="checkbox" id="showCO"> Show coordinates</label>
+</div>
+<label class="f" for="mlist">Moves of this match</label>
+<textarea id="mlist" readonly rows="7" spellcheck="false"></textarea>
+<div class="bar">
+  <button class="ctl" id="exp">Export match link</button>
+  <button class="ctl" id="pic" title="Ctrl+P">Board picture</button>
+</div>
+<input id="explink" type="text" readonly aria-label="Match link" placeholder="The match link appears here">
+<div id="expnote" class="legend" style="margin:4px 0 0"></div>
+<p class="legend">Keys: ← → one move, Page Up / Page Down ten moves, Home / End first and last move, Ctrl+Z undo, Ctrl+Y redo, Ctrl+G new game, Ctrl+H highlights, Ctrl+P board picture. Click the page first so it has the keyboard.</p>
+</details>
+<details id="secSim" class="sec">
+<summary>Simulation</summary>
+<div class="bar">
+  <label class="f">Simulation games <input id="simN" type="number" min="10" max="1000" value="10"></label>
+  <label class="f">Random opening moves <input id="simR" type="number" min="0" max="20" value="4"></label>
+  <button class="ctl" id="sim">Simulation</button>
+</div>
+<div id="simout" class="legend" style="white-space:pre-line;margin:0 0 8px"></div>
+</details>
+<details id="secRules" class="sec">
+<summary>Rules</summary>
+<ul id="rules"></ul>
+</details>
+</aside>
+<div id="picbox" hidden><div class="pbin"><img id="picimg" alt="Picture of the board"><p class="legend" id="picnote"></p><button class="ctl" id="picclose">Close</button></div></div>
+</div>
+</main>
+<script>
+// the Hard level's thinking time comes from the "Hard time (s)" box: 1 to 60 seconds (an empty or invalid box means 5)
+function hardSecs(){var e=document.getElementById("hardT"),v=e?parseFloat(e.value):5;if(!isFinite(v))v=5;return Math.max(1,Math.min(60,v))}
+function hardMs(){return hardSecs()*1000-300}   // 0.3 s kept back for drawing the move
+
+(function(){
+/* =====================================================================
+   1. GAME DEFINITION  - Agros rules, square board geometry, placing, harvesting, sowing, fields and scoring
+   2. ENGINE           - alpha-beta search with iterative deepening, field evaluation, simulations
+   3. INTERFACE        - SVG board, click handling, controls
+   Cells c = y*N+x (y=0 is the top row, so row number = N-y). Directions 0-7: E, W, S, N, SE, NW, SW, NE.
+   A state is {ph:phase (0 placing farmers, 1 movement), turn:0 Light Brown 1 Dark Brown, o:owner per cell (0 none, 1 Light, 2 Dark),
+     h:harvest per cell (0 for a seed or an empty cell), n:farmers placed, ps:consecutive passes, tn:turn number,
+     w:winner (-1 none, 0, 1, 2 draw), mk:cells changed by the last move, mv, ev, sc:scores of the position}.
+   Moves: {t:"pl",a} place, {t:"hv",a,d} harvest, {t:"sw",a,d} sow, {t:"ps"} pass. Every move is one history step.
+   No turn limit is needed: seeds never leave the board, every sowing fills at least one more cell and harvests can't
+   exceed the board size, so only passes can go on for ever, and two passes in a row end the game.
+   ===================================================================== */
+var $=function(i){return document.getElementById(i)};
+
+/* ============================ 1. GAME DEFINITION ============================ */
+var N=10,NN=100,NF=5,TO=null,P8=[];
+var DX=[1,-1,0,0,1,-1,-1,1],DY=[0,0,1,-1,1,-1,1,-1];
+(function(){for(var i=0;i<14;i++)P8[i]=Math.pow(8,i)})();   // 8^h: with at most 7 farmers a side, sums of these compare harvests from greatest to smallest
+function setSize(n){   // TO[(c*8+d)*14+k] = the cell k steps from c in direction d, or -1
+  N=n;NN=n*n;TO=new Int16Array(NN*8*14).fill(-1);
+  for(var c=0;c<NN;c++)for(var d=0;d<8;d++)for(var k=0;k<14;k++){var x=c%N+DX[d]*k,y=((c/N)|0)+DY[d]*k;
+    if(x>=0&&y>=0&&x<N&&y<N)TO[(c*8+d)*14+k]=y*N+x}
+}
+setSize(10);
+function to(c,d,k){return TO[(c*8+d)*14+k]}
+var GAME={
+  title:"Agros",
+  subtitle:function(){return "Saïd Galdseid’s game of farmers, seeds and fields (2025), on "+(N===8?"an ":"a ")+N+"×"+N+" board with "+NF+" farmers each. Control the most valuable fields."},
+  // colours from the igGameCenter board: disc, disc edge, inner ring, icon, then the same for the seeds, then the tint of controlled fields (light and dark cells)
+  sides:[{name:"Light Brown",disc:"#c9a266",rim:"#7d571a",ring:"#e6c891",icon:"#6b5330",sd:"#66ab57",srim:"#245f1c",sring:"#92d984",sicon:"#23470f",f:["#accf80","#9cbf73"]},
+         {name:"Dark Brown",disc:"#5a3a24",rim:"#241006",ring:"#a8714c",icon:"#c6a675",sd:"#046304",srim:"#012f01",sring:"#5f9a14",sicon:"#3cb03c",f:["#425430","#496035"]}],
+  rules:[
+  {h:"Pieces and opening",items:[
+    "The game is played on an empty square board: 10×10 is recommended, 8×8 is faster and 12×12 deeper. Each player has five farmers in the standard game, or three or seven (chosen in Setup), and as many seeds of their colour as needed.",
+    "Light Brown starts by placing one farmer on an empty cell. Then the players take turns placing two farmers each, until Dark Brown places the last one alone. With five farmers that is three placing turns each: Light Brown places 1, 2 and 2, and Dark Brown 2, 2 and 1. With three farmers it is 1 and 2 against 2 and 1; with seven, 1, 2, 2 and 2 against 2, 2, 2 and 1. Nobody may pass in the opening.",
+    "A farmer is a stack: the farmer itself on top and any number of its own seeds under it. Its harvest is the number of pieces in the stack, farmer included. A new farmer has a harvest of 1. On this board the number on a farmer is its harvest (no number means 1)."]},
+  {h:"Turns",items:[
+    "Light Brown moves first. On your turn, do one of these:",
+    {t:"Actions:",sub:[
+      "Harvest: move one of your farmers with its whole stack in a straight line, orthogonally or diagonally, exactly as many cells as its harvest. It may pass over your own seeds and farmers but not over the opponent’s, and must land on an empty cell. Then add one seed under it: its harvest grows by one.",
+      "Sow: move one of your farmers in a straight line, orthogonally or diagonally, leaving one of its seeds on the starting cell and one on each following cell, until the farmer lands alone on the cell after the last seed. All those cells must be empty and on the board. A farmer without seeds can’t sow.",
+      "Pass."]},
+    "Seeds on the board never move. The game ends when both players pass one after the other."]},
+  {h:"Fields and scoring",items:[
+    "A field is a group of orthogonally connected empty cells (it may be a single cell).",
+    "A farmer controls a field if it is orthogonally adjacent to it and has a higher harvest than every other farmer adjacent to it. If the players’ highest harvests are equal, compare their next highest adjacent farmers, and so on; if everything is equal, nobody controls the field.",
+    "A field is worth its number of cells times the harvest of the farmer controlling it.",
+    "Half a point goes to the player with the greater harvest when all farmers of both players are compared from greatest to smallest (none if all are equal).",
+    "The higher total wins. Equal totals are a draw."]}],
+  stats:function(s,i){var S=s.sc,left=NF-farmers(s,i).length,F=farmers(s,i),top=0;
+    F.forEach(function(c){top=Math.max(top,s.h[c])});
+    return{big:s.ph?fmt(S.t[i]):"–",text:s.ph?"· highest harvest "+top+(S.b===i?" (+½)":""):"· "+left+" farmer"+(left===1?"":"s")+" to place"}},
+  describe:function(s){return s.ev||""}
+};
+var LET="ABCDEFGHIJKL";
+function fmt(v){return v===.5?"½":v%1?Math.floor(v)+"½":String(v)}
+function cn(c){return LET[c%N]+(N-((c/N)|0))}
+function nm(P){return GAME.sides[P].name}
+function farmers(s,P){var L=[],c;for(c=0;c<NN;c++)if(s.o[c]===P+1&&s.h[c])L.push(c);return L}
+// fields of a position: [{cells, own:0/1/-1, v:value}], and the totals with the half-point bonus
+function score(s){
+  var seen=new Uint8Array(NN),fs=[],c,i,d,j,t=[0,0],k=[0,0],b;
+  for(c=0;c<NN;c++){
+    if(s.h[c])k[s.o[c]-1]+=P8[s.h[c]];
+    if(s.o[c]||seen[c])continue;
+    var q=[c],adj={},K=[0,0],top=[0,0];seen[c]=1;
+    for(i=0;i<q.length;i++)for(d=0;d<4;d++){j=to(q[i],d,1);if(j<0)continue;
+      if(!s.o[j]){if(!seen[j]){seen[j]=1;q.push(j)}}
+      else if(s.h[j]&&!adj[j]){adj[j]=1;K[s.o[j]-1]+=P8[s.h[j]];top[s.o[j]-1]=Math.max(top[s.o[j]-1],s.h[j])}}
+    var own=K[0]>K[1]?0:K[1]>K[0]?1:-1,v=own<0?0:q.length*top[own];
+    if(own>=0)t[own]+=v;
+    fs.push({cells:q,own:own,v:v});
+  }
+  b=k[0]>k[1]?0:k[1]>k[0]?1:-1;if(b>=0)t[b]+=.5;
+  return{fs:fs,t:t,b:b};
+}
+function newState(){var s={ph:0,turn:0,o:new Uint8Array(NN),h:new Uint8Array(NN),n:0,ps:0,tn:1,w:-1,mk:null,mv:null,ev:""};s.sc=score(s);return s}
+function cp(s){return{ph:s.ph,turn:s.turn,o:s.o,h:s.h,n:s.n,ps:0,tn:s.tn,w:-1,mk:null,mv:null,ev:"",sc:s.sc}}
+function canHarvest(s,a,d){var h=s.h[a],k,t;for(k=1;k<=h;k++){t=to(a,d,k);if(t<0||s.o[t]===2-s.turn)return false}return !s.o[t]}
+function canSow(s,a,d){var h=s.h[a],k,t;if(h<2)return false;for(k=1;k<h;k++){t=to(a,d,k);if(t<0||s.o[t])return false}return true}
+// apply move m to state s; returns the new state
+function apply(s,m){
+  var n=cp(s),P=s.turn,p=P+1,h=s.h[m.a],b,k;n.mv=m;
+  if(m.t==="ps"){n.ps=s.ps+1;n.turn=1-P;n.tn++;n.ev=nm(P)+" passed.";
+    if(n.ps>=2){var T=n.sc.t;n.w=T[0]>T[1]?0:T[1]>T[0]?1:2;
+      n.ev+=" Both players passed: the game ends "+fmt(T[0])+" to "+fmt(T[1])+(n.w===2?", a draw.":" and "+nm(n.w)+" wins.")}
+    return n}
+  n.o=s.o.slice();n.h=s.h.slice();
+  if(m.t==="pl"){n.o[m.a]=p;n.h[m.a]=1;n.n++;n.mk={to:m.a};n.ev=nm(P)+" placed a farmer at "+cn(m.a)+".";
+    if(n.n>=2*NF){n.ph=1;n.turn=0;n.ev+=" All farmers are placed: "+nm(0)+" moves first."}else n.turn=((n.n+1)>>1)&1;   // 1, 2, 2, …, 2, 1
+    if(n.turn!==P)n.tn++}
+  else{n.turn=1-P;n.tn++;n.o[m.a]=0;n.h[m.a]=0;
+    if(m.t==="hv"){b=to(m.a,m.d,h);n.o[b]=p;n.h[b]=h+1;n.mk={from:m.a,to:b};n.ev=nm(P)+" harvested "+cn(m.a)+"–"+cn(b)+": harvest "+(h+1)+"."}
+    else{b=to(m.a,m.d,h-1);n.mk={to:b,sd:[]};for(k=0;k<h-1;k++){var c=to(m.a,m.d,k);n.o[c]=p;n.mk.sd.push(c)}
+      n.o[b]=p;n.h[b]=1;n.ev=nm(P)+" sowed "+cn(m.a)+"–"+cn(b)+", leaving "+(h-1)+" seed"+(h===2?"":"s")+"."}}
+  n.sc=score(n);
+  return n;
+}
+function gen(s){   // all legal moves
+  var out=[],c,d;if(s.w>=0)return out;
+  if(!s.ph){for(c=0;c<NN;c++)if(!s.o[c])out.push({t:"pl",a:c});return out}
+  for(c=0;c<NN;c++)if(s.h[c]&&s.o[c]===s.turn+1)for(d=0;d<8;d++){if(canHarvest(s,c,d))out.push({t:"hv",a:c,d:d});if(canSow(s,c,d))out.push({t:"sw",a:c,d:d})}
+  out.push({t:"ps"});return out;
+}
+function legal(s,m){return gen(s).some(function(g){return same(g,m)})}
+function same(a,b){return a.t===b.t&&a.a===b.a&&a.d===b.d}
+
+/* ================================ 2. ENGINE ================================ */
+// The search plays on one shared board: SO owner, SH harvest, FC[p] the cells of side p's farmers.
+// A search move is farmer index*16 + direction*2 + (1 for sowing); PASS is passing.
+var SO,SH,FC=[new Int16Array(7),new Int16Array(7)],PASS=200,NOM=255,TOUT={},DL=0,NODES=0;
+var WIN=100000;   // a finished game is worth WIN + the margin
+// evaluation weights, tuned by self-play: contested fields, harvest, legal harvest moves of a farmer, a stuck farmer, having the move
+var W={con:.3,sq:1,mob:45,stuck:80,tempo:6};
+var VS,VA,QU=new Int16Array(144),VN=0,ANo=new Int32Array(144);
+var ZA,ZB,TTn=1<<18,Tk=new Int32Array(TTn),Tv=new Float64Array(TTn),Td=new Int8Array(TTn),Tf=new Uint8Array(TTn),Tm=new Uint8Array(TTn),KA=0,KB=0,zN=0;
+function zkey(c,p,h){return(c*2+p)*14+h}
+function load(s){var c,i=[0,0];SO=s.o.slice();SH=s.h.slice();VS=new Int32Array(NN);
+  if(zN!==NN){zN=NN;ZA=new Int32Array(NN*28);ZB=new Int32Array(NN*28);for(c=0;c<NN*28;c++){ZA[c]=(Math.random()*4294967296)|0;ZB[c]=(Math.random()*4294967296)|0}}
+  Tk.fill(0);Td.fill(-1);KA=KB=0;ANo.fill(0);VN=0;
+  for(c=0;c<NN;c++)if(SO[c]){var z=zkey(c,SO[c]-1,SH[c]);KA^=ZA[z];KB^=ZB[z];if(SH[c])FC[SO[c]-1][i[SO[c]-1]++]=c}}
+function tog(c,p,h){var z=zkey(c,p,h);KA^=ZA[z];KB^=ZB[z]}
+function doMove(p,m){   // returns the farmer's old cell
+  var i=m>>4,d=(m>>1)&7,a=FC[p][i],h=SH[a],k,b,c;tog(a,p,h);SO[a]=0;SH[a]=0;
+  if(m&1){for(k=0;k<h-1;k++){c=TO[(a*8+d)*14+k];SO[c]=p+1;tog(c,p,0)}b=TO[(a*8+d)*14+h-1];h=1}
+  else{b=TO[(a*8+d)*14+h];h++}
+  SO[b]=p+1;SH[b]=h;tog(b,p,h);FC[p][i]=b;return a}
+function undoMove(p,m,a,h){
+  var i=m>>4,d=(m>>1)&7,k,b=FC[p][i],c;tog(b,p,SH[b]);SO[b]=0;SH[b]=0;
+  if(m&1)for(k=0;k<h-1;k++){c=TO[(a*8+d)*14+k];SO[c]=0;tog(c,p,0)}
+  SO[a]=p+1;SH[a]=h;tog(a,p,h);FC[p][i]=a}
+var FT=[0,0],FB=[0,0],FR=[0,0];   // field totals per side, contested part of them, bonus keys
+function fields(){   // flood fill of all fields
+  var c,i,n,d,j,q=QU;VN++;FT[0]=FT[1]=FB[0]=FB[1]=FR[0]=FR[1]=0;
+  for(c=0;c<NN;c++){
+    if(SH[c])FR[SO[c]-1]+=P8[SH[c]];
+    if(SO[c]||VS[c]===VN)continue;
+    var k0=0,k1=0,t0=0,t1=0;q[0]=c;n=1;VS[c]=VN;FID++;
+    for(i=0;i<n;i++){var b=q[i]*112;for(d=0;d<4;d++){j=TO[b+d*14+1];if(j<0)continue;
+      if(!SO[j]){if(VS[j]!==VN){VS[j]=VN;q[n++]=j}}
+      else{var h=SH[j];if(h&&ANo[j]!==FID){ANo[j]=FID;if(SO[j]===1){k0+=P8[h];if(h>t0)t0=h}else{k1+=P8[h];if(h>t1)t1=h}}}}}
+    if(k0>k1){FT[0]+=n*t0;if(k1)FB[0]+=n*t0}else if(k1>k0){FT[1]+=n*t1;if(k0)FB[1]+=n*t1}
+  }}
+var FID=0;
+function final0(){fields();return FT[0]-FT[1]+(FR[0]>FR[1]?.5:FR[1]>FR[0]?-.5:0)}   // final margin of side 0
+function ev(p){   // static value for side p, who is to move
+  var v=final0(),q,i,d,k,t,h,b;
+  v-=(1-W.con)*(FB[0]-FB[1]);   // a field the opponent also touches counts for less
+  for(q=0;q<2;q++){var x=0,F=FC[q],opp=2-q;
+    for(i=0;i<NF;i++){b=F[i]*8;h=SH[F[i]];var m=0;
+      for(d=0;d<8;d++){var B=(b+d)*14;
+        for(k=1;k<=h;k++){t=TO[B+k];if(t<0||SO[t]===opp)break}
+        if(k>h&&!SO[t])m++}
+      x+=W.sq*h+(m?W.mob*m:-W.stuck)}
+    v+=q?-x:x}
+  return(p?-v:v)+W.tempo;
+}
+function genS(p,out){   // search moves of side p, harvests and sowings (no pass); returns their number
+  var n=0,i,d,k,t,F=FC[p],opp=2-p;
+  for(i=0;i<NF;i++){var a=F[i],h=SH[a];
+    for(d=0;d<8;d++){var B=(a*8+d)*14,cl=true;
+      for(k=1;k<=h;k++){t=TO[B+k];if(t<0||SO[t]===opp)break;
+        if(cl&&k===h-1&&!SO[t])out[n++]=i*16+d*2+1;
+        if(SO[t])cl=false}
+      if(k>h&&!SO[t])out[n++]=i*16+d*2}}
+  return n}
+var MB=[],SB=[],HI=[null,null],KL=[];
+(function(){for(var i=0;i<64;i++){MB[i]=new Uint8Array(130);SB[i]=new Float64Array(130);KL[i]=NOM}})();
+// side p to move, ps = 1 if the other side has just passed
+function search(p,ps,depth,al,be,ply){
+  if((++NODES&255)===0&&Date.now()>DL)throw TOUT;
+  if(ps){   // passing now ends the game: at least that much is certain, unless it loses
+    var f=final0();if(p)f=-f;
+    if(f>0)return WIN+f;
+  }
+  if(depth<=0||ply>60)return ev(p);
+  var ix=(KA^(p?0x5bd1e995:0)^(ps?0x1b873593:0))&(TTn-1),lk=KB^(p?77:0)^(ps?991:0),tm=NOM,a0=al,v;
+  if(Tk[ix]===lk&&Td[ix]>=0){tm=Tm[ix];if(Td[ix]>=depth){v=Tv[ix];if(Tf[ix]===0||(Tf[ix]===1&&v>=be)||(Tf[ix]===2&&v<=al))return v}}
+  var M=MB[ply],S=SB[ply],n=genS(p,M),i,j,best=-1e9,bm=PASS,H=HI[p],kl=KL[ply];
+  for(i=0;i<n;i++){var m=M[i];S[i]=m===tm?1e15:m===kl?1e14:H[FC[p][m>>4]*16+(m&15)]}
+  M[n]=PASS;S[n]=tm===PASS?1e15:kl===PASS?1e14:-1;n++;
+  for(i=0;i<n;i++){
+    var bi=i;for(j=i+1;j<n;j++)if(S[j]>S[bi])bi=j;
+    m=M[bi];var sc=S[bi];M[bi]=M[i];S[bi]=S[i];M[i]=m;S[i]=sc;
+    if(m===PASS){
+      if(ps){v=final0();if(p)v=-v;v=v>0?WIN+v:v<0?-WIN+v:0}
+      else v=-search(1-p,1,depth-1,-be,-al,ply+1)}
+    else{var h=SH[FC[p][m>>4]],a=doMove(p,m);
+      if(i===0||depth<2)v=-search(1-p,0,depth-1,-be,-al,ply+1);
+      else{var r=depth>=3&&i>=8?1:0;   // late moves first one ply shallower
+        v=-search(1-p,0,depth-1-r,-al-.01,-al,ply+1);
+        if(v>al&&(r||v<be))v=-search(1-p,0,depth-1,-be,-al,ply+1)}
+      undoMove(p,m,a,h)}
+    if(v>best){best=v;bm=m;if(v>al){al=v;if(v>=be){KL[ply]=m;if(m!==PASS)H[FC[p][m>>4]*16+(m&15)]+=depth*depth;break}}}
+  }
+  Tk[ix]=lk;Td[ix]=depth;Tv[ix]=best;Tm[ix]=bm;Tf[ix]=best>=be?1:best<=a0?2:0;
+  return best;
+}
+// best move for the side to move: at most maxD plies and ms milliseconds; noise = random points added to every root move
+function think(s,maxD,ms,noise){
+  load(s);DL=Date.now()+ms;NODES=0;
+  HI[0]=new Float64Array(NN*16);HI[1]=new Float64Array(NN*16);KL.fill(NOM);
+  var p=s.turn,M=new Uint8Array(130),n=genS(p,M),R=[],i,D,done=0;M[n++]=PASS;
+  for(i=0;i<n;i++)R.push({m:M[i],v:0,z:M[i]===PASS?0:Math.random()*noise});
+  var sO=SO.slice(),sH=SH.slice(),f0=FC[0].slice(),f1=FC[1].slice(),ka=KA,kb=KB,best=R[0];
+  try{
+    for(D=1;D<=maxD;D++){
+      var al=-1e9,bb=null;
+      for(i=0;i<n;i++){var r=R[i],v,m=r.m;
+        if(m===PASS){if(s.ps){v=final0();if(p)v=-v;v=v>0?WIN+v:v<0?-WIN+v:0}else v=-search(1-p,1,D-1,-1e9,-(al-r.z),1)}
+        else{var h=SH[FC[p][m>>4]],a=doMove(p,m);v=-search(1-p,0,D-1,-1e9,-(al-r.z),1);undoMove(p,m,a,h)}
+        r.v=v+r.z;if(r.v>al){al=r.v;bb=r;best=r}   // a move that beats the previous best of this depth may be used even if time runs out
+      }
+      best=bb;done=D;R.splice(R.indexOf(bb),1);R.sort(function(a,b){return b.v-a.v});R.unshift(bb);
+      if(Math.abs(al)>WIN/2)break;   // the result is known
+    }
+  }catch(e){if(e!==TOUT)throw e;SO=sO;SH=sH;FC[0].set(f0);FC[1].set(f1);KA=ka;KB=kb}
+  think.depth=done;
+  return best.m===PASS?{t:"ps"}:{t:best.m&1?"sw":"hv",a:FC[p][best.m>>4],d:(best.m>>1)&7};
+}
+var OW={own:.6,edge:.5,opp:.3};
+function placeMove(s,noise){   // opening: spread the own farmers out, off the edge, not too close to the opponent's
+  var best=-1e9,pick=null,P=s.turn;
+  gen(s).forEach(function(m){var x=m.a%N,y=(m.a/N)|0,own=9,opp=9,c,D;
+    for(c=0;c<NN;c++)if(s.o[c]){D=Math.max(Math.abs(c%N-x),Math.abs(((c/N)|0)-y));if(s.o[c]===P+1)own=Math.min(own,D);else opp=Math.min(opp,D)}
+    var v=OW.own*Math.min(own,4)+OW.edge*Math.min(x,y,N-1-x,N-1-y,3)+OW.opp*Math.min(opp,3)+Math.random()*noise;
+    if(v>best){best=v;pick=m}});
+  return pick}
+function aiMove(s){
+  if(s.w>=0)return null;
+  var lv=+$("level").value,m=!s.ph?placeMove(s,lv===1?6:1):lv===1?think(s,1,500,70):lv===2?think(s,3,2700,1):think(s,40,hardMs(),0);
+  return{m:m,ns:apply(s,m)};
+}
+
+var sim=null,LOCK=["vr","size","mode","side","level","hardT","new","undo","redo","pass","simN","simR","nFirst","nPrev","nNext","nLast"];
+function runSim(){   // computer vs computer, to look for first/second-player advantage
+  if(sim){sim.stop=true;return}
+  var CAP=20000,me=sim={stop:false},TOTALG=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
+      done=0,w=[0,0,0],un=0,g=newState(),plies=0,lvName=$("level").options[$("level").selectedIndex].text,nms=GAME.sides.map(function(x){return x.name});
+  LOCK.forEach(function(i){$(i).disabled=true});
+  $("sim").textContent="Stop simulation";
+  $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTALG;
+  function finish(stopped){
+    sim=null;$("sim").textContent="Simulation";
+    ["vr","size","mode","new","simN","simR"].forEach(function(i){$(i).disabled=false});
+    $("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";
+    var mg=done?(196*Math.sqrt((w[0]/done)*(1-w[0]/done)/done)).toFixed(1):"0";
+    var pc=function(n){return done?(100*n/done).toFixed(1)+"%":"n/a"};
+    $("simout").textContent=(stopped?"Stopped after ":"")+done+" games"+" ("+N+"×"+N+", "+NF+" farmers each) at "+lvName+" level (computer vs computer), first "+RND+" farmer placements random.\n"+
+      "First player ("+nms[0]+") won "+pc(w[0])+" ("+w[0]+" games, margin ±"+mg+" points at 95% confidence). Second player ("+nms[1]+") won "+pc(w[1])+" ("+w[1]+" games)."+(w[2]?" Draws: "+w[2]+".":"")+(un?" Unfinished: "+un+".":"");
+    render();
+  }
+  function stepSim(){
+    if(me.stop){finish(true);return}
+    var t0=Date.now(),m,ms;
+    while(Date.now()-t0<40){
+      if(g.w>=0||plies>=CAP){
+        if(g.w>=0)w[g.w]++;else un++;
+        done++;g=newState();plies=0;
+        if(done>=TOTALG){finish(false);return}
+        continue;
+      }
+      if(plies<RND&&g.ph===0){ms=gen(g);var mm=ms[Math.floor(Math.random()*ms.length)];m={m:mm,ns:apply(g,mm)}}
+      else m=aiMove(g);
+      if(!m){g.w=2;continue}
+      g=m.ns;plies++;
+    }
+    $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTALG;
+    setTimeout(stepSim,0);
+  }
+  stepSim();
+}
+
+/* =============================== 3. INTERFACE =============================== */
+var hist,redo=[],view=null,over,busy,note="",sel=-1;   // view: null = live position, otherwise the index being reviewed
+function cur(){return hist[hist.length-1]}
+function line(){return hist.concat(redo.slice().reverse())}
+function browsing(){return view!==null}
+function shown(){return view===null?cur():line()[view]}
+function goto(k){
+  if(busy||sim)return;
+  var n=hist.length-1+redo.length;k=Math.max(0,Math.min(n,k));
+  view=k===hist.length-1?null:k;note="";sel=-1;render();
+}
+function unlock(dir){
+  var Ln=line(),k=view,j;
+  if($("mode").value==="ai"){
+    j=k;while(j>=0&&j<Ln.length&&Ln[j].w<0&&Ln[j].turn!==+$("side").value)j+=dir;
+    if(j>=0&&j<Ln.length)k=j;
+  }
+  hist=Ln.slice(0,k+1);redo=Ln.slice(k+1).reverse();view=null;note="";sel=-1;over=false;render();maybeAI();
+}
+function humanTurn(){return $("mode").value==="2p"||cur().turn===+$("side").value}
+var GREEN="#fff7c2",GOLD="#ffc400",FRAME="#3a663a",CELL=["#84a760","#769656"],LINE="#5b3514";
+function start(){
+  NF=+$("vr").value;setSize(+$("size").value);
+  $("gsub").textContent=GAME.subtitle();
+  hist=[newState()];redo=[];view=null;note="";sel=-1;$("level").disabled=$("hardT").disabled=$("side").disabled=$("mode").value==="2p";over=false;busy=false;
+  render();maybeAI();
+}
+var ICON={farmer:"M-.469 .319C-.489 .316 -.492 .314 -.490 .302C-.488 .294 -.489 .288 -.493 .284C-.505 .268 -.502 .258 -.485 .258C-.470 .258 -.463 .255 -.455 .247C-.451 .242 -.448 .241 -.443 .239C-.435 .236 -.432 .234 -.427 .227C-.424 .222 -.422 .221 -.417 .219C-.408 .216 -.406 .214 -.400 .208C-.396 .205 -.390 .201 -.386 .198C-.381 .196 -.375 .192 -.371 .189C-.368 .186 -.362 .181 -.357 .178C-.352 .174 -.347 .170 -.346 .169C-.340 .162 -.335 .162 -.307 .164C-.297 .165 -.296 .164 -.296 .153C-.297 .139 -.298 .138 -.311 .136C-.345 .130 -.358 .102 -.327 .099C-.308 .097 -.306 .095 -.312 .084C-.315 .078 -.321 .061 -.321 .056C-.321 .046 -.306 .045 -.293 .055C-.290 .057 -.285 .060 -.282 .062C-.268 .070 -.266 .077 -.277 .092C-.283 .100 -.283 .102 -.285 .113C-.287 .133 -.287 .134 -.275 .136C-.256 .139 -.244 .124 -.254 .109C-.260 .099 -.259 .093 -.252 .084C-.246 .076 -.246 .073 -.252 .067C-.264 .056 -.261 .032 -.249 .037C-.246 .038 -.240 .040 -.236 .042C-.220 .046 -.214 .056 -.211 .078C-.210 .090 -.208 .094 -.202 .098L-.199 .101L-.198 .113C-.198 .127 -.197 .129 -.193 .126C-.187 .123 -.187 .112 -.194 .104C-.200 .096 -.199 .075 -.192 .065C-.189 .060 -.189 .060 -.190 .054C-.191 .051 -.192 .046 -.193 .044C-.194 .037 -.193 .032 -.186 .025C-.184 .022 -.180 .017 -.179 .015C-.177 .013 -.170 .005 -.163 -.003C-.155 -.010 -.148 -.019 -.145 -.022C-.143 -.026 -.139 -.031 -.136 -.034C-.133 -.037 -.130 -.041 -.128 -.044C-.126 -.047 -.122 -.051 -.118 -.053C-.096 -.068 -.104 -.086 -.129 -.077C-.158 -.066 -.205 -.101 -.213 -.139C-.216 -.152 -.226 -.152 -.237 -.139C-.244 -.132 -.245 -.132 -.272 -.128C-.285 -.127 -.329 -.129 -.335 -.131C-.350 -.137 -.343 -.160 -.324 -.169C-.318 -.172 -.308 -.177 -.302 -.180C-.297 -.183 -.289 -.186 -.285 -.188C-.279 -.189 -.275 -.191 -.271 -.195C-.266 -.199 -.262 -.201 -.257 -.203C-.245 -.206 -.243 -.212 -.246 -.228L-.248 -.234L-.243 -.242C-.241 -.247 -.238 -.254 -.237 -.258C-.234 -.270 -.226 -.280 -.217 -.284C-.214 -.285 -.209 -.288 -.204 -.291C-.199 -.294 -.195 -.296 -.191 -.297C-.187 -.298 -.181 -.299 -.177 -.300C-.173 -.301 -.164 -.304 -.156 -.307C-.139 -.314 -.118 -.318 -.095 -.319C-.078 -.319 -.079 -.320 -.055 -.304C-.033 -.289 -.032 -.288 -.029 -.275C-.026 -.261 -.021 -.260 -.003 -.273C.005 -.279 .009 -.280 .025 -.282C.034 -.282 .047 -.284 .055 -.285C.094 -.290 .106 -.285 .100 -.264C.096 -.253 .092 -.250 .080 -.248C.069 -.246 .067 -.245 .061 -.237C.054 -.229 .054 -.229 .040 -.227C.017 -.225 .012 -.219 .009 -.194C.008 -.183 .010 -.179 .016 -.172C.024 -.163 .025 -.158 .019 -.143C.015 -.131 .013 -.127 .007 -.117C.004 -.111 .001 -.104 -.000 -.100C-.002 -.096 -.004 -.091 -.006 -.089C-.008 -.087 -.011 -.083 -.012 -.080C-.023 -.062 -.040 -.061 -.049 -.079C-.054 -.090 -.062 -.094 -.066 -.088C-.068 -.084 -.066 -.080 -.057 -.072C-.051 -.067 -.040 -.052 -.036 -.044C-.031 -.033 -.019 -.030 -.014 -.037C-.012 -.040 -.004 -.066 -.001 -.079C.000 -.086 .002 -.088 .005 -.092C.007 -.094 .010 -.099 .012 -.103C.014 -.107 .016 -.111 .018 -.113C.019 -.114 .021 -.117 .023 -.120C.025 -.122 .028 -.127 .031 -.130C.035 -.135 .037 -.138 .040 -.145C.048 -.165 .051 -.168 .068 -.168C.073 -.168 .082 -.168 .089 -.169C.095 -.169 .104 -.169 .111 -.169C.120 -.168 .126 -.167 .143 -.162C.147 -.161 .154 -.159 .158 -.159C.171 -.157 .189 -.148 .199 -.138C.202 -.134 .208 -.129 .212 -.127C.216 -.125 .220 -.121 .222 -.119C.224 -.117 .228 -.114 .231 -.111C.235 -.109 .243 -.100 .250 -.093C.256 -.086 .265 -.077 .269 -.073C.278 -.064 .288 -.051 .296 -.036C.300 -.031 .306 -.020 .311 -.013C.325 .008 .327 .013 .328 .030C.329 .037 .329 .037 .325 .044C.320 .054 .321 .055 .327 .061C.333 .066 .339 .075 .351 .100C.355 .108 .356 .112 .359 .126C.361 .135 .363 .146 .365 .151C.369 .166 .372 .190 .373 .212C.374 .225 .373 .229 .368 .237C.366 .240 .363 .247 .361 .253C.352 .278 .350 .280 .333 .279C.299 .276 .291 .278 .280 .289C.271 .297 .261 .303 .251 .305C.247 .305 .244 .307 .240 .310C.232 .317 .227 .318 .218 .316C.214 .315 .209 .313 .206 .313C.200 .311 .187 .312 .177 .313C.173 .314 .166 .315 .162 .315C.158 .315 .147 .316 .137 .317C.121 .318 .116 .318 .105 .317C.095 .316 .086 .316 .067 .317C.054 .317 .042 .318 .040 .317C.039 .317 .033 .317 .028 .318L.017 .319L.013 .317C.010 .315 .006 .312 .003 .309C-.013 .293 -.022 .293 -.025 .309C-.027 .323 -.049 .319 -.071 .301C-.078 .295 -.086 .296 -.097 .305C-.108 .312 -.112 .312 -.123 .302C-.125 .299 -.130 .296 -.133 .294C-.154 .284 -.165 .252 -.152 .238C-.145 .229 -.145 .225 -.156 .213L-.162 .207L-.162 .198C-.162 .186 -.166 .182 -.169 .192C-.174 .204 -.186 .203 -.196 .189C-.199 .185 -.203 .181 -.207 .178C-.210 .175 -.215 .171 -.217 .168C-.225 .156 -.229 .154 -.234 .159C-.239 .164 -.240 .170 -.238 .181C-.236 .201 -.242 .213 -.257 .218C-.268 .221 -.270 .222 -.274 .229C-.278 .237 -.281 .238 -.293 .239C-.306 .241 -.308 .242 -.312 .250C-.316 .259 -.318 .260 -.330 .261C-.342 .261 -.344 .263 -.349 .271C-.354 .277 -.356 .278 -.370 .279C-.383 .279 -.388 .281 -.394 .289C-.400 .297 -.404 .298 -.418 .299C-.432 .300 -.434 .301 -.439 .310C-.445 .319 -.450 .321 -.469 .319ZM.030 .233C.033 .232 .034 .227 .031 .225C.026 .221 .018 .223 .017 .228C.015 .234 .022 .237 .030 .233ZM-.118 .228C-.113 .226 -.105 .209 -.108 .206C-.112 .201 -.119 .205 -.124 .217C-.129 .229 -.127 .232 -.118 .228ZM.065 .213C.069 .211 .070 .206 .066 .204C.059 .201 .050 .209 .056 .213C.059 .215 .061 .215 .065 .213ZM-.042 .200C-.040 .199 -.037 .196 -.034 .192C-.030 .185 -.027 .183 -.021 .182C-.015 .181 -.010 .178 -.007 .174C-.005 .172 -.003 .169 -.002 .167C-.001 .166 .003 .163 .007 .161C.011 .159 .016 .156 .021 .151C.025 .147 .030 .143 .033 .142C.035 .141 .039 .138 .040 .137C.043 .134 .044 .132 .046 .124C.046 .122 .047 .121 .050 .120C.052 .120 .058 .119 .063 .118C.071 .116 .078 .115 .082 .115C.084 .115 .083 .112 .079 .110C.064 .101 .063 .088 .076 .082C.089 .077 .091 .074 .084 .065C.078 .057 .077 .048 .081 .042C.086 .034 .089 .018 .086 .007C.086 .004 .084 -.003 .083 -.011C.081 -.018 .079 -.027 .078 -.031C.077 -.035 .075 -.042 .074 -.048C.071 -.064 .068 -.067 .065 -.058C.061 -.046 .062 -.026 .067 -.011C.068 -.006 .070 .003 .071 .013C.074 .035 .073 .038 .070 .042C.065 .049 .064 .052 .064 .067L.065 .081L.062 .083C.060 .084 .057 .086 .056 .088C.051 .091 .050 .095 .048 .108L.046 .119L.042 .121C.027 .126 .017 .121 .006 .103C-.000 .093 -.004 .089 -.008 .086C-.013 .082 -.031 .064 -.043 .051C-.057 .034 -.060 .036 -.062 .061C-.063 .080 -.064 .082 -.079 .086C-.082 .086 -.085 .088 -.091 .094C-.095 .098 -.101 .103 -.104 .105C-.107 .106 -.110 .109 -.113 .112C-.119 .120 -.121 .121 -.132 .121L-.141 .121L-.141 .130L-.141 .138L-.135 .141C-.129 .144 -.115 .157 -.111 .164C-.108 .169 -.105 .180 -.104 .189C-.103 .204 -.102 .204 -.082 .201C-.072 .199 -.071 .199 -.057 .202C-.052 .203 -.047 .203 -.042 .200ZM-.141 .162C-.141 .159 -.142 .153 -.142 .148L-.143 .140L-.147 .138C-.163 .132 -.165 .154 -.150 .163C-.141 .168 -.140 .168 -.141 .162ZM.146 .163C.165 .158 .168 .146 .151 .138C.140 .132 .133 .137 .130 .155C.129 .168 .129 .168 .146 .163ZM.190 .140C.191 .139 .196 .135 .201 .131C.205 .127 .211 .120 .215 .117C.224 .108 .225 .108 .241 .105C.259 .102 .265 .098 .263 .090C.262 .085 .258 .084 .244 .084C.223 .084 .217 .074 .228 .056C.235 .043 .235 .039 .229 .025L.224 .017L.224 -.002C.223 -.021 .222 -.026 .219 -.026C.216 -.026 .215 -.023 .214 -.012C.214 -.006 .213 .001 .212 .004C.210 .014 .211 .025 .214 .042C.219 .066 .218 .074 .206 .085C.200 .091 .196 .100 .193 .111C.192 .117 .191 .120 .184 .130C.178 .139 .181 .145 .190 .140ZM.307 .079C.314 .072 .310 .064 .300 .064C.283 .064 .273 .075 .284 .081C.290 .084 .303 .083 .307 .079ZM-.170 .077C-.167 .075 -.168 .071 -.172 .068C-.176 .065 -.181 .064 -.183 .066C-.187 .071 -.177 .079 -.170 .077ZM-.194 -.155C-.188 -.157 -.187 -.160 -.193 -.162C-.200 -.164 -.209 -.159 -.209 -.154C-.209 -.152 -.202 -.152 -.194 -.155ZM.479 -.286C.447 -.290 .446 -.293 .477 -.293L.501 -.293L.501 -.288L.501 -.284L.497 -.284C.494 -.284 .486 -.285 .479 -.286Z",seed:"M.309 .362C.299 .358 .300 .339 .311 .323C.314 .319 .317 .312 .319 .306C.321 .301 .324 .294 .325 .291C.327 .288 .330 .282 .331 .278C.333 .272 .338 .261 .342 .253C.344 .251 .348 .242 .351 .233C.358 .215 .360 .211 .361 .211C.361 .211 .363 .208 .365 .204C.368 .198 .371 .194 .375 .195C.376 .195 .377 .195 .378 .195C.380 .195 .377 .213 .374 .223C.372 .229 .369 .238 .368 .244C.367 .251 .365 .257 .363 .262C.360 .266 .356 .276 .354 .283C.351 .291 .348 .299 .347 .302C.345 .304 .342 .313 .340 .321C.335 .336 .328 .350 .321 .360C.318 .363 .314 .364 .309 .362ZM.045 .337C.039 .335 .033 .328 .031 .320C.026 .304 .030 .191 .037 .160C.043 .130 .044 .123 .045 .093C.046 .066 .046 .062 .055 .013C.056 .006 .058 -.007 .058 -.015C.063 -.064 .063 -.064 .071 -.085C.076 -.097 .077 -.103 .080 -.119C.082 -.135 .088 -.151 .092 -.151C.100 -.151 .098 -.106 .088 -.034C.085 -.014 .082 .016 .081 .045C.080 .057 .079 .075 .077 .085C.073 .118 .073 .127 .071 .160C.071 .178 .070 .201 .069 .211C.068 .221 .068 .250 .068 .276C.068 .337 .066 .344 .045 .337ZM-.281 .325C-.287 .319 -.288 .312 -.290 .279C-.292 .249 -.287 .182 -.282 .175C-.275 .164 -.272 .179 -.270 .240C-.269 .255 -.268 .274 -.267 .282C-.267 .290 -.266 .300 -.265 .304C-.264 .319 -.274 .333 -.281 .325ZM.381 .306C.372 .302 .373 .284 .383 .271C.386 .267 .391 .260 .394 .257C.402 .245 .403 .244 .419 .243C.427 .243 .439 .242 .445 .240C.471 .235 .481 .240 .472 .254C.470 .256 .467 .262 .464 .267C.460 .276 .460 .276 .450 .280C.445 .283 .439 .287 .436 .289C.429 .296 .427 .297 .414 .299C.407 .301 .399 .302 .397 .303C.390 .306 .384 .307 .381 .306ZM-.335 .302C-.340 .300 -.346 .298 -.349 .297C-.354 .295 -.375 .279 -.381 .272C-.398 .253 -.398 .221 -.381 .221C-.365 .221 -.328 .249 -.313 .271C-.297 .295 -.309 .312 -.335 .302ZM-.240 .301C-.255 .288 -.243 .257 -.214 .238C-.171 .209 -.147 .219 -.170 .258C-.181 .277 -.198 .293 -.209 .296C-.213 .297 -.219 .300 -.223 .301C-.233 .305 -.236 .305 -.240 .301ZM.296 .294C.294 .293 .290 .290 .287 .288C.284 .285 .279 .281 .276 .278C.269 .273 .261 .260 .257 .252C.251 .238 .255 .202 .263 .198C.281 .188 .333 .252 .326 .274C.321 .289 .307 .299 .296 .294ZM.411 .217C.397 .206 .405 .183 .426 .170C.429 .168 .435 .164 .438 .161C.446 .155 .448 .153 .460 .152C.467 .151 .471 .149 .478 .146C.498 .135 .506 .147 .495 .171C.488 .185 .487 .186 .477 .192C.473 .195 .465 .200 .462 .204C.453 .212 .447 .215 .432 .218C.416 .221 .415 .221 .411 .217ZM-.329 .212C-.333 .211 -.338 .208 -.342 .205C-.346 .202 -.353 .198 -.357 .195C-.389 .175 -.396 .112 -.365 .128C-.339 .142 -.338 .142 -.326 .155C-.319 .161 -.313 .169 -.312 .171C-.310 .174 -.307 .180 -.304 .185C-.290 .208 -.302 .221 -.329 .212ZM-.244 .212C-.255 .203 -.252 .178 -.237 .159C-.216 .133 -.214 .132 -.200 .130C-.194 .130 -.188 .129 -.185 .129C-.169 .126 -.165 .156 -.179 .171C-.182 .174 -.186 .180 -.188 .183C-.190 .186 -.195 .190 -.199 .193C-.202 .195 -.209 .200 -.212 .204C-.225 .214 -.237 .218 -.244 .212ZM.341 .211C.339 .211 .335 .207 .332 .204C.329 .201 .323 .196 .319 .193C.310 .187 .308 .185 .302 .172L.298 .163L.298 .143C.298 .116 .301 .109 .315 .109C.324 .109 .330 .113 .337 .124C.340 .129 .345 .135 .347 .138C.370 .162 .364 .222 .341 .211ZM.382 .186C.381 .182 .385 .169 .389 .168C.394 .166 .396 .180 .391 .185C.388 .189 .383 .189 .382 .186ZM.395 .154C.387 .150 .380 .106 .385 .089C.389 .074 .410 .045 .421 .039C.425 .037 .430 .034 .434 .032C.455 .019 .465 .041 .457 .080C.453 .097 .452 .100 .445 .108C.442 .112 .438 .116 .436 .118C.435 .120 .430 .124 .426 .127C.422 .131 .416 .136 .413 .140C.405 .152 .399 .157 .395 .154ZM-.281 .150C-.282 .149 -.284 .145 -.286 .142C-.287 .138 -.291 .133 -.294 .129C-.316 .100 -.314 .069 -.287 .035C-.273 .019 -.266 .017 -.257 .031C-.239 .059 -.238 .099 -.254 .121C-.257 .125 -.263 .133 -.267 .138C-.275 .150 -.277 .152 -.278 .152C-.278 .152 -.280 .151 -.281 .150ZM.108 .143C.095 .136 .100 .112 .120 .085C.132 .069 .134 .067 .142 .065C.146 .064 .152 .061 .156 .059C.161 .056 .175 .050 .178 .050C.179 .050 .182 .049 .186 .047C.204 .039 .228 .035 .234 .040C.240 .045 .238 .065 .230 .076C.225 .083 .206 .101 .200 .105C.197 .107 .192 .111 .189 .114C.183 .121 .164 .130 .147 .134C.144 .135 .137 .137 .131 .139C.118 .144 .113 .145 .108 .143ZM.007 .138C-.014 .133 -.039 .122 -.047 .116C-.050 .113 -.055 .108 -.059 .105C-.075 .093 -.091 .067 -.092 .049C-.096 .014 -.081 .014 -.022 .050C.025 .079 .047 .148 .007 .138ZM-.490 .044C-.513 .034 -.488 -.017 -.462 -.013C-.430 -.008 -.448 .039 -.484 .045C-.486 .045 -.489 .045 -.490 .044ZM.116 .025C.104 .009 .122 -.037 .144 -.045C.148 -.047 .153 -.050 .158 -.055C.167 -.062 .171 -.065 .182 -.067C.186 -.068 .196 -.072 .203 -.076C.246 -.097 .266 -.059 .228 -.028C.224 -.024 .218 -.019 .215 -.015C.212 -.012 .206 -.008 .202 -.005C.198 -.003 .192 .001 .189 .005C.180 .013 .175 .015 .153 .019C.144 .021 .134 .024 .130 .025C.122 .028 .119 .028 .116 .025ZM.020 .021C.018 .020 .012 .019 .006 .018C-.008 .015 -.013 .013 -.020 .007C-.023 .004 -.029 .000 -.033 -.002C-.045 -.009 -.055 -.021 -.065 -.038C-.079 -.061 -.078 -.059 -.078 -.072C-.078 -.095 -.068 -.105 -.054 -.096C-.052 -.094 -.047 -.091 -.044 -.089C-.041 -.087 -.035 -.084 -.031 -.083C-.023 -.081 -.019 -.078 -.004 -.067C.012 -.056 .018 -.048 .035 -.020C.052 .007 .043 .030 .020 .021ZM-.342 -.038C-.366 -.051 -.370 -.089 -.348 -.098C-.339 -.101 -.316 -.074 -.316 -.060C-.316 -.043 -.330 -.032 -.342 -.038ZM.125 -.091C.113 -.105 .124 -.143 .143 -.156C.147 -.159 .153 -.164 .157 -.168C.161 -.174 .165 -.177 .170 -.179C.175 -.181 .181 -.185 .185 -.189C.190 -.194 .194 -.197 .197 -.197C.225 -.201 .241 -.203 .245 -.201C.260 -.196 .249 -.160 .226 -.137C.222 -.133 .216 -.127 .213 -.124C.209 -.119 .206 -.117 .200 -.115C.196 -.114 .188 -.110 .183 -.106C.171 -.099 .170 -.098 .158 -.096C.153 -.095 .146 -.092 .143 -.091C.134 -.087 .128 -.087 .125 -.091ZM.029 -.097C.018 -.100 .014 -.101 .003 -.109C-.001 -.111 -.008 -.115 -.011 -.117C-.023 -.125 -.033 -.138 -.043 -.157L-.052 -.174L-.052 -.187C-.052 -.215 -.038 -.224 -.019 -.209C-.014 -.205 -.009 -.202 -.004 -.200C.016 -.194 .048 -.162 .055 -.141C.067 -.108 .056 -.090 .029 -.097ZM-.471 -.119C-.486 -.125 -.475 -.162 -.457 -.170C-.439 -.178 -.426 -.171 -.426 -.155C-.426 -.136 -.456 -.113 -.471 -.119ZM-.341 -.177C-.362 -.185 -.366 -.213 -.349 -.232C-.335 -.247 -.312 -.225 -.314 -.198C-.314 -.183 -.328 -.172 -.341 -.177ZM.091 -.181C.089 -.182 .085 -.185 .083 -.188C.081 -.191 .076 -.197 .073 -.202C.053 -.228 .054 -.258 .076 -.292C.082 -.300 .088 -.311 .091 -.316C.093 -.322 .101 -.334 .107 -.344L.118 -.363L.131 -.342L.143 -.322L.144 -.310C.144 -.302 .145 -.296 .148 -.289C.157 -.265 .156 -.245 .145 -.229C.143 -.227 .140 -.221 .137 -.217C.135 -.212 .131 -.207 .127 -.204C.124 -.201 .119 -.196 .116 -.192C.108 -.181 .099 -.177 .091 -.181Z"};   // traced from the pieces shown on the rules page
+function seed(x,y,P){var S=GAME.sides[P];
+  return'<g transform="translate('+x+' '+y+')" pointer-events="none"><circle r=".4" fill="'+S.sd+'" stroke="'+S.srim+'" stroke-width=".035"/><circle r=".325" fill="none" stroke="'+S.sring+'" stroke-width=".014"/><use href="#iS" transform="translate(0 -.005) scale(.5)" fill="'+S.sicon+'"/></g>'}
+function farmer(x,y,P,h){var S=GAME.sides[P],g='<g transform="translate('+x+' '+y+')" pointer-events="none">';
+  if(h>1)g+='<circle r=".455" fill="'+S.sd+'" stroke="'+S.srim+'" stroke-width=".03"/>';   // seeds under the farmer
+  g+='<circle r=".4" fill="'+S.disc+'" stroke="'+S.rim+'" stroke-width=".035"/><circle r=".325" fill="none" stroke="'+S.ring+'" stroke-width=".016"/><use href="#iF" transform="translate(0 -.01) scale('+(P?.53:-.53)+' .53)" fill="'+S.icon+'"/>';
+  return g+'</g>'}
+function badge(x,y,P,h){var S=GAME.sides[P];   // the harvest, shown from 2 up
+  return h<2?"":'<g transform="translate('+(x+.3)+' '+(y+.3)+')" pointer-events="none"><circle r=".19" fill="'+S.sd+'" stroke="'+S.srim+'" stroke-width=".025"/><text y=".01" font-size="'+(h>9?.24:.29)+'" font-weight="700" font-family="system-ui,sans-serif" text-anchor="middle" dominant-baseline="central" fill="'+(P?"#fff":"#14300a")+'">'+h+'</text></g>'}
+function targets(s,a){   // what the farmer at a can do: target cell -> move
+  var T={},d;for(d=0;d<8;d++){if(canHarvest(s,a,d))T[to(a,d,s.h[a])]={t:"hv",a:a,d:d};if(canSow(s,a,d))T[to(a,d,s.h[a]-1)]={t:"sw",a:a,d:d}}return T}
+function render(){
+  var br=browsing(),s=shown(),sd=GAME.sides,h=[],P=s.turn,i,k,x,y,nT=hist.length-1+redo.length,kk=br?view:hist.length-1,lock=busy||!!sim,HL=$("showHL").checked,M=.62,V=N+2*M;
+  over=s.w>=0;
+  var canAct=!br&&!over&&humanTurn()&&!busy&&!sim;
+  if(!canAct||s.o[sel]!==P+1||!s.h[sel])sel=-1;
+  var T=sel>=0?targets(s,sel):{},mk=s.mk;
+  function X(c){return c%N+.5}function Y(c){return((c/N)|0)+.5}
+  h.push('<svg viewBox="'+(-M)+' '+(-M)+' '+V+' '+V+'" role="img" aria-label="Agros board">');
+  h.push('<defs><path id="iF" fill-rule="evenodd" d="'+ICON.farmer+'"/><path id="iS" fill-rule="evenodd" d="'+ICON.seed+'"/></defs>');
+  h.push('<rect x="'+(-M)+'" y="'+(-M)+'" width="'+V+'" height="'+V+'" rx=".12" fill="'+FRAME+'" pointer-events="none"/>');
+  // cells, tinted where a player controls the field
+  var own=new Int8Array(NN).fill(-1);
+  if(HL&&s.ph)s.sc.fs.forEach(function(f){f.cells.forEach(function(c){own[c]=f.own})});
+  for(i=0;i<NN;i++){x=i%N;y=(i/N)|0;k=(x+y)%2;
+    h.push('<rect x="'+x+'" y="'+y+'" width="1.005" height="1.005" fill="'+(own[i]<0?CELL[k]:sd[own[i]].f[k])+'" pointer-events="none"/>')}
+  h.push('<rect x="0" y="0" width="'+N+'" height="'+N+'" fill="none" stroke="#1d331d" stroke-width=".04" pointer-events="none"/>');
+  if($("showCO").checked){var lab=function(x,y,t){h.push('<text x="'+x+'" y="'+y+'" font-size=".32" font-family="system-ui,sans-serif" text-anchor="middle" dominant-baseline="central" fill="#c4dcae" pointer-events="none">'+t+'</text>')};
+    for(k=0;k<N;k++){lab(k+.5,-.31,LET[k]);lab(k+.5,N+.31,LET[k]);lab(-.31,k+.5,N-k);lab(N+.31,k+.5,N-k)}}
+  // field borders and values
+  if(HL&&s.ph)s.sc.fs.forEach(function(f){if(f.own<0)return;
+    var inF={},p=[],best=-1e9,bc=f.cells[0],mx=0,my=0;f.cells.forEach(function(c){inF[c]=1;mx+=X(c)/f.cells.length;my+=Y(c)/f.cells.length});
+    f.cells.forEach(function(c){var x=c%N,y=(c/N)|0,nb=0;
+      [[1,0,"M"+(x+1)+" "+y+"v1"],[-1,0,"M"+x+" "+y+"v1"],[0,1,"M"+x+" "+(y+1)+"h1"],[0,-1,"M"+x+" "+y+"h1"]].forEach(function(e){
+        var a=x+e[0],b=y+e[1];if(a>=0&&b>=0&&a<N&&b<N&&inF[b*N+a])nb++;else p.push(e[2])});
+      var v=nb*.8-Math.abs(x+.5-mx)-Math.abs(y+.5-my)-(T[c]||(mk&&mk.from===c)?20:0);if(v>best){best=v;bc=c}});
+    h.push('<path d="'+p.join("")+'" stroke="'+LINE+'" stroke-width=".05" stroke-linecap="square" fill="none" pointer-events="none"/>');
+    h.push('<text x="'+X(bc)+'" y="'+(Y(bc)+.02)+'" font-size="'+(f.v>99?.42:.46)+'" font-weight="700" font-family="system-ui,sans-serif" text-anchor="middle" dominant-baseline="central" fill="'+(f.own?"#b5d88e":"#6b4a2a")+'" pointer-events="none">'+f.v+'</text>')});
+  // pieces
+  for(i=0;i<NN;i++)if(s.o[i])h.push(s.h[i]?farmer(X(i),Y(i),s.o[i]-1,s.h[i]):seed(X(i),Y(i),s.o[i]-1));
+  if(HL){
+    var ring=function(c,r,col,w,dash){h.push('<circle cx="'+X(c)+'" cy="'+Y(c)+'" r="'+r+'" fill="none" stroke="'+col+'" stroke-width="'+w+'"'+(dash?' stroke-dasharray="'+dash+'"':'')+' pointer-events="none"/>')};
+    if(mk){ring(mk.to,.465,GOLD,.06);if(mk.from!==undefined)ring(mk.from,.14,GOLD,.06);if(mk.sd)mk.sd.forEach(function(c){ring(c,.425,GOLD,.045)})}
+    if(sel>=0)ring(sel,.465,GREEN,.075);
+    for(i in T)if(T[i].t==="hv")h.push('<circle cx="'+X(+i)+'" cy="'+Y(+i)+'" r=".17" fill="'+sd[P].disc+'" stroke="'+GREEN+'" stroke-width=".05" pointer-events="none"/>');
+      else h.push('<rect x="'+(X(+i)-.14)+'" y="'+(Y(+i)-.14)+'" width=".28" height=".28" transform="rotate(45 '+X(+i)+' '+Y(+i)+')" fill="'+sd[P].sd+'" stroke="'+GREEN+'" stroke-width=".05" pointer-events="none"/>');
+  }
+  for(i=0;i<NN;i++)if(s.h[i]>1)h.push(badge(X(i),Y(i),s.o[i]-1,s.h[i]));
+  // click targets, with a preview of the move under the pointer
+  for(i=0;i<NN;i++){var pv="",m=T[i];
+    if(canAct&&!s.ph&&!s.o[i])pv=farmer(X(i),Y(i),P,1);
+    else if(m){if(m.t==="hv")pv=farmer(X(i),Y(i),P,s.h[sel]+1)+badge(X(i),Y(i),P,s.h[sel]+1);
+      else{pv=farmer(X(i),Y(i),P,1);for(k=1;k<s.h[sel]-1;k++){var c=to(sel,m.d,k);pv+=seed(X(c),Y(c),P)}}}
+    h.push('<g class="sl" data-i="'+i+'">'+(pv?'<g class="pv">'+pv+'</g>':'')+'<rect x="'+i%N+'" y="'+((i/N)|0)+'" width="1" height="1" fill="#000" fill-opacity="0"/></g>')}
+  h.push('</svg>');
+  $("board").innerHTML=h.join("");
+  var st;
+  for(i=0;i<2;i++){var t=GAME.stats(s,i);$("s"+i).textContent=t.big;$("d"+i).textContent=t.text;
+    $("p"+i).className="pl"+(!over&&P===i?" on":"")}
+  if(br)st="Reviewing history (move "+kk+" of "+nT+"): the board is locked. Press Undo or Redo to play on from here.";
+  else if(over)st=s.w===2?"Game over: draw.":"Game over: "+nm(s.w)+" wins.";
+  else if(!humanTurn())st=nm(P)+" to move (computer "+(busy?"thinking…":"playing")+")";
+  else if(!s.ph)st=nm(P)+": place a farmer ("+(farmers(s,P).length+1)+" of "+NF+").";
+  else if(sel>=0)st=nm(P)+": farmer "+cn(sel)+" selected (harvest "+s.h[sel]+")."+(Object.keys(T).length?" Choose where it goes.":" It can’t move now.");
+  else st=nm(P)+" to move: select a farmer"+(s.ps?", or pass to end the game.":gen(s).length>1?", or pass.":": none can move, so you have to pass.");
+  $("status").textContent=st;
+  $("last").textContent=(GAME.describe(s)+" "+note).trim();
+  $("legend").textContent=!s.ph?"Opening: click an empty cell to place a farmer. Light Brown places one, then both place two at a time, and Dark Brown places the last one.":
+    "Click a farmer to select it, then a target: a round dot is a harvest (the whole stack moves and grows by one), a diamond is a sowing (seeds are left along the way). The number on a farmer is its harvest. Outlined areas are the fields each player controls now, light for Light Brown and dark for Dark Brown, with their value. Gold rings mark the last move.";
+  $("undo").disabled=lock||!(br||hist.length>=2);
+  $("redo").disabled=lock||!(br||redo.length);
+  $("pass").disabled=!canAct||!s.ph;
+  $("nFirst").disabled=$("nPrev").disabled=lock||kk<=0;
+  $("nNext").disabled=$("nLast").disabled=lock||kk>=nT;
+  $("nlab").textContent="Move "+kk+" of "+nT;
+  $("resign").disabled=lock||br||over;
+  var ml=moveList();if($("mlist").value!==ml){$("mlist").value=ml;$("mlist").scrollTop=1e6}
+}
+function play(m){hist.push(apply(cur(),m));redo=[];note="";sel=-1;render();maybeAI()}
+function click(i){
+  if(over||busy||sim||browsing()||!humanTurn())return;
+  var s=cur(),T;note="";
+  if(!s.ph){if(!s.o[i]){play({t:"pl",a:i});return}note="Farmers are placed on empty cells."}
+  else if(sel>=0&&(T=targets(s,sel))[i]){play(T[i]);return}
+  else if(s.o[i]===s.turn+1&&s.h[i])sel=sel===i?-1:i;
+  else if(sel>=0){var q=s.h[sel];
+    note="The farmer at "+cn(sel)+" can’t go to "+cn(i)+". It harvests exactly "+q+" cell"+(q===1?"":"s")+" away, not over the opponent’s pieces, onto an empty cell"+(q>1?", or sows "+(q-1)+" cell"+(q===2?"":"s")+" away if the whole way is empty.":".")}
+  else if(s.o[i])note=s.h[i]?"That farmer belongs to the opponent.":"Seeds don’t move: select a farmer.";
+  render();
+}
+function maybeAI(){
+  if(over||sim||$("mode").value!=="ai"||cur().turn===+$("side").value)return;
+  busy=true;render();
+  setTimeout(function(){
+    var m=aiMove(cur());busy=false;hist.push(m.ns);redo=[];render();maybeAI();
+  },cur().ph?60:350);
+}
+document.title=GAME.title;$("gtitle").textContent=GAME.title;
+function li(x){return"<li>"+(typeof x==="string"?x:x.t+"<ul>"+x.sub.map(li).join("")+"</ul>")+"</li>"}
+$("rules").innerHTML=GAME.rules.map(function(sec){return"<li><b>"+sec.h+"</b><ul>"+sec.items.map(li).join("")+"</ul></li>"}).join("");
+$("side").innerHTML=GAME.sides.map(function(x,i){return'<option value="'+i+'">You are '+x.name+(i?" (second)":" (first)")+'</option>'}).join("");
+for(var i=0;i<2;i++)$("n"+i).textContent=GAME.sides[i].name;
+$("board").onclick=function(e){var t=e.target.closest("[data-i]");if(t)click(+t.getAttribute("data-i"))};
+$("new").onclick=start;$("sim").onclick=runSim;$("showHL").onchange=render;
+$("pass").onclick=function(){if(over||busy||sim||browsing()||!humanTurn()||!cur().ph)return;play({t:"ps"})};
+$("mode").onchange=$("side").onchange=$("vr").onchange=$("size").onchange=start;
+function aiSide(){return $("mode").value==="ai"&&cur().turn!==+$("side").value}
+$("redo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(1);return}
+  if(!redo.length)return;
+  hist.push(redo.pop());
+  while(redo.length&&aiSide())hist.push(redo.pop());
+  note="";sel=-1;render();
+};
+$("undo").onclick=function(){
+  if(busy||sim)return;
+  if(browsing()){unlock(-1);return}
+  if(hist.length<2)return;
+  redo.push(hist.pop());
+  while(hist.length>1&&aiSide())redo.push(hist.pop());
+  over=false;note="";sel=-1;render();maybeAI();
+};
+$("resign").onclick=function(){
+  if(busy||sim||browsing()||over)return;
+  var s=cur();sel=-1;hist.push(resign(s,$("mode").value==="ai"?+$("side").value:s.turn));redo=[];note="";render();
+};
+function resign(s,R){var n=cp(s);n.w=1-R;n.mv={t:"rs",a:R};n.mk=s.mk;n.ev=nm(R)+" resigned: "+nm(1-R)+" wins.";return n}
+/* ---- match record: move list, link export and import ---- */
+var GAMEFILE="agros.html";   // exported links point at the game page itself: agros.html#v1-...
+// match code: v<variant>, then the board size (0, 1 or 2 in the size menu), then the moves: a code letter, a cell in two base-36 digits, a direction
+function b2(n){return(n<36?"0":"")+n.toString(36)}
+function enc(m){return m.t==="pl"?"P"+b2(m.a):m.t==="hv"?"H"+b2(m.a)+m.d:m.t==="sw"?"S"+b2(m.a)+m.d:m.t==="ps"?"E":"R"+m.a}
+function dec(str){var out=[],re=/P([0-9a-z]{2})|([HS])([0-9a-z]{2})([0-7])|(E)|R([01])/y,m,at=0;
+  while(at<str.length){re.lastIndex=at;m=re.exec(str);if(!m)return null;at=re.lastIndex;
+    out.push(m[1]?{t:"pl",a:parseInt(m[1],36)}:m[2]?{t:m[2]==="H"?"hv":"sw",a:parseInt(m[3],36),d:+m[4]}:m[5]?{t:"ps"}:{t:"rs",a:+m[6]})}
+  return out}
+function matchCode(){var z=$("size").selectedIndex,v="v"+($("vr").selectedIndex+1);
+  return v+(hist.length>1||z!==1?"-"+z+hist.slice(1).map(function(s){return enc(s.mv)}).join(""):"")}
+// the moves of the match so far, one line per turn: A1-A4 (4) is a harvest to a harvest of 4, A1>A3 a sowing
+function moveList(){
+  var L=[],ln="",hd=0,i;
+  for(i=1;i<hist.length;i++){var ps=hist[i-1],s=hist[i],m=s.mv,txt=m.t==="pl"?cn(m.a):m.t==="hv"?cn(m.a)+"-"+cn(s.mk.to)+" ("+s.h[s.mk.to]+")":m.t==="sw"?cn(m.a)+">"+cn(s.mk.to):m.t==="ps"?"pass":nm(m.a)+" resigns";
+    if(ps.tn!==hd){if(ln)L.push(ln);ln=ps.tn+". "+nm(ps.turn)+": "+txt;hd=ps.tn}else ln+=", "+txt}
+  if(ln)L.push(ln);
+  var e=cur();if(e.w>=0)L.push((e.mv.t==="rs"?"":fmt(e.sc.t[0])+" to "+fmt(e.sc.t[1])+". ")+(e.w===2?"Draw.":nm(e.w)+" wins."));
+  return L.join("\n");
+}
+// rebuild a match from a code like "v2-1P4a..."; returns false if it can't be read
+function loadMatch(code){
+  var mv=/^v(\d+)(?:-([A-Za-z0-9]*))?$/.exec(code||""),b,k;if(!mv||sim)return false;b=mv[2]||"";
+  $("vr").selectedIndex=Math.max(0,Math.min($("vr").options.length-1,+mv[1]-1));
+  $("size").selectedIndex=/^[0-2]/.test(b)?+b[0]:1;
+  if(b.length>1&&$("mode").value==="ai")$("mode").value="2p";   // a replayed match continues as a two-player game
+  start();if(b.length<2)return true;
+  var acts=/^[0-2]/.test(b)?dec(b.slice(1)):null;if(!acts){note="The match in the link could not be read.";render();return true}
+  for(k=0;k<acts.length;k++){var s=cur(),m=acts[k];
+    if(m.t==="rs"&&s.w<0){hist.push(resign(s,m.a));break}
+    if(!legal(s,m)){note="The link’s match stops at move "+k+": the next move is not legal.";break}
+    hist.push(apply(s,m))}
+  redo=[];view=null;sel=-1;over=cur().w>=0;render();return true;
+}
+function readLink(){   // #v2-..., or ?v=2&m=... when the page is opened directly
+  var h=(location.hash||"").replace(/^#/,""),q=new URLSearchParams(location.search||""),code=null;
+  if(/^v\d+/.test(h))code=h;else if(q.get("v"))code="v"+q.get("v")+(q.get("m")?"-"+q.get("m"):"");
+  return code?loadMatch(code):false;
+}
+$("exp").onclick=function(){
+  var link=GAMEFILE+"#"+matchCode();$("explink").value=link;$("explink").select();
+  var done=function(){$("expnote").textContent="Link copied. Open the game page with it to replay this match as a two-player game."},
+      fail=function(){$("expnote").textContent="Copy the link above (it is selected). Open the game page with it to replay this match as a two-player game."};
+  try{navigator.clipboard.writeText(link).then(done,fail)}catch(e){fail()}
+};
+
+/* ---- board picture (WebP) ---- */
+var DLP=null;try{DLP=window.claude&&window.claude.use?window.claude.use("downloads").catch(function(){return null}):null}catch(e){DLP=null}
+function picture(){
+  var svg=$("board").querySelector("svg");if(!svg)return;
+  var c=svg.cloneNode(true);c.querySelectorAll(".pv").forEach(function(e){e.remove()});
+  c.setAttribute("xmlns","http://www.w3.org/2000/svg");c.setAttribute("width","1200");c.setAttribute("height","1200");
+  var url=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(c)],{type:"image/svg+xml"})),img=new Image();
+  img.onload=function(){
+    var cv=document.createElement("canvas");cv.width=cv.height=1200;cv.getContext("2d").drawImage(img,0,0,1200,1200);URL.revokeObjectURL(url);
+    var data=cv.toDataURL("image/webp",.92),name="agros-move-"+(browsing()?view:hist.length-1)+".webp";
+    function show(msg){$("picimg").src=data;$("picnote").textContent=msg;$("picbox").hidden=false;$("picclose").focus()}
+    Promise.resolve(DLP).then(function(dl){
+      if(!dl){   // outside claude.ai: an ordinary download, plus the picture to save by hand
+        try{var a=document.createElement("a");a.href=data;a.download=name;document.body.appendChild(a);a.click();a.remove()}catch(e){}
+        show("WebP picture of the board ("+name+"). If no download started, right-click or long-press the picture to save it.");return}
+      cv.toBlob(function(bl){
+        dl.save({filename:name,data:bl}).then(function(){$("expnote").textContent="Saved "+name+"."},
+          function(err){show(err&&err.code==="declined"?"Download cancelled. You can still right-click or long-press the picture to save it.":"The picture could not be downloaded here; right-click or long-press it to save it.")})},"image/webp",.92);
+    });
+  };
+  img.src=url;
+}
+$("pic").onclick=picture;
+$("picclose").onclick=function(){$("picbox").hidden=true};
+$("picbox").onclick=function(e){if(e.target===this)this.hidden=true};
+/* ---- keyboard ---- */
+document.addEventListener("keydown",function(e){
+  var tg=e.target,tn=tg&&tg.tagName;if(tn==="INPUT"||tn==="TEXTAREA"||tn==="SELECT")return;
+  var k=e.key,ctl=e.ctrlKey||e.metaKey,at=browsing()?view:hist.length-1,last=hist.length-1+redo.length;
+  if(!$("picbox").hidden){if(k==="Escape")$("picbox").hidden=true;return}
+  if(ctl&&!e.altKey){var lk=k.toLowerCase();
+    if(lk==="z"&&!e.shiftKey){e.preventDefault();$("undo").click()}
+    else if(lk==="y"||(lk==="z"&&e.shiftKey)){e.preventDefault();$("redo").click()}
+    else if(lk==="g"){e.preventDefault();if(!sim&&!busy)$("new").click()}
+    else if(lk==="h"){e.preventDefault();$("showHL").checked=!$("showHL").checked;render()}
+    else if(lk==="p"){e.preventDefault();picture()}
+    return}
+  if(e.altKey||e.shiftKey)return;
+  var to=k==="ArrowLeft"?at-1:k==="ArrowRight"?at+1:k==="PageUp"?at-10:k==="PageDown"?at+10:k==="Home"?0:k==="End"?last:null;
+  if(to===null)return;e.preventDefault();goto(to);
+});
+window.addEventListener("hashchange",readLink);
+$("showCO").onchange=render;
+$("nFirst").onclick=function(){goto(0)};
+$("nPrev").onclick=function(){goto((browsing()?view:hist.length-1)-1)};
+$("nNext").onclick=function(){goto((browsing()?view:hist.length-1)+1)};
+$("nLast").onclick=function(){goto(hist.length-1+redo.length)};
+if(!readLink())start();
+})();
+
+document.getElementById("hardT").onchange=function(){this.value=hardSecs()};
+</script>
+</body>
+</html>
