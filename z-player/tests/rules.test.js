@@ -31,6 +31,33 @@
     eq(g.at(s, 'b1'), 'D P');
   });
 
+  ZRF.test('rules: a hidden player that never moves still counts for flip (Arimaa)', async (eq) => {
+    // (players G ?n S ?r): "flip flip" hands a counter from G to S and back.
+    const g = await setup(`(game (title "t") (players G ?n S ?r) (turn-order G S) ${BOARD}
+      (piece (name P) (image G "p" S "p") (drops ((verify empty?) mark a1 flip flip back add)))
+      (piece (name C) (dummy))
+      (board-setup (G (C a1) (P off 5)) (S (P off 5))))`);
+    let s = g.play(g.state, 'P @b1');
+    eq(g.at(s, 'a1'), 'S C');
+    s = g.play(s, 'P @c1');
+    eq(g.at(s, 'a1'), 'G C');
+  });
+
+  ZRF.test('rules: end reasons leave out dummy markers and name patterns of one piece', async (eq) => {
+    const B4 = BOARD.replace('"a/b/c"', '"a/b/c/d"');
+    const g = await setup(`(game (title "t") (players A B) (turn-order A B) ${B4}
+      (piece (name Stone) (image A "p" B "p") (drops ((verify empty?) add)))
+      (piece (name M) (dummy))
+      (board-setup (A (Stone off 5) (M c1)) (B (Stone off 5)))
+      (win-condition (A) (and (absolute-config M (c1)) (relative-config Stone e Stone w Stone))))`);
+    let s = g.play(g.state, 'Stone @a1');
+    s = g.play(s, 'Stone @d1');
+    s = g.play(s, 'Stone @b1');
+    const r = ZRF.game.result(g.engine, s, 1);
+    eq(r && r.winners, ['A']);
+    eq(r && r.reason, 'made a pattern of three Stones');
+  });
+
   ZRF.test('rules: a forced pass is a stalemate only after a whole round of passes', async (eq) => {
     // A moves three times in a row; after its one drop it must pass, but B can still move.
     const g = await setup(`(game (title "t") (players A B) (turn-order A A A B) (pass-turn forced) ${BOARD}

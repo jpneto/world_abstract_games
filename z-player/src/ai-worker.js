@@ -581,7 +581,12 @@ ZRFModule('ai', function (ZRF) {
 
     // Edges as board positions, for display and tests
     const edgesOut = new Map([...edgeOf].map(([side, [a, b]]) => [side, [a.map((i) => cells[i]), b.map((i) => cells[i])]]));
-    return { evaluate, hot, connected, edges: edgesOut, cells: n, linked, kind: linked ? 'links' : 'neighbours', spotShare: edges.length ? withSpot / edges.length : 0, links: edges.length };
+    // For the tree search (neighbour games only): the bare graph
+    const allowed = new Uint8Array(n);
+    for (const p of targets) if (idx[p] >= 0) allowed[idx[p]] = 1;
+    const graph = linked ? null : { n, adjStart, adj, cells, idx, sides, allowed,
+      edges: sides.map((s) => [edgeA.get(s), edgeB.get(s)]) };
+    return { evaluate, hot, connected, edges: edgesOut, cells: n, linked, kind: linked ? 'links' : 'neighbours', spotShare: edges.length ? withSpot / edges.length : 0, links: edges.length, graph };
   }
 
   // ---------------------------------------------------------------------------
@@ -678,6 +683,99 @@ ZRFModule('ai', function (ZRF) {
       return s;
     }
 
+    // --- Connection games: is this a game where each move only adds one
+    // stone of the mover to an empty cell, and where conn.connected() is the
+    // real goal? Checked once on a few random games played with the rules.
+    let fast;            // undefined: not checked yet; null: no
+    let fastWhy = '';    // why not (for tests and debugging)
+    function fillGame() {
+      if (fast !== undefined) return fast;
+      fast = null;
+      const no = (why) => { fastWhy = why; return null; };
+      if (!ZRF.mcts || !conn || !conn.graph) return no('not a neighbour connection game');
+      const g = conn.graph;
+      try {
+        for (let game = 0; game < 3; game++) {
+          let s = forward(ZRF.game.initialState(model, board));
+          for (let ply = 0; ply < g.n + 5; ply++) {
+            const r = s.partial ? null : ZRF.game.result(engine, s, 1);
+            const joined = g.sides.filter((side) => conn.connected(s, side));
+            if (r) {
+              const won = r.winners.length === 1 ? r.winners[0] : r.losers.length === 1 ? g.sides.find((x) => x !== r.losers[0]) : null;
+              if (!joined.length || r.draw || won !== joined[0]) return no('the game ended (' + (r.reason || '') + ') but the joined sides were [' + joined + ']');
+              break;
+            }
+            // (a joined side may not have won yet: Hex's Referee traces one
+            // chain at a time and can take a few turns to see it)
+            const ms = engine.legalMoves(s).filter((m) => !m.pass);
+            if (!ms.length) break;
+            const m = ms[Math.floor(Math.random() * ms.length)];
+            const side = sideOfTurn(engine.currentTurn(s));
+            const next = forward(ZRF.game.play(engine, s, m));
+            if (!addsOne(s, next, m, side)) return no('the move ' + engine.describe(m, s) + ' does more than add one stone');
+            s = next;
+          }
+        }
+      } catch (e) { return no('error: ' + e.message); }
+      fast = ZRF.mcts.create(g);
+      return fast;
+    }
+    // The move put one stone of `side` on its target and changed no other owner
+    function addsOne(before, after, m, side) {
+      const k = ZRF.moves.keyMovement(m);
+      if (k.from >= 0 || conn.graph.idx[k.to] < 0 || before.cells[k.to]) return false;
+      for (let i = 0; i < before.cells.length; i++) {
+        const a = before.cells[i], b = after.cells[i];
+        if (i === k.to) { if (!b || b.owner !== side) return false; continue; }
+        if (!a !== !b || (a && a.owner !== b.owner)) return false;
+      }
+      return sideOfTurn(engine.currentTurn(after)) !== side || !!ZRF.game.result(engine, after, 1);
+    }
+
+    function treeSearch(state, rootMoves, opts, me, t0) {
+      if (state.partial) return null;
+      const F = fillGame();
+      if (!F) return null;
+      const g = conn.graph, si = g.sides.indexOf(me);
+      if (si < 0) return null;
+      const col = new Int8Array(g.n);
+      for (let i = 0; i < g.n; i++) {
+        const c = state.cells[g.cells[i]];
+        if (!c) continue;
+        const k = g.sides.indexOf(c.owner);
+        if (k < 0) return null;
+        col[i] = k + 1;
+      }
+      const moves = rootMoves.filter((m) => !m.pass);
+      if (!moves.length) return null;
+      const cellsOf = [];
+      for (const m of moves) {
+        const k = ZRF.moves.keyMovement(m);
+        if (k.from >= 0 || g.idx[k.to] < 0 || col[g.idx[k.to]]) return null;
+        cellsOf.push(g.idx[k.to]);
+      }
+      if (new Set(cellsOf).size !== cellsOf.length) return null;
+      // A few of this position's moves, played with the rules
+      for (let x = 0; x < Math.min(4, moves.length); x++) {
+        const m = moves[Math.floor((x * moves.length) / 4)];
+        if (!addsOne(state, forward(ZRF.game.play(engine, state, m)), m, me)) return null;
+      }
+      const hot = conn.hot(state, me);
+      let top = 0;
+      for (const m of moves) top = Math.max(top, hot[ZRF.moves.keyMovement(m).to] || 0);
+      const prior = moves.map((m) => (top > 0 ? (hot[ZRF.moves.keyMovement(m).to] || 0) / top : 0));
+      const deadline = t0 + opts.timeMs;
+      const r = F.think({ col, t: si, moves: cellsOf, prior, deadline, solveUntil: t0 + opts.timeMs * (col.reduce((e, c) => e + (c ? 0 : 1), 0) <= 40 ? 0.3 : 0.1),
+        seed: 1 + ((opts.split && opts.split.index) || 0) * 7919 + (Date.now() & 0xffff) });
+      const best = moves[r.best];
+      const visits = r.visits.reduce((a, b) => a + b, 0);
+      const rate = r.visits[r.best] ? r.wins[r.best] / r.visits[r.best] : 0.5;
+      const score = r.proven[r.best] === 1 || r.rootRes === 1 ? WIN - 1 : r.rootRes === -1 ? -WIN + 1 : Math.round((rate - 0.5) * 2000);
+      return { move: best, score, depth: r.depth, nodes: r.playouts + r.solverNodes, ms: Date.now() - t0, byDepth: [],
+        method: 'mcts', playouts: r.playouts, solverNodes: r.solverNodes, rate,
+        tree: { moves, visits: r.visits, wins: r.wins, proven: r.proven, total: visits } };
+    }
+
     function think(state, options) {
       const opts = Object.assign({}, LEVELS[options.level] || LEVELS.medium, options);
       const me = sideOfTurn(engine.currentTurn(state));
@@ -714,6 +812,12 @@ ZRFModule('ai', function (ZRF) {
       if (real.length && real.length < rootMoves.filter((m) => !m.pass).length) rootMoves = real.concat(rootMoves.filter((m) => m.pass));
       if (rootMoves.length === 1) return { move: rootMoves[0], score: 0, depth: 0, nodes: 0, ms: 0 };
       if (helpers.has(engine.currentTurn(state).player)) return { move: rootMoves.find((m) => !m.pass) || rootMoves[0], score: 0, depth: 0, nodes: 0, ms: 0 };
+      // Connection games where a move only adds a stone: Monte Carlo tree
+      // search with a solver (src/connect-mcts.js), except at the easy level
+      if (conn && conn.graph && !(opts.noise > 0.3) && opts.mcts !== false) {
+        const r = treeSearch(state, rootMoves, opts, me, t0);
+        if (r) return r;
+      }
       // Several workers (T28c): each searches its share of the root moves,
       // every count-th one starting at index; the page compares the results.
       if (opts.split && opts.split.count > 1) {
@@ -966,7 +1070,8 @@ ZRFModule('ai', function (ZRF) {
       return { move: bestMove, score: Math.round(bestScore), depth: doneDepth, nodes, ms: Date.now() - t0, byDepth };
     }
 
-    return { think, evaluate: evaluator.evaluate, values: evaluator.values };
+    return { think, evaluate: evaluator.evaluate, values: evaluator.values,
+      treeSearchable: () => { fillGame(); return fast ? '' : fastWhy; } };
   }
 
   // ---------------------------------------------------------------------------
@@ -1017,6 +1122,23 @@ ZRFModule('ai', function (ZRF) {
     if (!real.length) return null;
     const quick = real.find((r) => r.depth === 0 && r.nodes === 0);
     if (quick) return quick;                              // one move only, or a helper's turn
+    // Tree searches (each worker grew its own tree over all the moves): add
+    // up the visits; a move proven to win is played, proven losses are left out
+    if (real.every((r) => r.tree)) {
+      const moves = real[0].tree.moves, K = moves.length;
+      const v = new Array(K).fill(0), w = new Array(K).fill(0), pr = new Array(K).fill(0);
+      for (const r of real) for (let k = 0; k < K; k++) {
+        v[k] += r.tree.visits[k] || 0; w[k] += r.tree.wins[k] || 0;
+        if (r.tree.proven[k] === 1) pr[k] = 1; else if (r.tree.proven[k] === -1 && pr[k] !== 1) pr[k] = -1;
+      }
+      let best = pr.indexOf(1);
+      if (best < 0) for (let k = 0; k < K; k++) if ((pr[k] !== -1 || pr.every((x) => x === -1)) && (best < 0 || v[k] > v[best])) best = k;
+      const rate = v[best] ? w[best] / v[best] : 0.5;
+      return { move: moves[best], score: pr[best] === 1 ? WIN - 1 : Math.round((rate - 0.5) * 2000), method: 'mcts', rate,
+        depth: Math.max(...real.map((r) => r.depth)), nodes: real.reduce((n, r) => n + r.nodes, 0),
+        playouts: real.reduce((n, r) => n + r.playouts, 0), solverNodes: real.reduce((n, r) => n + r.solverNodes, 0),
+        ms: Math.max(...real.map((r) => r.ms)), workers: results.length };
+    }
     const nodes = real.reduce((n, r) => n + r.nodes, 0);
     const ms = Math.max(...real.map((r) => r.ms));
     const decided = (r) => r.byDepth.length && Math.abs(r.byDepth[r.byDepth.length - 1].score) > WIN / 2;
@@ -1050,7 +1172,7 @@ ZRFModule('ai', function (ZRF) {
       if (this.workers.length || this.local) return;
       try {
         const src = 'self.window = self; self.ZRF = {};\n' +
-          ZRFModule.source(['parser', 'model', 'board', 'moves', 'game', 'ai']) +
+          ZRFModule.source(['parser', 'model', 'board', 'moves', 'game', 'mcts', 'ai']) +
           '\n(' + workerMain.toString() + ')();';
         const url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
         const { text, includes, file, gameIndex } = this.info;

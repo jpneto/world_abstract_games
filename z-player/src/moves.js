@@ -42,7 +42,10 @@ ZRFModule('moves', function (ZRF) {
     // The cycle that "flip" steps through: the (players ...) list as written,
     // duplicates kept, without players that never take a turn. A flipped
     // piece goes to the *previous* player in it (see docs/zrf-notes.md).
-    const flipCycle = model.players.map((p) => p.name).filter((n) => activeSet.has(n));
+    // Hidden "?" players stay in it even when they never move: Arimaa's
+    // (players Gold ?neutral Silver ?Ref) hands its step counter over with
+    // "flip flip", which only works when ?neutral counts.
+    const flipCycle = model.players.map((p) => p.name).filter((n) => activeSet.has(n) || n.startsWith('?'));
     const attributeNames = new Set();
     const attributeDefaults = new Map();     // piece type -> { attr: initial }
     for (const p of model.pieces.values()) {

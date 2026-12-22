@@ -25,6 +25,9 @@ src/
   moves.js          Move engine: compiles move/drop rules to JavaScript (new Function), generates legal moves, plays them
   game.js           Game state, turn order, partial-move continuation, end of game (goals)
   render.js         Draws board and pieces (scaled to fit), highlights, click handling
+  connect-mcts.js   Hex-like games (each move only adds a stone): Monte Carlo tree search with RAVE,
+                    bridge-saving playouts, proven wins and losses in the tree, virtual connections,
+                    and a proof-number solver for forced sequences
   ai-worker.js      Computer player, run in a Web Worker: alpha-beta (PVS, late-move reductions,
                     killer/history ordering, Zobrist hash table), generic evaluation (material,
                     placement, mobility, race goals), plus resistance evaluation for connection

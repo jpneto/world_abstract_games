@@ -238,6 +238,13 @@ ZRFModule('game', function (ZRF) {
     }
     return nice(o);
   }
+  const occupantType = (o) => (isList(o) && o.length > 1 ? occupantType(o[1]) : o);
+  // An absolute-config that only names dummy pieces
+  function onlyDummies(g, ctx) {
+    if (!isList(g) || head(g) !== 'absolute-config' || !ctx.model) return false;
+    const args = g.slice(1, -1);
+    return args.length > 0 && args.every((o) => { const pc = ctx.model.pieces.get(String(occupantType(o))); return !!(pc && pc.dummy); });
+  }
   function explain(g, p, ctx, kind) {
     const who = (kind === 'loss' || kind === 'draw') ? p + ': ' : '';
     const why = explainGoal(g, p, ctx);
@@ -252,7 +259,12 @@ ZRFModule('game', function (ZRF) {
     const args = g.slice(1);
     switch (h) {
       case 'or': { const b = args.find((x) => goal(x, p, ctx)); return b ? explainGoal(b, p, ctx) : ''; }
-      case 'and': return args.map((x) => explainGoal(x, p, ctx)).filter(Boolean).join(' and ');
+      case 'and': {
+        // Leave out conditions on dummy pieces: they are bookkeeping (SanQi's
+        // FirstTurn marker), unless nothing else is left.
+        const shown = args.filter((x) => !onlyDummies(x, ctx));
+        return (shown.length ? shown : args).map((x) => explainGoal(x, p, ctx)).filter(Boolean).join(' and ');
+      }
       case 'not': return 'not ' + explainGoal(args[0], p, ctx);
       case 'captured': return args.map(nice).join('/') + ' captured';
       case 'checkmated': return args.map(nice).join('/') + ' checkmated';
@@ -272,6 +284,7 @@ ZRFModule('game', function (ZRF) {
         const dirs = args.filter((a) => isSym(a) && ctx.board.hasDirection(a));
         const same = items.every((x) => P.toText(x) === P.toText(items[0]));
         if (same && new Set(dirs.map(String)).size <= 1 && items.length >= 3) return (NUMBERS[items.length] || items.length) + ' in a row';
+        if (same && !(isList(items[0]) && head(items[0]) === 'opponent')) return 'made a pattern of ' + (NUMBERS[items.length] || items.length) + ' ' + plural(nice(occupantType(items[0])), items.length);
         return 'made the pattern ' + items.map((o) => occupantText(o, p)).join('–');
       }
     }

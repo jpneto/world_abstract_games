@@ -54,7 +54,7 @@ Found while testing real games. Each rule has a test in `tests/`.
 - **`flip` gives a piece to the previous player** in the `(players ...)` list
   (the reference says "next"; with two players both are the same). The list
   is taken as written, duplicates included, leaving out players that never
-  take a turn (Reversi's Neutral). Atomic needs this: on the random player
+  take a turn (Reversi's Neutral), except hidden `?` players: Arimaa's `flip flip` in `(players Gold ?neutral Silver ?Ref)` hands its step counter to the other side only when `?neutral` counts. Atomic needs this: on the random player
   `?dummy1`'s turn, `change-owner flip` must turn exploding neighbours red
   in `(players red ?dummy1 blue ?dummy2)`. Backgammon's `flip flip` hands a
   marker to the opponent in `(players Light ?Roller Dark ?Roller)`, which
@@ -78,6 +78,10 @@ Found while testing real games. Each rule has a test in `tests/`.
 - No end condition at all is valid (Go, Go3D): the players count the
   territory themselves once both have passed.
 
+- **Piece notation** is shown with runs of spaces collapsed (Ploy draws ASCII arrows in it).
+- **End reasons** leave out conditions on dummy pieces (SanQi's turn marker) and say "made a pattern of six Xia" for shapes of one kind of piece.
+- **Side icons** skip pictures smaller than 8 pixels (Pasang's 3x1 markers).
+
 ## Computer player and loopholes
 
 - Some scripts have moves that change no piece, only flags, and make the
@@ -94,6 +98,8 @@ Found while testing real games. Each rule has a test in `tests/`.
 - Links model (Twixt): used when the board has `L…` directions. Only edges with an `L` direction count; each edge's link is the spot reached by `L<dir>` from the hole or from one of its tunnel spots. A link can be laid only when no link crosses it (checked from the hole centres).
 - Evaluation: the board is an electrical circuit (own stone ≈ wire, empty cell = resistor, enemy stone = cut). The resistance between each side's edges is found by over-relaxation (SOR); the score is the log of the ratio of the two sides' resistances. The current through each empty cell orders the moves, and the search keeps the 16 best at the root and 10 deeper.
 - Twixt's rules do not end the game when a side connects (a repetition is a win there), so the page shows a note instead and the computer scores a connection as won.
+- Tree search (src/connect-mcts.js) is used only when a move adds one stone of the mover to an empty cell and changes nothing else, and when the game's real result agrees with `connected()`: checked on three random games played with the rules, and again on a few moves of each position. Hex qualifies; Alta (stones turn over) and Apex do not. The easy level keeps the alpha-beta search.
+- Hex's Referee traces one chain per turn, so a side that has joined its edges may only be declared the winner a turn or two later; the check accepts that.
 - Akron is not detected: balls move after being placed, it stacks in 3-D and a DLL drives it, so the generic engine plays it.
 
 ## Engine plug-ins

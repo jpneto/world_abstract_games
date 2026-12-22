@@ -392,10 +392,12 @@
   function sideIcon(player, state) {
     const cur = ZRF.current;
     if (!cur.view) return null;
+    const good = (t) => cur.view.goodIcon(player, t);
     const counts = new Map();
-    for (const c of state.cells) if (c && c.owner === player && cur.view.hasPicture(player, c.type)) counts.set(c.type, (counts.get(c.type) || 0) + 1);
+    for (const c of state.cells) if (c && c.owner === player && good(c.type)) counts.set(c.type, (counts.get(c.type) || 0) + 1);
     let type = [...counts.entries()].sort((a, b) => b[1] - a[1]).map((e) => e[0])[0];
-    if (!type) type = Object.entries(state.off[player] || {}).filter(([t, n]) => n > 0 && cur.view.hasPicture(player, t)).map(([t]) => t)[0];
+    if (!type) type = Object.entries(state.off[player] || {}).filter(([t, n]) => n > 0 && good(t)).map(([t]) => t)[0];
+    if (!type) for (const p of cur.model.pieces.values()) if (!p.dummy && good(p.name)) { type = p.name; break; }
     if (!type) for (const p of cur.model.pieces.values()) if (!p.dummy && p.images[player] && p.images[player].length) { type = p.name; break; }
     return type ? cur.view.pieceIcon(player, type, ICON) : null;
   }
@@ -475,7 +477,11 @@
     }
     renderReserves(state);
     const t = cur.lastThink;
-    $('aistats').textContent = !t ? '' : !t.nodes ? 'Computer (' + t.player + '): only one possible move, played at once' : 'Computer (' + t.player + '): depth ' + t.depth + ', ' + t.nodes.toLocaleString('en') +
+    $('aistats').textContent = !t ? '' : !t.nodes ? 'Computer (' + t.player + '): only one possible move, played at once' : t.method === 'mcts' ?
+      'Computer (' + t.player + '): ' + t.playouts.toLocaleString('en') + ' random games' + (t.solverNodes ? ' and ' + t.solverNodes.toLocaleString('en') + ' solver positions' : '') +
+      ' in ' + (t.ms / 1000).toFixed(1) + ' s' + (t.workers > 1 ? ' on ' + t.workers + ' cores' : '') +
+      (Math.abs(t.score) > 500000 ? (t.score > 0 ? ' – sees a win' : ' – sees a loss') : ', expects to win ' + Math.round(t.rate * 100) + '%') :
+      'Computer (' + t.player + '): depth ' + t.depth + ', ' + t.nodes.toLocaleString('en') +
       ' positions in ' + (t.ms / 1000).toFixed(1) + ' s' + (t.workers > 1 ? ' on ' + t.workers + ' cores' : '') +
       (Math.abs(t.score) > 500000 ? (t.score > 0 ? ' – sees a win' : ' – sees a loss') : '');
 

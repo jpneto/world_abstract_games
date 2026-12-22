@@ -213,6 +213,19 @@
       return !!(piece && piece.images[owner] && piece.images[owner].length);
     }
 
+    // Is the piece's picture big enough to stand for a side? (Pasang's
+    // markers are 3x1 pixels.)
+    goodIcon(owner, type) {
+      if (!this.hasPicture(owner, type)) return false;
+      const piece = this.model.pieces.get(type);
+      const all = piece.images[owner];
+      const files = this.image.available ? this.image.available(all, false) : all;
+      if (!files || !files.length) return false;
+      const img = this.image(files[0], { piece: type, player: owner, size: 40 });
+      const iw = img.logicalWidth || img.width, ih = img.logicalHeight || img.height;
+      return Math.min(iw, ih) >= 8;
+    }
+
     pieceIcon(owner, type, px) {
       const piece = this.model.pieces.get(type);
       const all = piece && piece.images[owner];

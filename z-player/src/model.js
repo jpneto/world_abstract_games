@@ -331,7 +331,7 @@ ZRFModule('model', function (ZRF) {
     for (const s of node.slice(1)) {
       const h = head(s);
       if (h === 'name') continue;
-      else if (h === 'notation') piece.notation = atomText(s[1]);
+      else if (h === 'notation') piece.notation = String(atomText(s[1])).replace(/\s+/g, ' ').trim() || null;
       else if (h === 'help') piece.help = isStr(s[1]) ? s[1].value : null;
       else if (h === 'description') piece.description = isStr(s[1]) ? P.displayText(s[1]) : null;
       else if (h === 'open') piece.open = isStr(s[1]) ? s[1].value : null;
