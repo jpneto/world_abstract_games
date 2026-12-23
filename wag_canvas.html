@@ -438,7 +438,7 @@ function boardEdges(b) {
         const j = at.get(key(c.x + Math.cos(rad(d)), c.y + Math.sin(rad(d))));
         if (j === undefined) continue;
         const s = sides.findIndex((_, k) => onSide[i][k] && onSide[j][k]);
-        if (s >= 0) out.push({ a: [c.x, c.y], b: [b.cells[j].x, b.cells[j].y], p: sides[s][1], w: EDGE_W });
+        if (s >= 0) out.push({ a: [c.x, c.y], b: [b.cells[j].x, b.cells[j].y], p: sides[s][1], s: s, w: EDGE_W });
       }
     });
     return out;
@@ -449,17 +449,17 @@ function boardEdges(b) {
       if (at.has(key(c.x + Math.cos(rad(n)), c.y + Math.sin(rad(n))))) continue;
       const v0 = c.poly[k], v1 = c.poly[(k + 1) % 6], m = [(v0[0] + v1[0]) / 2, (v0[1] + v1[1]) / 2];
       const cand = sides.map((sd, s) => s).filter(s => onSide[i][s] && Math.abs(angDiff(n, sides[s][0]) - 30) < 1e-6);
-      if (cand.length === 1) out.push({ a: v0, b: v1, p: sides[cand[0]][1], w: EDGE_W });
+      if (cand.length === 1) out.push({ a: v0, b: v1, p: sides[cand[0]][1], s: cand[0], w: EDGE_W });
       else if (cand.length === 2 && b.type === "hex") {
         // obtuse corner of the rhombus: the whole edge goes to the top or bottom side
         const s = cand.find(s => Math.abs(Math.abs(sides[s][0]) - 90) < 1e-6);
-        out.push({ a: v0, b: v1, p: sides[s][1], w: EDGE_W });
+        out.push({ a: v0, b: v1, p: sides[s][1], s: s, w: EDGE_W });
       } else if (cand.length === 2) {
         // hexhex corner: each half of the edge goes to the side its corner points to
         const toward = (ang, s) => angDiff(ang, sides[s][0]) < 1e-6;
         const s0 = cand.find(s => toward(60 * k - 90, s)), s1 = cand.find(s => toward(60 * k - 30, s));
-        if (s0 !== undefined) out.push({ a: v0, b: m, p: sides[s0][1], w: EDGE_W });
-        if (s1 !== undefined) out.push({ a: m, b: v1, p: sides[s1][1], w: EDGE_W });
+        if (s0 !== undefined) out.push({ a: v0, b: m, p: sides[s0][1], s: s0, w: EDGE_W });
+        if (s1 !== undefined) out.push({ a: m, b: v1, p: sides[s1][1], s: s1, w: EDGE_W });
       }
     }
   });
@@ -495,11 +495,14 @@ function boardFrame(b) {
 }
 // Colour of each frame region: the side's player, or on hexhex with exactly three colours in the
 // cycle, the three colours in turn (opposite sides alike)
+// (used by the thin edges too: r is an edge segment or a frame region, both with s and p)
 function frameColor(r) {
   const cyc = cycleCodes();
-  if (board.type === "hexhex" && cyc.length === 3 && new Set(cyc).size === 3) return COLORS[cyc[r.s % 3]].hex;
+  if (board.type === "hexhex" && r.s !== undefined && cyc.length === 3 && new Set(cyc).size === 3) return COLORS[cyc[r.s % 3]].hex;
   return edgeColors()[r.p];
 }
+// Grid lines: black on hex-cell boards (hex, hexhex, triangle, hex-square, and their dual grids), brown on square boards
+function gridLineColor() { return BOARD_TYPES[board.type].dual ? "#000000" : GRID; }
 // The clip area of the frame: everything except the board (even-odd: a big rectangle plus the board's cells)
 function frameClipPolys() {
   const { vb } = board, m = 1;
@@ -764,14 +767,13 @@ function renderSVG(opts) {
     s += `</g>`;
   }
   // grid
-  s += `<g fill="none" stroke="${GRID}" stroke-width="${GRID_W}" stroke-linejoin="round">`;
+  s += `<g fill="none" stroke="${gridLineColor()}" stroke-width="${GRID_W}" stroke-linejoin="round">`;
   for (const c of cells) if (c.poly) s += `<polygon points="${c.poly.map(([x, y]) => f(x) + "," + f(y)).join(" ")}"/>`;
   for (const [a, b, c, d] of lines) s += `<line x1="${f(a)}" y1="${f(b)}" x2="${f(c)}" y2="${f(d)}" stroke-linecap="square"/>`;
   s += `</g>`;
   if (board.edges.length) {
-    const col = edgeColors();
     for (const e of board.edges)
-      s += `<line x1="${f(e.a[0])}" y1="${f(e.a[1])}" x2="${f(e.b[0])}" y2="${f(e.b[1])}" stroke="${col[e.p]}" stroke-width="${e.w}" stroke-linecap="round"/>`;
+      s += `<line x1="${f(e.a[0])}" y1="${f(e.a[1])}" x2="${f(e.b[0])}" y2="${f(e.b[1])}" stroke="${frameColor(e)}" stroke-width="${e.w}" stroke-linecap="round"/>`;
   }
   for (const [x, y] of stars) s += `<circle cx="${f(x)}" cy="${f(y)}" r=".08" fill="${GRID}"/>`;
   for (const c of board.coords) s += `<text x="${f(c.x)}" y="${f(c.y + COORD_FS * .36)}" font-size="${COORD_FS}" font-family="Helvetica, Arial, sans-serif" font-weight="600" text-anchor="middle" fill="${COORD_COLOR}">${c.text}</text>`;
@@ -1397,7 +1399,7 @@ async function toPostScript() {
     for (const r of board.frame.regions) ps += `newpath ${psPath(r.poly)} ${psRGB(frameColor(r))} setrgbcolor fill\n`;
     ps += `grestore\n`;
   }
-  ps += `${psRGB(GRID)} setrgbcolor ${GRID_W} setlinewidth 1 setlinejoin\n`;
+  ps += `${psRGB(gridLineColor())} setrgbcolor ${GRID_W} setlinewidth 1 setlinejoin\n`;
   for (const c of cells) if (c.poly) ps += `newpath ${psPath(c.poly)} stroke\n`;
   if (lines.length) {
     ps += `2 setlinecap\n`;
@@ -1405,9 +1407,8 @@ async function toPostScript() {
     ps += `0 setlinecap\n`;
   }
   if (board.edges.length) {
-    const col = edgeColors();
     ps += `1 setlinecap\n`;
-    for (const e of board.edges) ps += `newpath ${f(e.a[0])} ${f(e.a[1])} moveto ${f(e.b[0])} ${f(e.b[1])} lineto ${psRGB(col[e.p])} setrgbcolor ${e.w} setlinewidth stroke\n`;
+    for (const e of board.edges) ps += `newpath ${f(e.a[0])} ${f(e.a[1])} moveto ${f(e.b[0])} ${f(e.b[1])} lineto ${psRGB(frameColor(e))} setrgbcolor ${e.w} setlinewidth stroke\n`;
     ps += `0 setlinecap ${psRGB(GRID)} setrgbcolor\n`;
   }
   for (const [x, y] of stars) ps += `${psCircle(x, y, .08)} fill\n`;
@@ -1552,7 +1553,7 @@ async function toPDF() {
     for (const r of board.frame.regions) cs += `${pdfPath(r.poly)} ${pdfRGB(frameColor(r))} rg f\n`;
     cs += `Q\n`;
   }
-  cs += `${pdfRGB(GRID)} RG ${GRID_W} w 1 j\n`;
+  cs += `${pdfRGB(gridLineColor())} RG ${GRID_W} w 1 j\n`;
   for (const c of cells) if (c.poly) cs += `${pdfPath(c.poly)} S\n`;
   if (lines.length) {
     cs += `2 J\n`;
@@ -1560,9 +1561,8 @@ async function toPDF() {
     cs += `0 J\n`;
   }
   if (board.edges.length) {
-    const col = edgeColors();
     cs += `1 J\n`;
-    for (const e of board.edges) cs += `${f(e.a[0])} ${f(e.a[1])} m ${f(e.b[0])} ${f(e.b[1])} l ${pdfRGB(col[e.p])} RG ${e.w} w S\n`;
+    for (const e of board.edges) cs += `${f(e.a[0])} ${f(e.a[1])} m ${f(e.b[0])} ${f(e.b[1])} l ${pdfRGB(frameColor(e))} RG ${e.w} w S\n`;
     cs += `0 J\n`;
   }
   if (stars.length) cs += `${pdfRGB(GRID)} rg\n` + stars.map(([x, y]) => `${pdfCircle(x, y, .08)} f\n`).join("");
