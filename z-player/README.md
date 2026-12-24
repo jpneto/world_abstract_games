@@ -155,7 +155,11 @@ option is described in the next section.
 - **Comment:** a note on the move shown (or on the starting position, before
   the first move). It is kept in the saved game as `; text` lines under the
   move (`Comment:` for the start), so a loaded game can be stepped through
-  with its comments.
+  with its comments. While playing online each page's comments go to the
+  other page as they are typed (a moment after typing stops): they show in its
+  move list in colour, with the side's name ("Black: …"), and under its comment
+  box when that move is shown, so the comments work as a chat. A saved game
+  keeps both players' comments, each with its side's name.
 
 ### Play online
 

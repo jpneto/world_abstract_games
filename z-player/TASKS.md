@@ -67,6 +67,7 @@ Estimates are in working days. Tick a box when a task is done.
 - [x] T45 Rules panel: help and description; pieces with help lines; pointing at a piece type marks how it moves (in the position, or on an empty board)
 - [x] T46 Replay and comments: replay bar with speed, comments on moves kept in saved games, watching the computer play every side with pause
 - [x] T47 Pictures: Export animation (animated WebP of the game, changed rectangles only) and Ctrl+P (WebP of the position shown)
+- [x] T48 Comments while playing online go to the other page and show in its move list (a chat on the moves)
 - [ ] T34 Export a converted zip: board images as lossless WebP (or PNG), transparent colour turned into real transparency, paths rewritten (1.5)
 - [x] T35 Built-in SVG pieces for all of Zillions' default pictures (chess and fairy chess, shogi, Chinese/Korean chess, checkers, stones, discs, balls, jungle, tiles, dice...); boards drawn from the game's positions (2)
 - [ ] T36 Mapping from original images to SVG pieces (0.5) — done for Zillions' default picture names (src/default-images.js, "Modern pieces" switch); still to do: storing it in a converted zip

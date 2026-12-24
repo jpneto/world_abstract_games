@@ -350,6 +350,7 @@
     const state = start || ZRF.game.initialState(cur.model, cur.board, cur.engine);
     cur.setup = start && setup ? setup : null;
     cur.startComment = null;
+    cur.startRemote = null;
     cur.preview = null;
     cur.setupMode = false;
     $('setuppanel').hidden = true;
@@ -573,7 +574,7 @@
     cur.moveLog.forEach((e, i) => {
       const li = document.createElement('li');
       li.textContent = e.text;
-      if (e.comment) { const c = document.createElement('span'); c.className = 'comment'; c.textContent = e.comment; li.appendChild(c); }
+      lineComments(li, e);
       if (cur.review === i) li.className = 'current';
       li.onclick = () => reviewAt(i);
       ml.appendChild(li);
@@ -896,11 +897,11 @@
     // Each line keeps the index of its last ply, where its comment is saved.
     const ply = cur.plies.length - 1;
     if (isHelper(cur.model, who)) {
-      if (log.length) log[last] = { text: log[last].text, after, ply, comment: log[last].comment };
+      if (log.length) log[last] = { text: log[last].text, after, ply, comment: log[last].comment, remote: log[last].remote };
       else cur.start = after;
     } else if (continuing) {
       // A chain of partial moves (e.g. a multiple jump) is one line in the move list.
-      log[last] = { text: log[last].text + ', ' + desc.replace(/^\S+ /, ''), after, ply, comment: log[last].comment };
+      log[last] = { text: log[last].text + ', ' + desc.replace(/^\S+ /, ''), after, ply, comment: log[last].comment, remote: log[last].remote };
     } else {
       log.push({ text: who + ': ' + desc, after, ply });
     }
@@ -1227,7 +1228,7 @@
       timeLeft: cur.clock ? Object.keys(cur.clock.left).map((p) => p + ' ' + ZRF.record.timeText(timeLeft(p))).join(', ') : '',
       result: cur.result ? resultText(cur.result) + ' (' + cur.result.reason + ')' : '',
       setup: cur.setup || null,
-      comment: cur.startComment || '',
+      comment: [cur.startComment && cur.startRemote && cur.startRemote.text ? youLabel().replace(/^You \((.*)\)$/, '$1') + ': ' + cur.startComment : cur.startComment, cur.startRemote && cur.startRemote.text ? cur.startRemote.who + ': ' + cur.startRemote.text : ''].filter(Boolean).join('\n'),
       moves: pliesWithComments(),
     });
   }
@@ -1235,7 +1236,8 @@
   function pliesWithComments() {
     const cur = ZRF.current;
     const at = new Map();
-    for (const e of cur.moveLog) if (e.comment) at.set(e.ply, e.comment);
+    const both = (own, remote) => [own && remote ? youLabel().replace(/^You \((.*)\)$/, '$1') + ': ' + own : own, remote && remote.text ? remote.who + ': ' + remote.text : ''].filter(Boolean).join('\n');
+    for (const e of cur.moveLog) { const c = both(e.comment, e.remote); if (c) at.set(e.ply, c); }
     return cur.plies.map((p, i) => (at.has(i) ? Object.assign({}, p, { comment: at.get(i) }) : p));
   }
 
@@ -1523,6 +1525,32 @@
     $('commentlabel').textContent = at >= 0 ? 'Comment on ' + (at + 1) + '. ' + e.text : 'Comment on the starting position';
     if (document.activeElement !== ta || ta.dataset.line !== String(at)) { ta.value = (at >= 0 ? e.comment : cur.startComment) || ''; ta.dataset.line = String(at); }
     $('commentbox').hidden = !!cur.setupMode || !!cur.model.rulesInEngine;
+    const other = at >= 0 ? e.remote : cur.startRemote;
+    $('remotecomment').hidden = !(other && other.text);
+    if (other && other.text) { $('remotecomment').innerHTML = ''; const b = document.createElement('b'); b.textContent = other.who + ': '; $('remotecomment').append(b, document.createTextNode(other.text)); }
+  }
+
+  // The comments under a move list line: this page's own, then the other
+  // page's while playing online ({ who, text }), shown with its sides' names.
+  function lineComments(li, e) {
+    for (const c of li.querySelectorAll('.comment')) c.remove();
+    const add = (text, cls, who) => {
+      if (!text) return;
+      const c = document.createElement('span');
+      c.className = 'comment' + (cls ? ' ' + cls : '');
+      if (who) { const b = document.createElement('b'); b.textContent = who + ': '; c.appendChild(b); }
+      c.appendChild(document.createTextNode(text));
+      li.appendChild(c);
+    };
+    add(e.comment, '', e.remote && e.remote.text ? youLabel() : '');
+    if (e.remote) add(e.remote.text, 'remote', e.remote.who);
+  }
+
+  // "You (White)" while online, for telling the comments apart
+  function youLabel() {
+    const cur = ZRF.current;
+    const mine = Object.keys(cur.roles).filter((p) => cur.roles[p] !== 'remote' && !isHelper(cur.model, p));
+    return 'You' + (mine.length ? ' (' + mine.join(', ') + ')' : '');
   }
 
   function setComment(text) {
@@ -1533,12 +1561,30 @@
     else if (at < 0) cur.startComment = value || null;
     // the move list shows it; redraw only the list, keeping the box focused
     const li = $('movelist').children[at];
-    if (li) {
-      let c = li.querySelector('.comment');
-      if (value && !c) { c = document.createElement('span'); c.className = 'comment'; li.appendChild(c); }
-      if (c) { if (value) c.textContent = value; else c.remove(); }
-    }
+    if (li && cur.moveLog[at]) lineComments(li, cur.moveLog[at]);
     $('savegame').disabled = false;
+    // Online, the other page sees it too (a moment after typing stops)
+    if (cur.net && cur.net.ready) {
+      clearTimeout(cur.net.commentTimer);
+      cur.net.commentTimer = setTimeout(() => {
+        if (cur.net && cur.net.ready) cur.net.peer.send({ type: 'comment', line: at, ply: at >= 0 && cur.moveLog[at] ? cur.moveLog[at].ply : -1, text: value });
+      }, 400);
+    }
+  }
+
+  // A comment from the other page
+  function remoteComment(m) {
+    const cur = ZRF.current;
+    const who = Object.keys(cur.roles).filter((p) => cur.roles[p] === 'remote' && !isHelper(cur.model, p)).join(', ') || 'The other player';
+    const line = Number(m.line);
+    const remote = m.text ? { who, text: String(m.text).slice(0, 4000) } : undefined;
+    if (line < 0) cur.startRemote = remote;
+    else if (cur.moveLog[line]) cur.moveLog[line].remote = remote;
+    else return;
+    const li = $('movelist').children[line];
+    if (li) { lineComments(li, cur.moveLog[line]); if (m.text) li.scrollIntoView({ block: 'nearest' }); }
+    renderReplay();
+    if (m.text) status(who + ' commented on ' + (line < 0 ? 'the starting position' : 'move ' + (line + 1)) + '.');
   }
 
   function stopReplay() {
@@ -2376,6 +2422,8 @@
       refresh();
     } else if (m.type === 'refuse') {
       showNetBar('The other page could not join: ' + m.message);
+    } else if (m.type === 'comment' && net.ready) {
+      remoteComment(m);
     } else if (m.type === 'move' && net.ready) {
       if (m.ply !== cur.plies.length) { netOutOfStep('move ' + (m.ply + 1) + ' arrived, but this page is at move ' + (cur.plies.length + 1)); return; }
       const legal = cur.engine.legalMoves(cur.state);
