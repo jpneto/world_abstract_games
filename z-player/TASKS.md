@@ -59,6 +59,14 @@ Estimates are in working days. Tick a box when a task is done.
 ## 8 Converted games, ".zrf2" (after the parser; ~4 d)
 - [x] T38 Connection games — done: detected automatically (placement games with two pairs of opposite edges: Hex, Alta, Apex, every Twixt variant); evaluation by electrical resistance between each side's edges, Twixt links read from the rules, moves ordered by current, wider search at the root; a note when a side has joined its edges in games that do not stop there
 - [x] T39 Stronger search for connection games — done: in games where a move only adds one stone (checked from the rules: Hex), medium and hard play by Monte Carlo tree search with RAVE, bridge-saving playouts, the resistance flow as a head start, proven wins/losses in the tree (MCTS-Solver), virtual connections through bridges and edge templates, and a proof-number solver with a transposition table; several cores add up their trees. Twixt, Alta and Apex keep the alpha-beta search
+- [x] T40 Save and resume games (text records: save, load, paste; replays stop with a reason at a move that does not fit), Hint and Who is ahead, clocks with increment and loss on time, computer thinking time as a handicap
+- [x] T41 Rules editor with live reload: the .zrf, its includes and Axiom .4th files beside the board; errors with their line; the game is rebuilt and its moves replayed while they fit
+- [x] T42 Two people online, peer to peer (WebRTC), set up by copying an invitation and a reply: the host's game is sent, the rules compared, each page plays its sides and sends its moves; dice and helpers on the host's page; positions compared after each move
+- [x] T43 Position editor: place and remove pieces, side to move, pieces in hand; play on from there; kept in saved games as Setup / To move / In hand lines
+- [x] T44 Rule tests: keep games with their legal-move counts, result and last position; re-run on demand and after each rules edit; accept intended changes; save and load as text
+- [x] T45 Rules panel: help and description; pieces with help lines; pointing at a piece type marks how it moves (in the position, or on an empty board)
+- [x] T46 Replay and comments: replay bar with speed, comments on moves kept in saved games, watching the computer play every side with pause
+- [x] T47 Pictures: Export animation (animated WebP of the game, changed rectangles only) and Ctrl+P (WebP of the position shown)
 - [ ] T34 Export a converted zip: board images as lossless WebP (or PNG), transparent colour turned into real transparency, paths rewritten (1.5)
 - [x] T35 Built-in SVG pieces for all of Zillions' default pictures (chess and fairy chess, shogi, Chinese/Korean chess, checkers, stones, discs, balls, jungle, tiles, dice...); boards drawn from the game's positions (2)
 - [ ] T36 Mapping from original images to SVG pieces (0.5) — done for Zillions' default picture names (src/default-images.js, "Modern pieces" switch); still to do: storing it in a converted zip

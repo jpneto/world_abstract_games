@@ -104,6 +104,7 @@ ZRFModule('model', function (ZRF) {
       kind: entry.kind,
       index,
       description: text('description'),
+      help: text('help'),
       history: text('history'),
       strategy: text('strategy'),
       players: [],

@@ -147,6 +147,25 @@
       c.style.height = Math.round(h * scale) + 'px';
       const g = c.getContext('2d');
       g.setTransform(scale * dpr, 0, 0, scale * dpr, 0, 0);
+      this.paint(g, w, h, state, marks);
+    }
+
+    // A picture of a position on a canvas of its own, `scale` canvas pixels
+    // per board pixel (for exported pictures); the board on screen is untouched.
+    picture(state, marks, scale) {
+      const [w, h] = this.worldSize();
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(w * scale));
+      c.height = Math.max(1, Math.round(h * scale));
+      const g = c.getContext('2d');
+      g.setTransform(scale, 0, 0, scale, 0, 0);
+      const keep = this.scale;
+      this.scale = scale;
+      try { this.paint(g, w, h, state, marks || {}); } finally { this.scale = keep; }
+      return c;
+    }
+
+    paint(g, w, h, state, marks) {
       g.imageSmoothingEnabled = true;
       g.imageSmoothingQuality = 'high';
 
@@ -163,6 +182,7 @@
         this.softDisc(g, marks.lastMove.to, 'rgba(80, 140, 255, 0.45)');
       }
       if (marks.selected >= 0) this.softDisc(g, marks.selected, 'rgba(255, 215, 0, 0.6)');
+      for (const pos of marks.chosen || []) this.softDisc(g, pos, 'rgba(255, 215, 0, 0.6)');
 
       // Pieces
       if (state) {
@@ -172,6 +192,7 @@
       // Targets and arrows on top
       for (const pos of marks.highlights || []) this.target(g, pos);
       if (marks.selected >= 0) this.ring(g, marks.selected);
+      for (const pos of marks.chosen || []) this.ring(g, pos);
       // Position outlines over the pieces, so cells covered by a picture
       // (Lambchop's grass) still show theirs
       if (this.showPositions) for (const p of this.board.positions) this.outlineRect(g, p.index, 'rgba(255,0,255,0.85)');
