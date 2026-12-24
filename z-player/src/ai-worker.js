@@ -34,6 +34,14 @@ ZRFModule('ai', function (ZRF) {
 
   function createEvaluator(engine) {
     const { model, board } = engine;
+    // Axiom games bring their own evaluation (OnEvaluate, from the side to move)
+    if (engine.axiom) {
+      const evaluate = (state, me) => {
+        const x = Math.max(-WIN / 4, Math.min(WIN / 4, engine.evaluate(state)));
+        return engine.currentTurn(state).player === me ? x : -x;
+      };
+      return { evaluate, values: new Map(), sides: [...new Set(model.turnOrder.turns.map((t) => t.movesFor))], place: new Map(), connection: null, flipping: false };
+    }
     const active = ZRF.model.activePlayers(model);
     // Sides that own pieces (the Hex Referee owns none)
     const sides = [...new Set(model.turnOrder.turns.map((t) => t.movesFor))];
@@ -635,6 +643,12 @@ ZRFModule('ai', function (ZRF) {
         }
       }
       if (s.partial) { h1 ^= Math.imul(s.partial.pos + 3, 0x7FEB352D) ^ strHash(String(s.partial.moveType)); h2 ^= 0x2F1D5A3B; }
+      if (s.ax) {
+        // Axiom board variables (reserves, links...) and turn
+        const b = s.ax.board;
+        for (let i = 0; i < b.length; i++) if (b[i]) { h1 = Math.imul(h1 ^ (b[i] + i * 257), 0x01000193); h2 ^= Math.imul(b[i] + 1, i * 2654435761 | 1); }
+        h1 ^= Math.imul(s.ax.vars[0] + 11, 0x27D4EB2D);
+      }
       return (h1 >>> 0) * 2097152 + ((h2 >>> 0) & 0x1fffff);
     }
 
@@ -1100,10 +1114,12 @@ ZRFModule('ai', function (ZRF) {
           const parsed = await ZRF.parser.load(d.text, { file: d.file, loadInclude: async (p) => (d.includes && d.includes[p]) || null });
           const model = ZRF.model.build(parsed, d.gameIndex);
           const { board } = ZRF.board.build(model);
-          const engine = ZRF.moves.createEngine(model, board);
+          const engine = d.axiom ? ZRF.axiom.createEngine(model, board, new Map(d.axiom.files), d.axiom.title)
+            : ZRF.moves.createEngine(model, board);
           current = { id: d.id, engine, search: ZRF.ai.createSearch(engine) };
           self.postMessage({ type: 'ready', id: d.id });
         } else if (d.type === 'think') {
+          if (d.globals && current.engine.setGlobals) current.engine.setGlobals(d.globals);
           const r = current.search.think(d.state, d.options);
           self.postMessage({ type: 'move', request: d.request, result: r });
         }
@@ -1172,16 +1188,16 @@ ZRFModule('ai', function (ZRF) {
       if (this.workers.length || this.local) return;
       try {
         const src = 'self.window = self; self.ZRF = {};\n' +
-          ZRFModule.source(['parser', 'model', 'board', 'moves', 'game', 'mcts', 'ai']) +
+          ZRFModule.source(['parser', 'model', 'board', 'moves', 'game', 'forth', 'axiom', 'mcts', 'ai']) +
           '\n(' + workerMain.toString() + ')();';
         const url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
-        const { text, includes, file, gameIndex } = this.info;
+        const { text, includes, file, gameIndex, axiom } = this.info;
         const n = WORKERS();
         for (let i = 0; i < n; i++) {
           const w = new Worker(url);
           w.onmessage = (e) => this.onMessage(i, e.data);
           w.onerror = (e) => { console.warn('AI worker failed, searching on the page instead', e.message); this.useLocal(); };
-          w.postMessage({ type: 'init', id: 1, text, includes, file, gameIndex });
+          w.postMessage({ type: 'init', id: 1, text, includes, file, gameIndex, axiom });
           this.workers.push(w);
         }
         URL.revokeObjectURL(url);
@@ -1222,7 +1238,9 @@ ZRFModule('ai', function (ZRF) {
         const p = { request: ++this.request, state, options, resolve, reject, results: new Array(n), got: 0 };
         this.pending = p;
         if (this.local) { this.thinkLocal(p); return; }
-        this.workers.forEach((w, i) => w.postMessage({ type: 'think', request: p.request, state,
+        const eng = this.info.engine;
+        const globals = eng && eng.globals ? eng.globals() : null;     // Axiom games
+        this.workers.forEach((w, i) => w.postMessage({ type: 'think', request: p.request, state, globals,
           options: Object.assign({}, options, n > 1 ? { split: { index: i, count: n } } : {}) }));
       });
     }

@@ -16,7 +16,8 @@ ZRFModule('game', function (ZRF) {
   //   passRun     how many turns in a row ended with a pass
   //   turnRemoved pieces removed during that whole turn (all its partial moves)
   //   ply         number of moves played
-  function initialState(model, board) {
+  function initialState(model, board, engine) {
+    if (engine && engine.initialState) return engine.initialState();    // Axiom games
     const cells = new Array(board.size).fill(null);
     const off = {};
     for (const p of model.players) off[p.name] = {};
@@ -46,6 +47,7 @@ ZRFModule('game', function (ZRF) {
   // Plays `move` and moves the game on: after a partial move the same piece
   // continues if it can; otherwise the turn passes to the next in the order.
   function play(engine, state, move) {
+    if (engine.play) return engine.play(state, move);                   // Axiom games
     const turn = engine.currentTurn(state);
     const next = engine.apply(state, move);
     next.ply = (state.ply || 0) + 1;
@@ -69,6 +71,7 @@ ZRFModule('game', function (ZRF) {
   // as in Zillions.
   function positionKey(state) {
     let k = state.turn + '|';
+    if (state.ax) for (const b of state.ax.board) k += b.toString(36);    // Axiom board variables too
     for (let i = 0; i < state.cells.length; i++) {
       const c = state.cells[i];
       if (!c) continue;
@@ -88,6 +91,7 @@ ZRFModule('game', function (ZRF) {
   //   legal:   the legal moves of `state`, if already known (saves work in the search)
   // Returns null, or { winners: [...], losers: [...], draw: bool, reason: text }.
   function result(engine, state, repeats, legal) {
+    if (engine.result) return engine.result(state, repeats, legal);     // Axiom games
     if (state.partial) return null;
     const { model, board } = engine;
     const players = model.players.map((p) => p.name);

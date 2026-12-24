@@ -184,14 +184,30 @@
     const g = parsed.games[gi];
     const model = ZRF.model.build(parsed, gi);
     const { board, warnings: boardWarnings } = ZRF.board.build(model);
-    const engine = ZRF.moves.createEngine(model, board);
+    let engine, axiom = null;
+    if (ZRF.axiom && ZRF.axiom.isAxiom(model)) {
+      // Rules written for the Axiom plug-in: run its ForthScript files
+      const plugin = model.engine.find((x) => x && x.trim());
+      try {
+        const files = await ZRF.axiom.collectFiles(cur.entries, zrf.path, plugin);
+        engine = ZRF.axiom.createEngine(model, board, files, g.title);
+        axiom = { files: [...files], title: g.title };
+        model.rulesInEngine = false;
+        model.axiomFiles = engine.files;
+      } catch (e) {
+        model.axiomError = e.message;
+        showProblem({ title: 'The Axiom rules of “' + g.title + '” could not be loaded', message: e.message,
+          hint: 'The game\'s rules are written in ForthScript for the Axiom plug-in; Z-Player runs them itself, and stopped at the place named above.' });
+        engine = ZRF.moves.createEngine(model, board);
+      }
+    } else engine = ZRF.moves.createEngine(model, board);
     const resolver = ZRF.zip.createResolver(cur.entries, zrf.path);
     const image = await ZRF.render.loadImages(model, resolver, { modern: $('modern').checked });
 
     if (cur.view) cur.view.destroy();
     if (cur.ai) cur.ai.destroy();
     clearTimeout(cur.autoTimer);
-    cur.ai = new ZRF.ai.Client({ text: zrf.text, includes: cur.rules[ri].includes, file: zrf.path, gameIndex: gi, engine });
+    cur.ai = new ZRF.ai.Client({ text: zrf.text, includes: cur.rules[ri].includes, file: zrf.path, gameIndex: gi, engine, axiom });
     cur.thinkingFor = null;
     const view = makeView(model, board, image);
     Object.assign(cur, { title: g.title, kind: g.kind, parsed, model, board, engine, view, roles: defaultRoles(model) });
@@ -230,6 +246,8 @@
     if (resolver.broken.length) sections.push(['Pictures that could not be read', resolver.broken.map((b) => b.ref + who(b.ref) + ': ' + b.error)]);
     if (cur.setupWarnings.length) sections.push(['Warnings about the rules', cur.setupWarnings]);
     const count = sections.reduce((n, s) => n + s[1].length, 0);
+    // Axiom games: which ForthScript files ran (shown, but not counted as a problem)
+    if (model.axiomFiles && model.axiomFiles.length) sections.push(['Axiom rules, run from these ForthScript files', model.axiomFiles.slice()]);
 
     const info = $('gameinfo');
     const det = document.createElement('details');
@@ -316,7 +334,7 @@
     clearTimeout(cur.autoTimer);
     stopThinking();
     cur.gameId = ++gameCounter;
-    const state = ZRF.game.initialState(cur.model, cur.board);
+    const state = ZRF.game.initialState(cur.model, cur.board, cur.engine);
     Object.assign(cur, {
       state, start: state, selected: -1, history: [], redo: [], moveLog: [], review: null,
       keys: [ZRF.game.positionKey(state)], choices: null, resultFor: null, resultHidden: null, lastThink: null,
@@ -462,7 +480,8 @@
       ti.textContent = 'This game can’t be played in Z-Player';
       ti.className = '';
     }
-    $('partialinfo').textContent = plugin ? 'Its rules are in an engine plug-in (' + plugin + ') that only Zillions can run; the game file itself only describes the board and pieces.'
+    $('partialinfo').textContent = plugin && model.axiomError ? 'Its rules are written for the Axiom plug-in, but they could not be run: ' + model.axiomError
+      : plugin ? 'Its rules are in an engine plug-in (' + plugin + ') that only Zillions can run; the game file itself only describes the board and pieces.'
       : over ? '(' + cur.result.reason + ')'
       : (turn.moveType ? 'Move type: ' + turn.moveType : '') +
         (state.partial ? (turn.moveType ? ' · ' : '') + 'continue with ' + cur.board.name(state.partial.pos) : '');

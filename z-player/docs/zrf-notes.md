@@ -106,10 +106,52 @@ Found while testing real games. Each rule has a test in `tests/`.
 
 - `(engine "...")` names a plug-in. Usually it is only a stronger computer
   player (Reversi's `Jello.dll`), and the rules are in the .zrf as normal.
-- Some games keep **all their rules in the plug-in**: Axiom games (a game
-  engine written in a Forth-like language, files `*.4th` plus `axiom.dll`)
-  declare only the board and pieces, and no piece moves or drops. Z-Player
-  recognises this and says it cannot play such a game (Square Peg Solitaire).
+- Some games keep **all their rules in the plug-in** and declare only the
+  board and pieces. A DLL other than Axiom cannot be run: Z-Player says so.
+- **Axiom games** (`(engine "Axiom\...\axiom")`) are played (T37). Their
+  rules are ForthScript files next to `axiom.dll`: `CORE.4TH` (the language's
+  own words), `axiom.4th` (the Axiom library) and the variant's file, named
+  after its title with spaces as dashes (`Network - Equalized` ->
+  `Network---Equalized.4th`), plus anything it `LOAD`s.
+  - `src/forth.js` is a ForthScript interpreter written from the public
+    *ForthScript Language Reference*: indirect threading, 32-bit cells, the
+    header layout that axiom.4th walks (name pointer, flags, link, code),
+    `<BUILDS ... DOES>`, case-sensitive names (`drop` is Axiom's, `DROP`
+    Forth's), TRUE = -1.
+  - `src/axiom.js` supplies the words that the Axiom DLL itself provides,
+    written from the *Axiom Developer's Guide*: `board[]`, move building
+    (`move`, `drop`, `capture-at`, `create-...`, `change-...`, `add-move`,
+    `$Exit` for `verify`), moves lists (`$GenerateMoves`, `$FirstMove` ...),
+    `$CloneBoard`, repetition and ring buffers, `^"` end-of-game text. A
+    generated move is compiled Forth code, as in Axiom; playing it runs it.
+  - axiom.4th comes in several versions (100, 130, 140, 146, 147, 148, 151
+    seen) and each game ships its own. Differences handled:
+    - move records: from 151 `[next][type][-][code]` (`.moveCFA` at 3 cells);
+      before, a move string pointer comes first (`.moveCFA` at 4 cells), and
+      `^"` during generation writes into the move string (`partial 0`);
+    - before 147, `OnGenerateMoves` and `OnMakeAMove` are hooks defined in
+      axiom.4th: Axiom generated and applied moves around them;
+    - before 141, `OnIsGameOver` gives its answer to `GameResult!` rather
+      than on the stack, board edits go through `$EditAdd`, and the ring
+      buffer words are `RB-AddItem`, `RB-RemoveItem`...;
+    - `$scanPositions`, `$scanPieceCount`, `$lastPos`... may be missing.
+  - A partial move keeps the turn while the same side has moves; `$partial`
+    is cleared when the turn passes (Grabber, Dots and Boxes).
+  - Hidden `?` players (setup, reapers, gem pickers) are played at random as
+    in Zillions; a game that ends on such a turn is credited to the real
+    side it is friends with (`OnFriends?`), else the next real side (Mozaic).
+  - Games keep some state outside the board (Limit sets DEFERred words while
+    generating its first moves), so the engine runs OnNewGame once when it
+    is made, and the page sends its dictionary's variables to the workers
+    with each request for a computer move.
+  - A word may run up to 10^9 steps (Fractal Sampler's Mandelbrot 3 computes
+    its whole picture when the game starts: about 3 seconds).
+  - The ZRF still gives the board picture, positions (matched by name), piece
+    pictures, the setup (sent through `OnEditAdd`) and the players. The end
+    of the game is `OnIsGameOver`'s answer for the side to move; the computer
+    uses `OnEvaluate` with Z-Player's own search (Axiom's search engines are
+    not used).
+  - The Axiom files are not part of Z-Player: they come in each game's zip.
 
 ## Pictures
 

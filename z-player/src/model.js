@@ -191,7 +191,9 @@ ZRFModule('model', function (ZRF) {
     const pluginName = model.engine && model.engine.find((x) => x && x.trim());
     model.rulesInEngine = !!pluginName &&
       ![...model.pieces.values()].some((p) => !p.dummy && (p.moves.length || p.drops.length));
-    if (model.rulesInEngine) warn(engine, 'the rules are in the engine plug-in "' + pluginName + '", which Z-Player cannot run');
+    // Axiom always plays the whole game, even when the .zrf keeps some moves
+    model.axiom = !!pluginName && /(^|[\\/])axiom(\.dll)?$/i.test(pluginName.trim());
+    if (model.rulesInEngine && !model.axiom) warn(engine, 'the rules are in the engine plug-in "' + pluginName + '", which Z-Player cannot run');
 
     // Cross-checks that are possible before the board is built
     checkReferences(model, warn);
