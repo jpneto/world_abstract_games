@@ -146,12 +146,14 @@ function hardDeepen(L,f,d0,pick,dmax){   // Hard: after the normal search (depth
    A move is {f: from square, to: target square} or a promotion {f: pawn square, to: same square, pr: kind}.
    Piece kinds: 1 pawn, 2 knight, 3 bishop, 4 rook. Board cells hold +kind for White, -kind for Black, 0 empty.
    A state is {b: Int8Array(64), turn (0 White, 1 Black), res: reserve counts per side indexed by kind,
-               n: moves made, w: winner (0, 1) or -1, why: reason, lm: last move info, prev: previous state}.
+               n: moves made, q: turns in a row (both players together) without a capture or promotion,
+               w: winner (0, 1), 2 for a draw or -1, why: reason, lm: last move info, prev: previous state}.
    Square index = rank*8+file (rank 0 = rank 1, White's side).
    ===================================================================== */
 var $=function(i){return document.getElementById(i)};
 
 /* ============================ 1. GAME DEFINITION ============================ */
+var QMAX=50;   // a draw after this many turns in a row, both players together, without a capture or promotion
 var GAME={
   title:"Court",
   subtitle:"A chess variant without kings: start with pawns only, bring knights, bishops and rooks onto the board by promoting pawns, and win by eliminating every enemy pawn.",
@@ -173,7 +175,11 @@ var GAME={
     "There are no kings, no check and no castling."]},
   {h:"Goal",items:[
     "A player who has no pawn on the board loses. This happens when all their pawns are captured, or when they promote their last pawn.",
-    "A player who cannot move or promote on their turn loses."]}],
+    "A player who cannot move or promote on their turn loses."]},
+  {h:"Draw",items:[
+    "The game is a draw when the same position occurs for the third time: the same pieces on the same squares, the same reserves and the same player to move. The starting position counts as an occurrence.",
+    "The game is also a draw when "+QMAX+" turns in a row, counting both players together ("+QMAX/2+" each), pass with no capture and no promotion.",
+    "A move that wins the game wins, even if it would also complete one of these draws."]}],
   describe:function(s){var l=s.lm;if(!l)return"";var by=GAME.sides[l.p].name,K=GAME.kinds;
     if(l.pr)return by+" promoted the pawn on "+sq(l.f)+" to a "+K[l.pr].n+".";
     var t=by+" moved the "+K[l.k].n+" "+sq(l.f)+"–"+sq(l.to);
@@ -187,7 +193,7 @@ var FX=[],FY=[],KNM=[],RAYS=[],DIR8=[[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,
 function sq(i){return"abcdefgh"[FX[i]]+(FY[i]+1)}
 function newState(){var b=new Int8Array(64);
   for(var f=1;f<7;f++){b[8+f]=b[16+f]=1;b[40+f]=b[48+f]=-1}
-  return{b:b,turn:0,res:[[0,0,2,2,2],[0,0,2,2,2]],n:0,w:-1,why:"",lm:null,prev:null}}
+  return{b:b,turn:0,res:[[0,0,2,2,2],[0,0,2,2,2]],n:0,q:0,w:-1,why:"",lm:null,prev:null}}
 // all actions for side t (0 White, 1 Black); capsOnly keeps captures only
 function gen(b,res,t,capsOnly){var sg=t?-1:1,out=[],i,p,k,j,r,q,d,lo,hi;
   for(i=0;i<64;i++){p=b[i]*sg;if(p<=0)continue;
@@ -211,11 +217,17 @@ function undoMove(b,res,t,m,c){if(m.pr){b[m.f]=t?-1:1;res[t][m.pr]++;return}
 function pawns(b,v){var n=0;for(var i=0;i<64;i++)if(b[i]===v)n++;return n}
 function legal(s){return s.w>=0?[]:gen(s.b,s.res,s.turn)}
 function apply(s,m){var b=s.b.slice(),res=[s.res[0].slice(),s.res[1].slice()],t=s.turn,k=Math.abs(s.b[m.f]),c=doMove(b,res,t,m),me=t?-1:1;
-  var ns={b:b,res:res,turn:1-t,n:s.n+1,w:-1,why:"",prev:s,lm:{p:t,f:m.f,to:m.to,pr:m.pr||0,k:k,cap:Math.abs(c)}};
+  var ns={b:b,res:res,turn:1-t,n:s.n+1,q:m.pr||c?0:s.q+1,w:-1,why:"",prev:s,lm:{p:t,f:m.f,to:m.to,pr:m.pr||0,k:k,cap:Math.abs(c)}};
   if(!pawns(b,-me)){ns.w=t;ns.why="nopawns"}
   else if(!pawns(b,me)){ns.w=1-t;ns.why="nopawns"}
   else if(!gen(b,res,1-t).length){ns.w=t;ns.why="nomove"}
+  else if(seen(ns)>2){ns.w=2;ns.why="repeat"}
+  else if(ns.q>=QMAX){ns.w=2;ns.why="quiet"}
   return ns}
+// how many times the position of s has occurred, s included; nothing before the last capture or promotion can be equal
+function seen(s){var n=1,k=posKey(s.b,s.res,s.turn),p=s.prev,i;
+  for(i=0;i<s.q&&p;i++,p=p.prev)if(p.turn===s.turn&&posKey(p.b,p.res,p.turn)===k)n++;
+  return n}
 function posKey(b,res,t){return b.join("")+res[0].join("")+res[1].join("")+t}
 
 /* ================================ 2. ENGINE ================================ */
@@ -223,7 +235,12 @@ function posKey(b,res,t){return b.join("")+res[0].join("")+res[1].join("")+t}
    (pieces on the board, reserve pieces at a discount), pawns defended by pawns, piece centralisation,
    and a heavy penalty for running low on pawns, since losing them all loses the game.
    Easy searches 1 move ahead with lots of randomness, Medium 2, Hard 4. Repeating a recent position
-   is slightly penalised so games keep moving. */
+   is slightly penalised so games keep moving, unless the computer is behind. The search scores both draws as 0:
+   q counts the quiet turns, TWICE holds the positions that have already occurred twice. */
+var TWICE=new Set();
+function twice(s){var c={},out=new Set(),p=s,i,k;
+  for(i=0;i<=s.q&&p;i++,p=p.prev){k=posKey(p.b,p.res,p.turn);c[k]=(c[k]||0)+1;if(c[k]===2)out.add(k)}
+  return out}
 var simulating=false,WIN=1e6,INF=1e9,VAL=[0,100,300,320,480],RV=[0,0,170,180,270],CEN=[];
 for(var _i=0;_i<64;_i++)CEN[_i]=7-Math.abs(FX[_i]-3.5)-Math.abs(FY[_i]-3.5);
 function rn(n){return Math.floor(Math.random()*n)}
@@ -246,13 +263,14 @@ function qs(b,res,t,alpha,beta,ply,qd){var sg=t?-1:1,stand=sg*evalW(b,res);
     undoMove(b,res,t,m,c);
     if(sc>=beta)return sc;if(sc>alpha)alpha=sc}
   return alpha}
-function ab(b,res,t,d,alpha,beta,ply){if(HDL&&Date.now()>HDL)throw HTO;var sg=t?-1:1,ms=gen(b,res,t);
+function ab(b,res,t,d,alpha,beta,ply,q){if(HDL&&Date.now()>HDL)throw HTO;var sg=t?-1:1,ms=gen(b,res,t);
   if(!ms.length)return-WIN+ply;
+  if(q>=QMAX||(q>7&&TWICE.size&&TWICE.has(posKey(b,res,t))))return 0;
   if(d<=0)return qs(b,res,t,alpha,beta,ply,0);
   order(ms,b);var best=-INF;
   for(var j=0;j<ms.length;j++){var m=ms[j],c=doMove(b,res,t,m),sc;
     if(!pawns(b,-sg))sc=WIN-ply;else if(!pawns(b,sg))sc=-WIN+ply;
-    else sc=-ab(b,res,1-t,d-1,-beta,-alpha,ply+1);
+    else sc=-ab(b,res,1-t,d-1,-beta,-alpha,ply+1,m.pr||c?0:q+1);
     undoMove(b,res,t,m,c);
     if(sc>best)best=sc;if(sc>alpha)alpha=sc;if(alpha>=beta)break}
   return best}
@@ -260,16 +278,17 @@ function aiMove(s){
   HT0=Date.now();
   var lv=+$("level").value,t=s.turn,sg=t?-1:1,b=s.b.slice(),res=[s.res[0].slice(),s.res[1].slice()],
       D=[0,1,2,4][lv],NZ=[0,90,12,4][lv],ms=order(gen(b,res,t),b),recent=new Set(),p=s,k;
+  TWICE=twice(s);
   for(k=0;k<8&&p;k++){recent.add(posKey(p.b,p.res,p.turn));p=p.prev}
   var best=-INF,bm=ms[0],raw=-INF;
   for(var j=0;j<ms.length;j++){var m=ms[j],c=doMove(b,res,t,m),sc;
     if(!pawns(b,-sg))sc=WIN;else if(!pawns(b,sg))sc=-WIN;
-    else{sc=-ab(b,res,1-t,D-1,-INF,-(raw-NZ-40),1);if(recent.has(posKey(b,res,1-t)))sc-=40}
+    else{sc=-ab(b,res,1-t,D-1,-INF,-(raw-NZ-40),1,m.pr||c?0:s.q+1);if(sc>-100&&recent.has(posKey(b,res,1-t)))sc-=40}
     undoMove(b,res,t,m,c);
     var v=sc+Math.random()*NZ;if(sc>raw)raw=sc;if(v>best){best=v;bm=m}}
   if(lv===3&&!simulating)bm=hardDeepen(ms,function(m,d){var c=doMove(b,res,t,m),sc;   // Hard: deeper while time allows
     if(!pawns(b,-sg))sc=WIN;else if(!pawns(b,sg))sc=-WIN;
-    else{sc=-ab(b,res,1-t,d-1,-INF,INF,1);if(recent.has(posKey(b,res,1-t)))sc-=40}
+    else{sc=-ab(b,res,1-t,d-1,-INF,INF,1,m.pr||c?0:s.q+1);if(sc>-100&&recent.has(posKey(b,res,1-t)))sc-=40}
     undoMove(b,res,t,m,c);return sc+Math.random()*NZ},4,bm,10);
   return apply(s,bm);
 }
@@ -277,7 +296,7 @@ var sim=null;
 function runSim(){   // computer vs computer, to look for first/second-player advantage
   if(sim){sim.stop=true;return}
   var CAP=300,me=sim={stop:false},TOTAL=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
-      done=0,w=[0,0],why={nopawns:0,nomove:0},un=0,g=newState(),plies=0,lvName=$("level").options[$("level").selectedIndex].text,nm=GAME.sides.map(function(x){return x.name}),ids=["mode","side","level","hardT","new","undo","redo","simN","simR"];
+      done=0,w=[0,0,0],why={nopawns:0,nomove:0,repeat:0,quiet:0},un=0,g=newState(),plies=0,lvName=$("level").options[$("level").selectedIndex].text,nm=GAME.sides.map(function(x){return x.name}),ids=["mode","side","level","hardT","new","undo","redo","simN","simR"];
   ids.forEach(function(i){$(i).disabled=true});simulating=true;sel=-1;render();
   $("sim").textContent="Stop simulation";
   $("simout").textContent="Simulating at "+lvName+" level… 0/"+TOTAL;
@@ -288,8 +307,8 @@ function runSim(){   // computer vs computer, to look for first/second-player ad
     var fin=done-un,mg=fin?(196*Math.sqrt((w[0]/fin)*(1-w[0]/fin)/fin)).toFixed(1):"0";
     var pc=function(n){return fin?(100*n/fin).toFixed(1)+"%":"n/a"};
     $("simout").textContent=(stopped?"Stopped after ":"")+done+" games at "+lvName+" level (computer vs computer), first "+RND+" moves random.\n"+
-      nm[0]+" (moves first) won "+pc(w[0])+" ("+w[0]+" games, margin ±"+mg+" points at 95% confidence); "+nm[1]+" won "+pc(w[1])+" ("+w[1]+" games).\n"+
-      "Endings: "+why.nopawns+" by losing all pawns, "+why.nomove+" by having no move."+(un?" Unfinished (stopped at "+CAP+" moves): "+un+".":"");
+      nm[0]+" (moves first) won "+pc(w[0])+" ("+w[0]+" games, margin ±"+mg+" points at 95% confidence); "+nm[1]+" won "+pc(w[1])+" ("+w[1]+" games); draws "+pc(w[2])+" ("+w[2]+" games).\n"+
+      "Endings: "+why.nopawns+" by losing all pawns, "+why.nomove+" by having no move, "+why.repeat+" drawn by repetition, "+why.quiet+" drawn by "+QMAX+" turns without a capture or promotion."+(un?" Unfinished (stopped at "+CAP+" moves): "+un+".":"");
     render();
   }
   function stepSim(){
@@ -304,7 +323,7 @@ function runSim(){   // computer vs computer, to look for first/second-player ad
       }
       if(plies<RND){var c=legal(g);g=apply(g,c[rn(c.length)])}
       else g=aiMove(g);
-      if(g.prev&&g.prev.prev)g.prev.prev.prev=null;   // keep only the recent history in simulations
+      if(!g.q)g.prev=null;   // nothing before a capture or promotion can occur again
       plies++;
     }
     $("simout").textContent="Simulating at "+lvName+" level… "+done+"/"+TOTAL;
@@ -364,7 +383,8 @@ function render(){
       "<small>On board: "+cnt[1]+" pawn"+(cnt[1]===1?"":"s")+[2,3,4].map(function(q){return cnt[q]?", "+cnt[q]+" "+K[q].n+(cnt[q]>1?"s":""):""}).join("")+"</small>"+
       "<small>Reserve: "+[2,3,4].map(function(q){return icon(q,i)+"×"+s.res[i][q]}).join(" &nbsp;")+"</small>"}
   var hu=humanTurn()&&!over&&!busy&&!sim;
-  if(over)st="Game over: "+names[s.w]+(ai?(humanColor()===s.w?" (you)":" (computer)"):"")+" wins because "+names[1-s.w]+(s.why==="nopawns"?" has no pawns left.":" cannot move or promote.");
+  if(over&&s.w===2)st="Game over: draw, because "+(s.why==="repeat"?"the same position occurred for the third time.":QMAX+" turns in a row passed with no capture and no promotion.");
+  else if(over)st="Game over: "+names[s.w]+(ai?(humanColor()===s.w?" (you)":" (computer)"):"")+" wins because "+names[1-s.w]+(s.why==="nopawns"?" has no pawns left.":" cannot move or promote.");
   else st=names[P]+" to move"+(humanTurn()?"":" (computer thinking…)")+".";
   $("status").textContent=st;
   $("last").textContent=(GAME.describe(s)+" "+note).trim();
@@ -504,6 +524,7 @@ function loadMatch(code){
       hist.push(ns);n++}
   }else if(mv.length%w){note="The match in the link could not be read."}
   else for(k=0;k<mv.length;k+=w){var s=cur(),L=UX.kids(s),i=parseInt(mv.substr(k,w),36);
+    if(uxOver(s)){note="The game ended at move "+(k/w)+"; the link’s later moves were left out.";break}
     if(i>=L.length&&i<L.length+8){hist.push((UX.resign||uxResign)(s,i-L.length));break}
     if(!(i>=0&&i<L.length)){note="The link’s match stops at move "+(k/w)+": the next move is not legal.";break}
     hist.push(UX.post?UX.post(L[i]):L[i])}
