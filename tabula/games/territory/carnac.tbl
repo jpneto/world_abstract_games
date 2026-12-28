@@ -1,0 +1,51 @@
+; Carnac
+;
+; Every stone is a block with white and black faces, and both players use them all. Stand a
+; stone on the board; your opponent may tilt it onto the next two squares and then stands
+; another one, or may leave it as it is, and then you stand another one. At the end, groups of
+; three or more squares of one colour are dolmens. Most dolmens win, then the largest ones.
+(game carnac
+  (def columns 10)                         ; or 8 by 5, or 14 by 9
+  (def rows 7)
+  (def stones-in-stock 28)
+  (first White)
+  (board square (rect columns rows))
+  (use connection)                         ; gives groups
+  (state (at (square sites)) empty)        ; the colour on top, :standing or lying
+  (state (side-faces (square sites)) none) ; the way in which a standing stone shows black
+  (state (partner (square sites)) none)    ; the other half of a lying stone, in a set
+  (state (stock) stones-in-stock)
+  (state (new-stone) none)                 ; the one that may be tilted now
+
+  (def stand-stone
+    (pick (square empties) (colour players) (black-faces (set :across :up))
+      (do (put (at square) (piece colour :standing))
+          (put (side-faces square) black-faces)
+          (put (stock) (- (stock) 1))
+          (put (new-stone) square))))
+  (def (axis direction) (if (= (nth direction 0) 0) :up :across))
+  (def (colour-after direction)            ; tilted that way, the face behind comes up
+    (if (= (side-faces (new-stone)) (axis direction)) Black White))
+  (def tilt-ways
+    (if (= (new-stone) none)
+        (set)
+        (only (way orth)
+          (and (empty? (step way (new-stone))) (empty? (walk (new-stone) way 2))))))
+  (def tilt
+    (pick (to (for (way tilt-ways) (step way (new-stone))))
+      (let (stone (new-stone)) (way (- to stone)) (end-square (+ to way)) (colour (colour-after way))
+        (do (put (at stone) empty) (put (side-faces stone) none)
+            (put (at half) colour (half (set to end-square)))
+            (put (partner to) (set end-square))
+            (put (partner end-square) (set to))))))
+  (move
+    (if (null? tilt-ways)
+        stand-stone
+        (either (do tilt stand-stone)
+                (named :leave-it (put (new-stone) none)))))
+
+  (def (dolmens player) (only (group (groups player)) (>= (size group) 3)))
+  (def (score player) (size (dolmens player)))
+  (def most-dolmens (leaders (player players) (score player)))
+  (end (when (or (= (stock) 0) (null? empties))
+         (leaders (player most-dolmens) (group (dolmens player)) (size group)))))

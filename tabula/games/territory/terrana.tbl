@@ -1,0 +1,99 @@
+; Terrana
+;
+; Your tiles cover 2 by 4 squares, six in your colour and two in the enemy's, never in the
+; same places. Both stacks are shuffled, and open for all to see. Place your top tile so that
+; one of its squares in your colour lies beside such a square on the board. Once in the game
+; you may veto the next enemy tile. In the end, look at your largest connected area: it
+; scores a point for each tile that has a square in it. (This is the game of Toscana.)
+; To place a tile, choose how it lies, and then the square for its marked cell.
+(game terrana
+  (def board-size 17)                      ; or 15, 19
+  (board square (rect board-size board-size))
+  (use connection)                         ; gives regions and touches?
+  (def centre (tuple (quot board-size 2) (quot board-size 2)))
+
+  ; --- the tiles. The squares of a tile are numbered 0 1 2 3 in the upper row and 4 5 6 7 in
+  ; --- the lower one. A pattern says which two have the enemy's colour. Turned by a half,
+  ; --- square n takes the place of square 7 - n, so there are 16 patterns and not 28.
+  (def patterns
+    (for (a (range 8)) (b (range 8)) (when (and (< a b) (<= (+ a b) 7)) (tuple a b))))
+  (def (turned square turns)               ; within the tile
+    (let (x (nth square 0)) (y (nth square 1))
+      (cond ((= turns 0) square)
+            ((= turns 1) (tuple (- 1 y) x))
+            ((= turns 2) (tuple (- 3 x) (- 1 y)))
+            (true (tuple y (- 3 x))))))
+  (def (squares-of numbers turns)
+    (for (n numbers) (turned (tuple (mod n 4) (- 1 (quot n 4))) turns)))
+  (def (enemy-numbers pattern) (set (nth pattern 0) (nth pattern 1)))
+  ; A form is a pattern that lies in one way: the squares in my colour, and then the others.
+  (def (forms pattern)
+    (for (turns (range 4))
+      (tuple (squares-of (minus (range 8) (enemy-numbers pattern)) turns)
+             (squares-of (enemy-numbers pattern) turns))))
+  (def book (for (pattern patterns) (tuple pattern (forms pattern))))    ; looked up below
+  (def (forms-of pattern)
+    (joined (entry book) (if (= (nth entry 0) pattern) (nth entry 1) (set))))
+
+  (state (at (square sites)) empty)
+  (state (covered (tile (range (* 2 (size patterns))))) (set))          ; by each tile
+  (state (tiles-placed) 0)
+  (def frames (for (tile (range (tiles-placed))) (covered tile)))        ; the IDE draws a line around each
+  (state (tiles-left (player players)) (size patterns))
+  (state (stack (player players) (place (range (size patterns)))) none)         ; 0 is the next
+  (state (veto-left? (player players)) true)
+  (def open-places                         ; those in the stacks that have no tile yet
+    (for (player players) (place (range (size patterns)))
+      (when (= (stack player place) none) (tuple player place))))
+  (setup                                   ; shuffle: the next place gets any unused pattern
+    (repeat
+      (pick (next (only (next open-places) (= next (min open-places))))
+            (pattern (minus patterns
+                       (for (place (range (size patterns))) (stack (nth next 0) place))))
+        (put (stack (nth next 0) (nth next 1)) pattern))))
+
+  ; --- where a tile fits
+  (def frontier                            ; the empty squares beside my colour
+    (if (= (tiles-placed) 0) (set centre) (meet empties (joined (square (stones me)) (adj square)))))
+  (def (all-squares form) (union (nth form 0) (nth form 1)))
+  (def (places form)                       ; for the square (0 0) of the form
+    (only (to (for (square frontier)
+                   (cell (if (= (tiles-placed) 0) (all-squares form) (nth form 0)))
+                (- square cell)))
+      (every (cell (all-squares form)) (and (in? (+ to cell) sites) (empty? (+ to cell))))))
+  (def (next-to-place player) (when (> (tiles-left player) 0) (stack player 0)))
+  (def (move-up player last-pattern)       ; the others move up; the last place gets last-pattern
+    (put (stack player place)
+         (cond ((< place (- (tiles-left player) 1)) (stack player (+ place 1)))
+               ((= place (- (tiles-left player) 1)) last-pattern)
+               (true none))
+      (place (range (size patterns)))))
+
+  (def veto
+    (named :veto
+      (require (and (veto-left? me) (> (tiles-left opp) 1)))
+      (put (veto-left? me) false)
+      (move-up opp (stack opp 0))))
+  (def place-tile
+    (let (pattern (next-to-place me))
+      (do (require (!= pattern none))
+          (pick (form (forms-of pattern)) (to (places form))
+            (do (put (at (+ to cell)) (piece me :tile) (cell (nth form 0)))
+                (put (at (+ to cell)) (piece opp :tile) (cell (nth form 1)))
+                (put (covered (tiles-placed)) (for (cell (all-squares form)) (+ to cell)))
+                (put (tiles-placed) (+ (tiles-placed) 1))
+                (move-up me none)
+                (put (tiles-left me) (- (tiles-left me) 1)))))))
+  (def miss-a-turn                         ; the tile goes to the bottom of the stack
+    (named :pass (if (= (tiles-left me) 0) (do) (move-up me (stack me 0)))))
+  (move (orelse (do (either (do) veto) place-tile) miss-a-turn))
+
+  (def (can-place-any? player)
+    (as player
+      (some (place (range (tiles-left me))) (form (forms-of (stack me place)))
+        (not (null? (places form))))))
+  (def (score player)                      ; the tiles in the largest area
+    (fold (most 0) (area (regions (stones player)))
+      (max most (size (only (tile (range (tiles-placed))) (touches? area (covered tile)))))))
+  (end (when (and (not (can-place-any? opp)) (not (can-place-any? me)))
+         (higher (score Black) (score White)))))

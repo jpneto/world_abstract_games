@@ -1,0 +1,55 @@
+; Strands
+;
+; Nick Bentley, 2022. Every cell has a number. On your turn choose a number, such as 3,
+; and cover up to that many empty cells that show it. Black begins by covering a single 2.
+; When the board is full, the largest group wins. Ties are decided by the second largest
+; groups, and so on.
+; New setup draws other numbers; Restart keeps the present ones.
+(game strands
+  (def side-length 6)
+  (board hex (hexagon side-length))
+  (use connection)                         ; gives groups
+  (state (at (cell sites)) empty)
+  (state (number (cell sites)) 0)          ; back to 0 when the cell is covered
+  (turn-state (chosen) 0)                  ; the number chosen this turn
+  (turn-state (stones-placed) 0)
+
+  ; --- the random setup: low numbers near the centre and high ones at the edge, as on the
+  ; published boards. Each cell draws from the list of its ring; a repeated number is likelier.
+  (def rings
+    (tuple (tuple 1) (tuple 1 2 2 2) (tuple 2) (tuple 2 3) (tuple 3 3 4) (tuple 4 4 5)))
+  (def (ring cell)                         ; distance from the centre: 0 to 5
+    (let (x (nth cell 0)) (y (nth cell 1))
+      (max x y (+ x y) (- x) (- y) (- (+ x y)))))
+  (def (cells-with n) (only (cell sites) (= (number cell) n)))
+  (setup
+    (do (repeat
+          (pick (cell (cells-with 0))
+            (let (numbers (nth rings (ring cell)))
+              (pick (which (range (size numbers)))
+                (put (number cell) (nth numbers which))))))
+        (require (<= (size (cells-with 1)) 4))))     ; otherwise draw everything again
+
+  ; --- a turn, one stone at a time
+  (def allowed                             ; the cells that may be covered now
+    (cond ((= (size empties) (size sites)) (cells-with 2))       ; the first move
+          ((= (chosen) 0)                  empties)
+          (true                            (cells-with (chosen)))))
+  (def place-stone
+    (pick (cell allowed)
+      (let (n (number cell))
+           (most (if (= (size empties) (size sites)) 1 n))
+        (do (put (at cell) me)
+            (put (number cell) 0)
+            (put (chosen) n)
+            (put (stones-placed) (+ (stones-placed) 1))
+            (if (or (= (stones-placed) most) (null? (cells-with n)))
+                (do)
+                (again))))))
+  (move (either place-stone
+                (named :done (require (> (stones-placed) 0)))))
+
+  (def (score player)                      ; the largest group
+    (fold (most 0) (group (groups player)) (max most (size group))))
+  (end (when (null? empties)
+         (leaders (player players) (group (groups player)) (size group)))))

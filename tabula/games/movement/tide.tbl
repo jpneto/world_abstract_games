@@ -1,0 +1,89 @@
+; Tide
+;
+; Bring in sea creatures and move them around the shoal, which must always stay together.
+; Fill the six cells around the enemy orca. A new tile may touch only tiles of your own colour.
+; Orca: slides one cell. Crab: one cell, also on top of other tiles. Sea horse: jumps over a
+; row of tiles. Octopus: slides three cells. Shark: slides as far as it likes. The orca
+; must come in by your fourth turn, and before that you cannot move. (This is the game of Hive.)
+(game tide
+  (board hex (hexagon 12))                 ; the real game has no board; this is room enough
+  (use repetition)                         ; gives earlier-times
+  (def tiles-high 5)                       ; four crabs can stand on another tile
+  (def creatures (set :orca :crab :sea-horse :octopus :shark))
+  (def (how-many creature)
+    (cond ((= creature :orca) 1) ((in? creature (set :crab :octopus)) 2) (true 3)))
+  (state (at (cell sites) (level (range tiles-high))) empty)
+  (state (height (cell sites)) 0)
+  (state (in-hand (player players) (creature creatures)) (how-many creature))
+
+  (def (top cell) (if (= (height cell) 0) empty (at cell (- (height cell) 1))))
+  (def shoal (only (cell sites) (> (height cell) 0)))
+  (def (tops player) (only (cell shoal) (= (owner (top cell)) player)))
+  (def (lay tile cell)
+    (do (put (at cell (height cell)) tile) (put (height cell) (+ (height cell) 1))))
+  (def (lift cell)
+    (do (put (at cell (- (height cell) 1)) empty) (put (height cell) (- (height cell) 1))))
+
+  (def in-view                             ; the IDE shows only this part of the board
+    (union (set (tuple 0 0)) (joined (cell shoal) (near (adj cell)) (adj near))))
+
+  ; --- bring in a tile
+  (def tiles-played (- 11 (fold (sum 0) (creature creatures) (+ sum (in-hand me creature)))))
+  (def orca-waits? (= (in-hand me :orca) 1))
+  (def entry-cells
+    (cond ((null? shoal) (set (tuple 0 0)))
+          ((= (size shoal) 1) (adj (the shoal)))
+          (true (minus (minus (joined (cell (tops me)) (adj cell)) shoal)
+                       (joined (cell (tops opp)) (adj cell))))))
+  (def bring-in
+    (pick (creature (if (and orca-waits? (= tiles-played 3)) (set :orca) creatures))
+          (cell entry-cells)
+      (do (require (> (in-hand me creature) 0))
+          (lay (piece me creature) cell)
+          (put (in-hand me creature) (- (in-hand me creature) 1)))))
+
+  ; --- move a tile; rest is the shoal without it
+  (def (gates from to) (meet (adj from) (adj to)))           ; the cells on both sides of a step
+  (def (slides from rest)                  ; along one tile, and not between two
+    (only (to (minus (adj from) rest)) (= (size (meet (gates from to) rest)) 1)))
+  (def (climbs from rest)                  ; heights are counted without the crab
+    (let (from-height (- (height from) 1))
+      (only (to (adj from))
+        (let (gate-heights (for (gate (gates from to)) (tuple (height gate) gate)))
+             (lowest (if (< (size gate-heights) 2) 0 (nth (min gate-heights) 0)))
+          (and (<= lowest (max from-height (height to)))
+               (or (> from-height 0) (> (height to) 0)
+                   (not (null? (meet (gates from to) rest)))))))))
+  (def (jumps from rest)
+    (for (way orth)
+      (let (row (close (cell (set from)) (meet (set (step way cell)) rest)))
+        (when (> (size row) 1) (walk from way (size row))))))
+  (def (three-slides from rest)
+    (joined (one (slides from rest)) (two (minus (slides one rest) (set from)))
+      (minus (slides two rest) (set from one))))
+  (def (long-slides from rest) (minus (close (cell (set from)) (slides cell rest)) (set from)))
+  (def (targets from creature rest)
+    (cond ((= creature :orca) (slides from rest))
+          ((= creature :crab) (climbs from rest))
+          ((= creature :sea-horse) (jumps from rest))
+          ((= creature :octopus) (three-slides from rest))
+          (true (long-slides from rest))))
+  (def (one-shoal? rest)
+    (= rest (close (cell (set (min rest))) (meet (adj cell) rest))))
+  (def movable                             ; taking it up does not split the shoal
+    (only (cell (tops me)) (or (> (height cell) 1) (one-shoal? (minus shoal (set cell))))))
+  (def move-tile
+    (do (require (not orca-waits?))
+        (pick (from movable)
+              (to (targets from (the (only (creature creatures) (= (top from) (piece me creature))))
+                           (if (> (height from) 1) shoal (minus shoal (set from)))))
+          (let (tile (top from)) (do (lift from) (lay tile to))))))
+  (move (orelse (either bring-in move-tile) pass))
+
+  (def (surrounded? player)
+    (some (cell shoal) (level (range (height cell)))
+      (and (= (at cell level) (piece player :orca)) (every (next (adj cell)) (> (height next) 0)))))
+  (end (cond ((and (surrounded? me) (surrounded? opp)) :draw)
+             ((surrounded? opp) me)
+             ((surrounded? me) opp)
+             ((>= earlier-times 2) :draw))))

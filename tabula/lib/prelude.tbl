@@ -1,0 +1,61 @@
+; Everything here is ordinary library code, written in the language itself.
+(module prelude
+  ; --- logic and sets
+  (macro (when c e) (if c e none))
+  (macro (cond) none)
+  (macro (cond (c e) rest ...) (if c e (cond rest ...)))
+  (macro (and) true)
+  (macro (and a rest ...) (if a (and rest ...) false))
+  (macro (or) false)
+  (macro (or a rest ...) (if a true (or rest ...)))
+  (macro (only (x S) c) (for (x S) (when c x)))
+  (macro (some (x S) c) (not (null? (for (x S) (when c true)))))
+  (macro (some (x S) more ...) (some (x S) (some more ...)))        ; several variables
+  (macro (every (x S) c) (null? (for (x S) (when (not c) true))))
+  (macro (every (x S) more ...) (every (x S) (every more ...)))
+  (macro (joined (x S) e) (fold (acc (set)) (x S) (union acc e)))
+  (macro (joined (x S) more ...) (joined (x S) (joined more ...)))
+  ; --- actions
+  (macro (require c) (if c (do) none))
+  (macro (orelse a b) (either a (do (require (null? (after a))) b)))
+  (macro (exhaust a) (do (repeat a) (require (null? (after a)))))
+  (macro (named tag a ...) (pick (_ (set tag)) (do a ...)))
+  (def pass (named :pass))
+  (def (place v S) (pick (s S) (put (at s) v)))
+  (def (shift a b) (do (put (at b) (at a)) (put (at a) empty)))
+  (def (clear S) (put (at s) empty (s S)))
+  ; --- players and turns
+  (macro (again) (turn-to me))             ; the turn ends, but the same player takes the next one
+  (def (other p) (the (minus players (set p))))    ; for two players only, and so is opp
+  (def opp (other me))
+  (def opps (minus players (set me)))      ; for any number of players
+  (def (next-player p)                     ; the one after p in the order of play
+    (the (for (i (range (size players)))
+           (when (= p (nth players i)) (nth players (mod (+ i 1) (size players)))))))
+  (macro (leaders (p S) score)             ; all who have the highest score
+    (let (best (fold (most none) (p S)
+                 (let (n score) (if (or (= most none) (> n most)) n most))))
+      (only (p S) (= score best))))
+  ; With several scores for each: the largest decides, and if it is equal, the next largest.
+  (macro (leaders (p S) (x T) score)
+    (fold (best (only (p S) true)) (lowered (for (p S) (x T) (- score)))    ; the largest first
+      (leaders (p best) (size (only (x T) (= (- score) lowered))))))
+  (def ply (- (size past) 1))              ; counts every step, also after (again)
+  (def turn-number                         ; 0, 1, 2...: goes up only when another player moves
+    (nth (fold (seen (tuple -1 none)) (p past)
+           (let (who (under p turn))
+             (if (= who (nth seen 1)) seen (tuple (+ (nth seen 0) 1) who))))
+         0))
+  (def (stuck? p) (as p (null? (after move))))
+  (def (higher b w) (cond ((> b w) Black) ((< b w) White) (true :draw)))
+  ; --- looking at the board
+  (def sides (for (i (range edge-count)) (side i)))
+  (def (adj s) (for (d orth) (step d s)))
+  (def (empty? s) (= (at s) empty))
+  (def (mine? s) (= (owner (at s)) me))
+  (def (theirs? s) (in? (owner (at s)) opps))
+  (def empties (only (s sites) (empty? s)))
+  (def (stones p) (only (s sites) (= (owner (at s)) p)))
+  (def (pieces p k) (only (s sites) (= (at s) (piece p k))))
+  (def (slide s d) (only (y (close (x (set s)) (only (n (set (step d x))) (empty? n)))) (!= y s)))
+  (def (walk s d n) (fold (x s) (i (range n)) (step d x))))

@@ -1,0 +1,50 @@
+; Natal Seas
+;
+; Place a pod where more of the pods around are yours than the enemy's. Or let a pod dive, as
+; often as you like, each time passing along another pod and never to a space with more
+; enemies than friends around it. Your pods and the spaces that the enemy can never
+; enter are your territory. More than half of the board wins.
+(game natal-seas
+  (def side-length 7)                      ; or 6, 8
+  (board hex (hexagon side-length))
+  (state (at (space sites)) empty)
+  (state (passes) 0)
+  (def (friends player space) (size (only (next (adj space)) (= (owner (at next)) player))))
+
+  ; --- the moves
+  (def opening (minus empties (set (tuple 0 0))))
+  (def influenced (only (space empties) (> (friends me space) (friends opp space))))
+  (def (dives from pods)                   ; one dive; pods are the others on the board
+    (only (to (adj from))
+      (and (empty? to)
+           (not (null? (meet (meet (adj from) (adj to)) pods)))
+           (<= (size (meet (adj to) (stones opp))) (+ (size (meet (adj to) (meet pods (stones me)))) 1)))))
+  (def migrate
+    (pick (from (stones me))
+          (to (let (pods (minus (minus sites empties) (set from)))
+                (minus (close (space (set from)) (dives space pods)) (set from))))
+      (shift from to)))
+  (move
+    (if (< ply 2)
+        (place me opening)
+        (orelse (do (either (place me influenced) migrate) (put (passes) 0))
+                (named :pass (put (passes) (+ (passes) 1))))))
+
+  ; --- the territory: where the enemy could never come, while my pods stay
+  (def (grown reached walls)               ; the spaces they could enter from those they reached
+    (only (space (minus empties reached))
+      (let (near (meet (adj space) reached)) (against (size (meet (adj space) walls)))
+        (or (> (size near) against)
+            (and (= (size near) against)
+                 (some (next near)
+                   (not (null? (meet (meet (adj space) (adj next)) (union reached walls))))))))))
+  (def (reachable player)                  ; one stage after the other, until nothing is added
+    (joined (stage (close (reached (set (stones player)))
+                     (set (union reached (grown reached (stones (other player)))))))
+      stage))
+  (def (score player) (size (minus sites (reachable (other player)))))
+  (def half (quot (size sites) 2))
+  (end (cond ((< ply 1) none)
+             ((> (score me) half) me)
+             ((> (score opp) half) opp)
+             ((= (passes) 2) (higher (score Black) (score White))))))

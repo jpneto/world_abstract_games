@@ -1,0 +1,92 @@
+; Tak
+;
+; Place a flat stone, a standing stone (a wall) or your capstone on an empty square, or carry
+; pieces from the top of your stack in a straight line, dropping one or more on every
+; square. Only flat stones can be covered, but a capstone alone flattens a wall. A road of your flat
+; stones and capstones between opposite edges wins. If somebody runs out of pieces, or
+; the board is full, most flat stones on top win. In the first turn you place an enemy stone.
+(game tak
+  (def board-size 5)                       ; 6 by 6 has 30 stones, 4 by 4 has 15 and no capstone
+  (def stones-each 21)
+  (def capstones-each 1)
+  (first White)
+  (board square (rect board-size board-size))
+  (use connection)                         ; gives regions and touches?
+  (def levels (range (* 2 (+ stones-each capstones-each))))
+  (state (at (square sites) (level levels)) empty)           ; a flat stone is just its owner
+  (state (height (square sites)) 0)
+  (state (stones-left (player players)) stones-each)
+  (state (capstones-left (player players)) capstones-each)
+  (turn-state (hand (index (range board-size))) none)        ; what is carried, lowest first
+  (turn-state (carried) 0)
+  (turn-state (hand-at) none)
+
+  (def (top square) (if (= (height square) 0) empty (at square (- (height square) 1))))
+  (def vacant (only (square sites) (= (height square) 0)))
+  (def (flat? value) (in? value players))
+  (def (lay piece-to-lay square)
+    (do (put (at square (height square)) piece-to-lay)
+        (put (height square) (+ (height square) 1))))
+
+  ; --- place a piece
+  (def (place-stone owner-of-stone kinds)
+    (pick (square vacant) (kind kinds)
+      (do (lay (if (= kind :flat) owner-of-stone (piece owner-of-stone kind)) square)
+          (put (stones-left owner-of-stone) (- (stones-left owner-of-stone) 1)))))
+  (def place-capstone
+    (do (require (> (capstones-left me) 0))
+        (pick (square vacant) (lay (piece me :capstone) square))
+        (put (capstones-left me) (- (capstones-left me) 1))))
+  (def place-piece
+    (either (do (require (> (stones-left me) 0)) (place-stone me (set :flat :wall)))
+            place-capstone))
+
+  ; --- carry a stack: how many pieces, which way, and how many to drop on each square
+  (def (pick-up square count)
+    (let (lowest (- (height square) count))
+      (do (put (hand index) (at square (+ lowest index)) (index (range count)))
+          (put (at square (+ lowest index)) empty (index (range count)))
+          (put (height square) lowest)
+          (put (carried) count)
+          (put (hand-at) square))))
+  (def (flattens? square)                  ; a capstone alone on a wall
+    (and (= (carried) 1) (= (hand 0) (piece me :capstone))
+         (in? (top square) (set (piece White :wall) (piece Black :wall)))))
+  (def (can-drop? square) (or (= (top square) empty) (flat? (top square)) (flattens? square)))
+  (def (drop square count)
+    (do (require (can-drop? square))
+        (if (flattens? square)
+            (put (at square (- (height square) 1)) (owner (top square)))
+            (do))
+        (put (at square (+ (height square) index)) (hand index) (index (range count)))
+        (put (height square) (+ (height square) count))
+        (put (hand index) (if (< (+ index count) (carried)) (hand (+ index count)) none)
+          (index (range board-size)))
+        (put (carried) (- (carried) count))
+        (put (hand-at) square)))
+  (def carry-stack
+    (pick (from (only (square sites) (= (owner (top square)) me)))
+          (count (range 1 (+ (min board-size (height from)) 1)))
+          (to (adj from))
+          (first-drop (range 1 (+ count 1)))
+      (let (way (- to from))
+        (do (pick-up from count)
+            (drop to first-drop)
+            (repeat (do (require (!= (step way (hand-at)) none))
+                        (pick (next-drop (range 1 (+ (carried) 1)))
+                          (drop (step way (hand-at)) next-drop))))
+            (require (= (carried) 0))))))
+  (move (if (< ply 2) (place-stone opp (set :flat)) (either place-piece carry-stack)))
+
+  ; --- the end
+  (def (road-squares player)
+    (only (square sites) (in? (top square) (set player (piece player :capstone)))))
+  (def (road? player)
+    (some (group (regions (road-squares player))) (i (range 2))
+      (and (touches? group (side i)) (touches? group (side (+ i 2))))))
+  (def (out-of-pieces? player) (= (+ (stones-left player) (capstones-left player)) 0))
+  (def (score player) (size (only (square sites) (= (top square) player))))
+  (end (cond ((road? me) me)
+             ((road? opp) opp)
+             ((or (null? vacant) (out-of-pieces? me) (out-of-pieces? opp))
+              (higher (score Black) (score White))))))

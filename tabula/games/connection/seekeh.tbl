@@ -1,0 +1,47 @@
+; Seekeh
+;
+; Place two tiles, each touching a tile in play. Then you may shift the tiles of one of your
+; groups, as often as you like: one tile, or a row of tiles along its own line, moves one
+; step. The tiles must all stay together, and your turn ends when the group splits or
+; merges. A closed loop of your tiles wins.
+(game seekeh
+  (def tiles-each 30)
+  (board hex (hexagon 11))                 ; the real game has no board; this is room enough
+  (use connection)                         ; gives flood, group, together? and ring?
+  (state (at (cell sites)) (if (= cell (tuple 0 0)) :grey empty))
+  (state (reserve (player players)) tiles-each)
+  (turn-state (placed) 0)
+  (turn-state (shifting?) false)
+  (turn-state (chosen) none)               ; the group that is shifted in this turn
+
+  (def in-play (minus sites empties))
+  (def in-view                             ; the IDE shows only this part of the board
+    (joined (tile in-play) (near (adj tile)) (adj near)))
+  (def (reach-of tile)                     ; where the tile, or the row that it pushes, can go
+    (for (direction orth)
+      (let (beyond (walk tile direction (row-length tile direction)))
+        (when (empty? beyond) beyond))))
+  (def (row-length tile direction)
+    (size (close (here (set tile)) (only (next (set (step direction here))) (mine? next)))))
+  ; Moving a row one step looks the same as moving its last tile to its front.
+  (def shift-tiles
+    (pick (from (if (= (chosen) none) (stones me) (chosen))) (to (reach-of from))
+      (let (expected (union (minus (group from) (set from)) (set to)))
+        (do (shift from to)
+            (require (together? in-play))
+            (if (= (group to) expected)
+                (do (put (shifting?) true) (put (chosen) expected) (again))
+                (do))))))
+  (def place-tile
+    (pick (cell (meet empties (joined (tile in-play) (adj tile))))
+      (let (last? (or (= ply 0) (= (placed) 1) (= (reserve me) 1)))
+        (do (put (at cell) me)
+            (put (reserve me) (- (reserve me) 1))
+            (cond ((not last?) (do (put (placed) 1) (again)))
+                  ((or (= ply 0) (null? (after shift-tiles))) (do))
+                  (true (do (put (shifting?) true) (again))))))))
+  (move
+    (if (shifting?) (either shift-tiles (named :done)) place-tile))
+  (end (cond ((ring? me) me)
+             ((= turn me) none)
+             ((= (reserve opp) 0) :draw))))

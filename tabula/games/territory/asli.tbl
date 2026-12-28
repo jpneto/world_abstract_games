@@ -1,0 +1,55 @@
+; Asli
+;
+; Like Go, but a group lives if a path of empty points joins it to another group of its
+; colour. Dead groups go to the prison. Instead of placing a stone you may hold, which
+; removes an enemy stone from the prison. Whoever can do neither loses.
+(game asli
+  (def board-size 9)                       ; also 13, 15, 19 or 23
+  (board square (rect board-size board-size))
+  (use connection)                         ; gives groups, flood and touches?
+  (use territory)                          ; gives borders
+  (use repetition)                         ; gives earlier-times
+  (state (at (point sites)) empty)
+  (state (prison (player players)) 0)      ; captured stones, by their colour
+  (state (split (player players)) false)   ; has this player ever had two groups?
+  (state (minimal-incursion) false)        ; was the last action one?
+  (state (held) false)                     ; was the last action to hold?
+
+  (def (around group) (only (point (joined (stone group) (adj stone))) (empty? point)))
+  (def (sees-friend? player own-group)     ; along empty points, not only in a line
+    (let (reach (close (here (around own-group)) (around (set here))))
+      (some (stone (minus (stones player) own-group)) (touches? (adj stone) reach))))
+  (def (dead-groups player)                ; a player's only group so far cannot be dead
+    (if (split player)
+        (only (own-group (groups player)) (not (sees-friend? player own-group)))
+        (set)))
+
+  (def (enemy-territory? point)
+    (= (borders (flood point empties)) (set opp)))
+  (def play
+    (pick (point empties)
+      (let (incursion? (enemy-territory? point))
+        (do (put (at point) me)
+            (put (split me) (or (split me) (> (size (groups me)) 1)))
+            (let (killed (dead-groups opp))
+                 (minimal? (and incursion? (= (size killed) 1)))
+              (do (require (not (and minimal? (minimal-incursion))))   ; instead of ko
+                  (clear (joined (own-group killed) own-group))
+                  (require (null? (dead-groups me)))
+                  (imprison (size (joined (own-group killed) own-group)))
+                  (put (minimal-incursion) minimal?)
+                  (put (held) false)))))))
+  ; Stones of opposite colours leave the prison in pairs.
+  (def (imprison count)
+    (let (enemy (+ (prison opp) count)) (pairs (min enemy (prison me)))
+      (do (put (prison opp) (- enemy pairs))
+          (put (prison me) (- (prison me) pairs)))))
+  (def hold
+    (named :hold
+      (require (> (prison opp) 0))
+      (put (prison opp) (- (prison opp) 1))
+      (put (minimal-incursion) false)
+      (put (held) true)))
+  (move (either play hold))
+  (end (cond ((and (not (held)) (>= earlier-times 1)) :draw)
+             ((stuck? opp) me))))

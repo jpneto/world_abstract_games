@@ -1,0 +1,63 @@
+; Fanorona
+;
+; Capture a whole line of enemies by moving up to it or away from it. To play, click a
+; stone and the point where it goes. If it could capture in both ways, click the enemy
+; stone to take. A stone may go on while it captures.
+(game fanorona
+  (def columns 9)
+  (def rows 5)
+  (def centre (tuple (quot columns 2) (quot rows 2)))
+  (first White)
+  (board alquerque (rect columns rows))    ; diagonal lines on every second point
+  (use repetition)                         ; gives earlier-times
+  (state (at (point sites))
+    (let (column (nth point 0)) (row (nth point 1)) (middle (quot rows 2))
+      (cond ((= point centre) empty)
+            ((< row middle) White)
+            ((> row middle) Black)         ; the middle row alternates:
+            ((= (mod column 2) (if (< column (nth centre 0)) 0 1)) Black)
+            (true White))))
+  (turn-state (mover) none)                ; during a capture: the stone that moves,
+  (turn-state (heading) none)              ; its last direction,
+  (turn-state (visited) (set))             ; and all points where it has been
+
+  (def every-way (union orth diag))
+  (def (steps from)                        ; empty points next to from, along the lines
+    (only (to (for (direction every-way) (step direction from))) (empty? to)))
+
+  ; The unbroken line of enemies that starts next to a point.
+  (def (enemy-line point direction)
+    (let (first-enemy (only (next (set (step direction point))) (theirs? next)))
+      (close (here first-enemy)
+        (only (next (set (step direction here))) (theirs? next)))))
+  (def (ahead from to) (enemy-line to (- to from)))          ; taken by approach
+  (def (behind from to) (enemy-line from (- from to)))       ; taken by withdrawal
+  (def (captures? from to)
+    (not (null? (union (ahead from to) (behind from to)))))
+
+  (def (capture-points from)               ; never twice the same way, or to an old point
+    (only (to (minus (steps from) (visited)))
+      (and (!= (- to from) (heading)) (captures? from to))))
+  (def capture-step
+    (pick (to (capture-points (mover)))
+      (let (from (mover)) (direction (- to from))
+           (approach (ahead from to)) (withdrawal (behind from to))
+        (do (shift from to)
+            (put (mover) to)
+            (put (heading) direction)
+            (put (visited) (union (visited) (set from)))
+            (if (or (null? approach) (null? withdrawal))
+                (clear (union approach withdrawal))
+                (pick (enemy (set (step direction to) (step (- direction) from)))
+                  (clear (if (in? enemy approach) approach withdrawal))))))))
+  (def capture
+    (pick (from (only (from (stones me)) (not (null? (capture-points from)))))
+      (do (put (mover) from)
+          capture-step
+          (repeat capture-step))))         ; going on is allowed, not compulsory
+  (def quiet-move
+    (pick (from (stones me)) (to (steps from)) (shift from to)))
+
+  (move (orelse capture quiet-move))       ; but the first capture is compulsory
+  (end (cond ((stuck? opp) me)             ; no stones left, or all of them blocked
+             ((>= earlier-times 2) :draw))))

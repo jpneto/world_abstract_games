@@ -1,0 +1,66 @@
+; Cannon
+;
+; Take the enemy Town. Soldiers step forward and capture forward or sideways. A soldier
+; next to an enemy soldier may jump two squares back. Three soldiers in a line are a
+; cannon: it can slide along its line, or shoot over an empty square at an enemy two or
+; three squares away. First each player places a Town. To slide, click the rear soldier
+; and then the square in front. To shoot, click the front soldier and then the enemy.
+(game cannon
+  (def board-size 10)
+  (board square (rect board-size board-size))
+  (state (at (square sites))               ; five columns of three soldiers each
+    (let (row (nth square 1)) (even-column? (= (mod (nth square 0) 2) 0))
+      (cond ((and even-column? (>= row 1) (<= row 3)) Black)
+            ((and (not even-column?) (>= row 6) (<= row 8)) White)
+            (true empty))))
+
+  (def place-town                          ; on the home row, but not in a corner
+    (place (piece me :town)
+      (only (square (side (if (= me Black) 2 0)))
+        (and (> (nth square 0) 0) (< (nth square 0) (- board-size 1))))))
+
+  (def soldiers (only (square sites) (= (at square) me)))        ; the Town never moves
+  (def every-way (union orth diag))
+  (def (ahead sideways) (tuple sideways (if (= me Black) 1 -1)))
+  (def (back sideways) (- (ahead sideways)))
+  (def three-ways (set -1 0 1))
+
+  ; --- one soldier
+  (def (steps from)
+    (only (to (for (sideways three-ways) (step (ahead sideways) from))) (empty? to)))
+  (def (captures from)
+    (only (to (union (for (sideways three-ways) (step (ahead sideways) from))
+                     (set (step east from) (step west from))))
+      (theirs? to)))
+  (def (threatened? from) (some (direction every-way) (= (at (step direction from)) opp)))
+  (def (retreats from)
+    (if (threatened? from)
+        (for (sideways three-ways)
+          (let (over (step (back sideways) from)) (to (walk from (back sideways) 2))
+            (when (and (empty? over) (empty? to)) to)))
+        (set)))
+
+  ; --- three soldiers in a line, seen from one end
+  (def (cannon-from? rear direction)
+    (every (i (range 3)) (= (at (walk rear direction i)) me)))
+  (def (slides from)
+    (only (to (for (direction every-way)
+                (when (cannon-from? from direction) (walk from direction 3))))
+      (empty? to)))
+  (def (targets front)
+    (joined (direction every-way)
+      (if (and (cannon-from? front (- direction)) (empty? (step direction front)))
+          (only (target (for (distance (set 2 3)) (walk front direction distance)))
+            (theirs? target))
+          (set))))
+
+  (def move-soldier
+    (pick (from soldiers)
+          (to (union (steps from) (captures from) (retreats from) (slides from)))
+      (shift from to)))
+  (def shoot
+    (pick (front soldiers) (target (targets front)) (put (at target) empty)))
+  (move (if (< ply 2) place-town (either move-soldier shoot)))
+  (end (cond ((< ply 2) none)
+             ((null? (pieces opp :town)) me)
+             ((stuck? opp) me))))

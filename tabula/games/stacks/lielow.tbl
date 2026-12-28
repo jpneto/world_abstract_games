@@ -1,0 +1,51 @@
+; Lielow
+;
+; A stack jumps in a straight line exactly as many squares as it is high. It then grows
+; by one, or shrinks to one if it captured. A stack that is taller than all others of
+; its colour becomes king. Lose your king and you lose the game.
+(game lielow
+  (def board-size 8)
+  (board square (rect board-size board-size))
+  (def (start-row square)
+    (cond ((= (nth square 1) 1) Black)
+          ((= (nth square 1) (- board-size 2)) White)
+          (true empty)))
+  (state (at (square sites)) (start-row square))              ; whose stack: a king or not
+  (state (height (square sites)) (if (= (start-row square) empty) 0 1))
+  (state (dethroned) none)                 ; the player whose king is gone
+
+  (def (landing from direction) (walk from direction (height from)))
+  (def every-way (union orth diag))
+  (def (take-away square)
+    (do (if (= (kind (at square)) :king) (put (dethroned) (owner (at square))) (do))
+        (put (at square) empty)
+        (put (height square) 0)))
+  (def (jump from to)
+    (let (stack (at from))
+         (new-height (if (theirs? to) 1 (+ (height from) 1)))
+      (do (if (theirs? to) (take-away to) (do))
+          (put (at to) stack)
+          (put (height to) new-height)
+          (put (at from) empty)
+          (put (height from) 0))))
+
+  (def (tallest player)
+    (let (top (fold (most 0) (stack (stones player)) (max most (height stack))))
+      (only (stack (stones player)) (= (height stack) top))))
+  (def (crown player)                      ; on a tie the crown stays where it is
+    (if (= (size (tallest player)) 1)
+        (do (put (at stack) player (stack (stones player)))
+            (put (at stack) (piece player :king) (stack (tallest player))))
+        (do)))
+
+  (def move-stack
+    (pick (from (stones me))
+      (either (pick (to (only (to (for (direction every-way) (landing from direction)))
+                          (not (mine? to))))
+                (jump from to))
+              (named :off-the-board
+                (require (some (direction every-way) (= (landing from direction) none)))
+                (take-away from)))))
+  (move (do move-stack (crown me) (crown opp)))
+  (end (cond ((= (dethroned) none) none)
+             (true (other (dethroned))))))

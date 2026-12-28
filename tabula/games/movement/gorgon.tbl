@@ -1,0 +1,40 @@
+; Gorgon
+;
+; The top and the bottom of the board are joined, as on a tube. Step diagonally forward, or
+; jump over enemies next to you, in any direction but backward: they turn to stone. A
+; jump may be followed by more jumps. If you cannot move, you lose.
+(module tube                               ; a square board whose rows go round
+  (use square)
+  (change (step direction square)
+    (let (to (+ square direction))
+         (around (tuple (nth to 0) (mod (nth to 1) (size (side 3)))))
+      (when (in? around sites) around))))
+(game gorgon
+  (def board-size 8)
+  (board tube (rect board-size board-size))
+  (state (at (square sites))
+    (cond ((< (nth square 1) 2) Black)
+          ((>= (nth square 1) (- board-size 2)) White)
+          (true empty)))
+  (state (quiet-moves) 0)                  ; since the last one was petrified
+  (turn-state (jumper) none)
+  (def up (if (= me Black) 1 -1))
+  (def forward-slants (set (tuple -1 up) (tuple 1 up)))
+  (def jump-ways (union forward-slants (set (tuple 0 up) (tuple -1 0) (tuple 1 0))))
+  (def jump
+    (pick (to (for (way jump-ways)
+                (let (over (step way (jumper))) (to (step way over))
+                  (when (and (theirs? over) (empty? to)) (tuple way to)))))
+      (let (way (nth to 0))
+        (do (put (at (step way (jumper))) :grey)
+            (shift (jumper) (nth to 1))
+            (put (jumper) (nth to 1))))))
+  (move
+    (pick (from (stones me))
+      (either (pick (to (for (way forward-slants) (step way from)))
+                (do (require (empty? to))
+                    (shift from to)
+                    (put (quiet-moves) (+ (quiet-moves) 1))))
+              (do (put (jumper) from) jump (repeat jump) (put (quiet-moves) 0)))))
+  (end (cond ((stuck? opp) me)
+             ((>= (quiet-moves) 100) :draw))))     ; not in the original rules

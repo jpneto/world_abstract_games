@@ -1,0 +1,84 @@
+; Volo
+;
+; Bring all your birds together in one flock. Add a bird away from your others, or let a
+; bird, or a straight row of birds, fly in a line so that its flock stays whole and grows. If a
+; move separates the enemy birds, all but one part of them fly away; you choose which part stays.
+(module (sky n)                            ; a hexagon without its corners and its centre
+  (use (hexagon n) :as whole)
+  (def tips
+    (only (point whole/shape)
+      (> (size (only (i (range 6)) (in? point (whole/edge i)))) 1)))
+  (def shape (minus whole/shape (union tips (set (tuple 0 0)))))
+  (def edge-count 6)
+  (def (edge i) (meet (whole/edge i) shape)))
+(game volo
+  (board hex (sky 7))
+  (use connection)                         ; gives groups, group, flood and regions
+  (def birds-each 60)
+  (def start-black (set (tuple 0 -5) (tuple -5 5) (tuple 5 0)))
+  (def start-white (set (tuple -5 0) (tuple 5 -5) (tuple 0 5)))
+  (state (at (point sites))
+    (cond ((in? point start-black) Black) ((in? point start-white) White) (true empty)))
+  (state (reserve (player players)) (- birds-each 3))
+  (state (passes) 0)
+
+  ; --- add a bird
+  (def (reachable player)                  ; over empty points and the player's own birds
+    (close (point (stones player))
+      (only (next (adj point)) (or (empty? next) (= (owner (at next)) player)))))
+  (def places
+    (if (= (reserve me) 0)
+        (set)
+        (only (point (meet empties (reachable me))) (not (some (next (adj point)) (mine? next))))))
+  (def shared-places (meet places (reachable opp)))          ; where the enemy could go too
+  (def add-bird
+    (pick (point places) (do (put (at point) me) (put (reserve me) (- (reserve me) 1)))))
+
+  ; --- let birds fly: click both ends of the row (twice the same for one bird), then where
+  ; --- the first of them lands
+  (def (own-row bird direction)
+    (close (here (set bird)) (only (next (set (step direction here))) (mine? next))))
+  (def (row first last)
+    (joined (direction orth)
+      (when (in? last (own-row first direction))
+        (meet (own-row first direction) (own-row last (- direction))))))
+  (def (row-ends first) (joined (direction orth) (own-row first direction)))
+  (def (flights birds direction)           ; how many steps are possible
+    (minus (close (steps (set 0))
+             (when (every (bird birds)
+                     (let (next (walk bird direction (+ steps 1)))
+                       (or (empty? next) (in? next birds))))
+               (set (+ steps 1))))
+           (set 0)))
+  (def (fly birds direction steps)
+    (let (flock (group (min birds))) (landing (for (bird birds) (walk bird direction steps)))
+      (do (put (at bird) empty (bird birds))
+          (put (at bird) me (bird landing))
+          (let (new-flock (group (min landing)))
+            (require (and (> (size new-flock) (size flock))
+                          (null? (minus (minus flock birds) new-flock))))))))
+  (def let-fly
+    (pick (first (stones me)) (last (row-ends first))
+          (landing (for (direction orth) (steps (flights (row first last) direction))
+                     (tuple direction steps)))
+      (fly (row first last) (nth landing 0) (nth landing 1))))
+
+  ; --- the parts of the enemy
+  (def enemy-parts
+    (only (part (regions (union empties (stones opp)))) (touches? part (stones opp))))
+  (def separate-enemy
+    (if (< (size enemy-parts) 2)
+        (do)
+        (pick (bird-that-stays (stones opp))
+          (let (lost (minus (stones opp) (flood bird-that-stays (union empties (stones opp)))))
+            (do (put (at bird) empty (bird lost))
+                (put (reserve opp) (+ (reserve opp) (size lost))))))))
+  (move
+    (either (do (either add-bird let-fly) separate-enemy (put (passes) 0))
+            (named :pass
+              (require (null? shared-places))
+              (require (null? (after let-fly)))
+              (put (passes) (+ (passes) 1)))))
+  (end (cond ((= (passes) 2) :draw)
+             ((= (size (groups me)) 1) me)
+             ((= (size (groups opp)) 1) opp))))

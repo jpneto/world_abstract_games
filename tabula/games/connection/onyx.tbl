@@ -1,0 +1,106 @@
+; Onyx
+;
+; The board is made of squares and triangles. Pieces go on the points and on the midpoints of
+; the squares, but on a midpoint only while all four corners of its square are empty. Black
+; joins the top and bottom, White the left and right. If you complete a square with an empty
+; midpoint so that each player has two opposite corners, the two enemy pieces are captured.
+(module (squares-and-triangles n)
+  ; A point is (column row). The cells between the points are squares, with a midpoint
+  ; (column row 1), and pairs of triangles, in turn like the fields of a chessboard.
+  (def points (for (x (range n)) (y (range n)) (tuple x y)))
+  (def midpoints
+    (for (x (range (- n 1))) (y (range (- n 1)))
+      (when (= (mod (+ x y) 2) 1) (tuple x y 1))))
+  (def sites (union points midpoints))
+  (def (midpoint? site) (in? site midpoints))
+  (def (corners-of midpoint)
+    (let (x (nth midpoint 0)) (y (nth midpoint 1))
+      (set (tuple x y) (tuple (+ x 1) y) (tuple x (+ y 1)) (tuple (+ x 1) (+ y 1)))))
+  (def (squares-at point)                  ; the midpoints of the squares with this corner
+    (meet midpoints
+      (for (left (range 2)) (down (range 2))
+        (tuple (- (nth point 0) left) (- (nth point 1) down) 1))))
+  (def (joined-diagonally? a b)            ; by the line between two triangles
+    (let (x (min (nth a 0) (nth b 0))) (y (min (nth a 1) (nth b 1))) (way (- b a))
+      (and (= (mod (+ x y) 2) 0)
+           (= (= (mod y 2) 0) (= (+ (nth way 0) (nth way 1)) 0)))))
+  (def (diagonal-neighbours point)
+    (only (other (for (x (set -1 1)) (y (set -1 1)) (+ point (tuple x y))))
+      (and (in? other points) (joined-diagonally? point other))))
+  (def (neighbours site)
+    (if (midpoint? site)
+        (corners-of site)
+        (union (squares-at site)
+          (union (diagonal-neighbours site)
+            (meet points (for (way (set (tuple 1 0) (tuple 0 1) (tuple -1 0) (tuple 0 -1)))
+                           (+ site way)))))))
+  (def orth (range 8))                     ; the directions only count the neighbours
+  (def diag (set))
+  (def (step direction site)
+    (the (for (next (neighbours site))
+           (when (= direction (size (only (other (neighbours site)) (< other next)))) next))))
+  (def edge-count 4)
+  (def (side i)                            ; top, right, bottom, left
+    (only (point points)
+      (= (nth point (if (in? i (set 0 2)) 1 0)) (if (in? i (set 0 1)) (- n 1) 0))))
+  ; Where the IDE draws a site. The number makes the squares and triangles regular.
+  (def turn-of-squares 0.268)
+  (def (shifted x y) (+ x (* turn-of-squares (mod y 2))))
+  (def (outline-of point)
+    (let (x (nth point 0)) (y (nth point 1)) (tuple (shifted x y) (shifted y x))))
+  (def (outline site)
+    (if (midpoint? site)
+        (let (sum (fold (sum (tuple 0 0)) (corner (corners-of site)) (+ sum (outline-of corner))))
+          (tuple (* 0.25 (nth sum 0)) (* 0.25 (nth sum 1))))
+        (outline-of site))))
+(game onyx
+  (def board-size 12)                      ; or 13, 15, 19
+  (use (squares-and-triangles board-size))
+  (use connection)                         ; gives connects?
+  (def (goals player)
+    (if (= player Black) (set (side 0) (side 2)) (set (side 1) (side 3))))
+  (def (mirror site)
+    (if (midpoint? site)
+        (tuple (nth site 1) (nth site 0) 1)
+        (tuple (nth site 1) (nth site 0))))
+  ; At the start, two pieces of Black stand in the middle of the left and right sides, and two
+  ; of White at the top and bottom: the outer corners of the square nearest to the middle.
+  (def (middle-of row)                     ; the first place of that square along the side
+    (let (nearest (min (for (i (range (- board-size 1)))
+                         (when (= (mod (+ row i) 2) 1)
+                           (let (off (- (* 2 i) (- board-size 2)))
+                             (tuple (max off (- off)) i))))))
+      (nth nearest 1)))
+  (def black-start
+    (union (for (i (range 2)) (tuple 0 (+ (middle-of 0) i)))
+           (for (i (range 2)) (tuple (- board-size 1) (+ (middle-of (- board-size 2)) i)))))
+  (state (at (site sites))
+    (cond ((in? site black-start) Black)
+          ((in? (mirror site) black-start) White)
+          (true empty)))
+
+  (def allowed
+    (only (site empties)
+      (or (not (midpoint? site)) (every (corner (corners-of site)) (empty? corner)))))
+  (def (opposite corner square)
+    (- (+ (tuple (nth square 0) (nth square 1)) (tuple (+ (nth square 0) 1) (+ (nth square 1) 1)))
+       corner))
+  (def (captures point)                    ; after a piece of mine is placed there
+    (joined (square (squares-at point))
+      (let (across (opposite point square))
+           (others (minus (corners-of square) (set point (opposite point square))))
+        (if (and (empty? square) (mine? across) (every (corner others) (theirs? corner)))
+            others
+            (set)))))
+  (def place-piece
+    (pick (site allowed)
+      (do (put (at site) me)
+          (if (midpoint? site) (do) (clear (captures site))))))
+  (def take-over                           ; the second player may take the first piece, mirrored
+    (named :swap
+      (require (= ply 1))
+      (pick (site (minus (stones opp) black-start))
+        (do (put (at site) empty) (put (at (mirror site)) me)))))
+  (move (either place-piece take-over))
+  (end (cond ((connects? me (goals me)) me)
+             ((null? allowed) :draw))))

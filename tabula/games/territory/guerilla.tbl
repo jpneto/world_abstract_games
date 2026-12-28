@@ -1,0 +1,161 @@
+; Guerilla
+;
+; In a turn your groups first grow, then move, and then kill. Every group of fewer than five
+; pieces grows by one, and one new group starts. A group of n pieces may make up to n jumps,
+; each over a piece of its own to the point just behind; if it breaks up, only the largest part
+; survives. At the end every piece kills one weaker enemy next to it. A piece is as strong as
+; the number of its own kind around it. If the group of the killer has at least two pieces
+; more, a red token closes the point for ever. Two passes end the game. You score your
+; pieces and the empty points that only you touch.
+(game guerilla
+  (def pieces-each 60)
+  (def largest-group 5)
+  (def quiet-limit 30)                     ; the game also ends after so many turns without change
+  (def turn-limit 400)
+  (first White)
+  (board hex (wide-hexagon 12 7))
+  (use connection)                         ; gives flood, group, groups and regions
+  (state (at (point sites)) empty)
+  (state (passes) 0)
+  (state (quiet-turns) 0)
+  (state (turns) 0)
+  ; What happens within one turn. A group is remembered by its points.
+  (turn-state (grown) (set))               ; the groups that have grown or started
+  (turn-state (started?) false)            ; the new group
+  (turn-state (growth-over?) false)
+  (turn-state (moving) (set))              ; the group on the move, even if it is in parts
+  (turn-state (jumps-left) 0)
+  (turn-state (rested) (set))              ; the groups that have finished moving
+  (turn-state (open-kills) (set))          ; if there is a choice
+  (turn-state (acted?) false)
+  (turn-state (changed?) false)            ; something was placed or killed
+
+  ; --- growth
+  (def edge-points (only (point sites) (< (size (adj point)) 6)))
+  (def start-points                        ; the first piece goes on one of the four outer lines
+    (fold (area edge-points) (i (range 3)) (union area (joined (point area) (adj point)))))
+  (def (groups-around point) (for (next (adj point)) (when (mine? next) (group next))))
+  (def growth-points
+    (if (or (growth-over?) (>= (size (stones me)) pieces-each))
+        (set)
+        (only (point empties)
+          (if (some (next (adj point)) (theirs? next))
+              false
+              (let (near-groups (groups-around point))
+                (cond ((null? near-groups)
+                       (and (not (started?)) (or (> (turns) 0) (in? point start-points))))
+                      ((> (size near-groups) 1) false)
+                      (true (let (mine (the near-groups))
+                              (and (< (size mine) largest-group)
+                                   (null? (meet mine (grown))))))))))))
+  (def grow
+    (pick (point growth-points)
+      (do (if (null? (groups-around point)) (put (started?) true) (do))
+          (put (at point) me)
+          (put (grown) (union (grown) (group point)))
+          (put (changed?) true)
+          (put (acted?) true)
+          go-on)))
+
+  ; --- movement
+  (def (landings from pieces)              ; not next to another group of mine
+    (for (way orth)
+      (let (to (walk from way 2))
+        (when (and (in? (step way from) pieces) (!= to none) (empty? to)
+                   (every (next (adj to)) (or (not (mine? next)) (in? next pieces))))
+          to))))
+  (def (can-jump? pieces) (some (from pieces) (not (null? (landings from pieces)))))
+  (def waiting                             ; the groups that could still start to move
+    (only (pieces (groups me))
+      (and (> (size pieces) 1) (null? (meet pieces (union (moving) (rested)))) (can-jump? pieces))))
+  (def (jump from to pieces left)
+    (do (shift from to)
+        (put (moving) (union (minus pieces (set from)) (set to)))
+        (put (jumps-left) (- left 1))
+        (put (acted?) true)
+        go-on))
+  (def next-jump
+    (pick (from (moving)) (to (landings from (moving)))
+      (jump from to (moving) (jumps-left))))
+  (def parts (regions (moving)))
+  (def largest-parts (leaders (part parts) (size part)))
+  (def stop-group                          ; if two parts are the largest, choose one
+    (if (null? (moving))
+        (do)
+        (pick (survivor (for (part largest-parts) (min part)))
+          (do (clear (minus (moving) (group survivor)))
+              (put (rested) (union (rested) (group survivor)))
+              (put (moving) (set))
+              (put (jumps-left) 0)))))
+  (def next-group
+    (do (require (< (size largest-parts) 2))
+        stop-group
+        (pick (from (joined (pieces waiting) pieces)) (to (landings from (group from)))
+          (jump from to (group from) (size (group from))))))
+  (def stop-moving
+    (named :done
+      (if (> (size largest-parts) 1)
+          (do stop-group go-on)
+          (do stop-group finish-turn))))
+
+  ; --- the kills, all worked out on the position after the movement
+  (def (strength point) (size (only (next (adj point)) (= (at next) (at point)))))
+  (def kills                               ; attacker, target, and what will be left there
+    (for (attacker (stones me)) (target (adj attacker))
+      (when (and (theirs? target) (> (strength attacker) (strength target)))
+        (tuple attacker target
+          (if (>= (- (size (group attacker)) (size (group target))) 2) :red empty)))))
+  (def (clash? a b) (or (= (nth a 0) (nth b 0)) (= (nth a 1) (nth b 1))))
+  (def (outcomes found)                    ; each is a set of targets, with what is left there
+    (for (chosen (close (chosen (set (set)))
+                   (for (kill found)
+                     (when (not (some (other-kill chosen) (clash? kill other-kill)))
+                       (union chosen (set kill))))))
+      (when (every (kill found) (some (done chosen) (clash? kill done)))       ; no more to kill
+        (for (kill chosen) (tuple (nth kill 1) (nth kill 2))))))
+  (def (carry-out outcome)
+    (if (null? outcome)
+        (do)
+        (do (put (at (nth killed 0)) (nth killed 1) (killed outcome))
+            (put (acted?) true)
+            (put (changed?) true))))
+  (def (kill-all found)
+    (let (results (outcomes found))
+      (if (= (size results) 1)
+          (do (carry-out (the results)) end-turn)
+          (do (put (open-kills) found) (again)))))
+  (def choose-kill
+    (pick (attacker (for (kill (open-kills)) (nth kill 0)))
+          (target (for (kill (open-kills)) (when (= (nth kill 0) attacker) (nth kill 1))))
+      (let (chosen (the (only (kill (open-kills))
+                          (and (= (nth kill 0) attacker) (= (nth kill 1) target)))))
+        (do (carry-out (set (tuple target (nth chosen 2))))
+            (kill-all (only (kill (open-kills)) (not (clash? kill chosen))))))))
+
+  ; --- the turn. After each action we see what is still possible.
+  (def end-turn
+    (do (put (turns) (+ (turns) 1))
+        (put (passes) (if (acted?) 0 (+ (passes) 1)))
+        (put (quiet-turns) (if (changed?) 0 (+ (quiet-turns) 1)))))
+  (def finish-turn (kill-all kills))
+  (def go-on
+    (cond ((not (null? growth-points)) (again))
+          ((and (> (jumps-left) 0) (can-jump? (moving))) (again))
+          (true
+           (do (put (growth-over?) true)
+               stop-group
+               (if (null? waiting) finish-turn (again))))))
+  (def pass-turn (named :pass (require (not (acted?))) end-turn))
+  (move
+    (cond ((not (null? (open-kills))) choose-kill)
+          ((not (null? growth-points)) (either grow pass-turn))
+          ((and (null? (moving)) (null? waiting)) (named :pass finish-turn))
+          (true (either next-jump next-group stop-moving pass-turn))))
+
+  (def (score player)
+    (+ (size (stones player))
+       (size (only (point empties)
+               (= (for (next (adj point)) (owner (at next))) (set player))))))
+  (end (when (and (!= turn me)
+                  (or (= (passes) 2) (= (quiet-turns) quiet-limit) (= (turns) turn-limit)))
+         (higher (score Black) (score White)))))

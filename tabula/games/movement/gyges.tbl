@@ -1,0 +1,98 @@
+; Gygès
+;
+; The rings belong to nobody. First each player puts six of them on the own first row. Then you
+; move a ring of the nearest row that has any: exactly one, two or three steps, as high as the
+; ring is, and never twice along the same connection. If it ends on another ring, it may go on
+; by the height of that one, or stay there and send that ring to any empty space, but not
+; behind the front row of your opponent. End a move on the enemy throne and you win.
+(module (field-with-thrones n)
+  (def spaces (for (x (range n)) (y (range n)) (tuple x y)))
+  (def thrones (set :south-throne :north-throne))
+  (def sites (union spaces thrones))
+  (def orth (set (tuple 0 1) (tuple 1 0) (tuple 0 -1) (tuple -1 0)))
+  (def diag (set))
+  (def (row y) (only (space spaces) (= (nth space 1) y)))
+  (def (step direction site)               ; a throne is linked to the whole row in front of it
+    (when (in? site spaces)
+      (let (to (+ site direction))
+        (cond ((in? to spaces) to)
+              ((< (nth to 1) 0) :south-throne)
+              ((>= (nth to 1) n) :north-throne)))))
+  (def edge-count 4)
+  (def (side i)
+    (only (space spaces)
+      (= (nth space (if (in? i (set 0 2)) 1 0)) (if (in? i (set 0 1)) (- n 1) 0))))
+  (def (cell-around x y)                   ; for the IDE: the corners of a cell
+    (tuple (tuple (- x 0.5) (- y 0.5)) (tuple (- x 0.5) (+ y 0.5))
+           (tuple (+ x 0.5) (+ y 0.5)) (tuple (+ x 0.5) (- y 0.5))))
+  (def (outline site)
+    (cond ((= site :south-throne) (cell-around (* 0.5 (- n 1)) -1.1))
+          ((= site :north-throne) (cell-around (* 0.5 (- n 1)) (+ n 0.1)))
+          (true (cell-around (nth site 0) (nth site 1))))))
+(game gyges
+  (def board-size 6)
+  (use (field-with-thrones board-size))
+  (use repetition)                         ; gives earlier-times
+  (def rings (set :single :double :triple))
+  (def (height ring) (cond ((= ring :single) 1) ((= ring :double) 2) ((= ring :triple) 3)))
+  (state (at (site sites)) empty)
+  (state (in-hand (player players) (ring rings)) 2)
+
+  ; Black plays from the south, White from the north. Rows are counted from each player.
+  (def rows (range board-size))
+  (def (own-row player y) (row (if (= player Black) y (- (- board-size 1) y))))
+  (def (enemy-throne player) (if (= player Black) :north-throne :south-throne))
+  (def (occupied cells) (only (cell cells) (not (empty? cell))))
+  (def (front player)                      ; the number of the nearest row with a ring
+    (min (for (y rows) (when (not (null? (occupied (own-row player y)))) y))))
+
+  ; --- a trail is where the ring is, the steps that it still has to go, and the connections used
+  (def (last-step? trail) (= (nth trail 1) 1))
+  (def (onward trail from)
+    (for (next (adj (nth trail 0)))
+      (let (connection (set next (nth trail 0)))
+           (open? (or (empty? next) (= next from)))
+        (cond ((in? connection (nth trail 2)) none)
+              ((= next (enemy-throne me)) (when (last-step? trail) (tuple next 0 (set))))
+              ((in? next thrones) none)
+              ((not open?)                 ; the steps of a possible bounce
+               (when (last-step? trail)
+                 (tuple next (height (at next)) (union (nth trail 2) (set connection)))))
+              ((last-step? trail) (tuple next 0 (set)))
+              (true (tuple next (- (nth trail 1) 1) (union (nth trail 2) (set connection))))))))
+  (def (stops from)
+    (minus
+      (for (trail (close (trail (set (tuple from (height (at from)) (set))))
+                    (if (= (nth trail 1) 0) (set) (onward trail from))))
+        (when (or (= (nth trail 1) 0) (not (empty? (nth trail 0)))) (nth trail 0)))
+      (set from)))
+  (def (row-to-play player)                ; the nearest row with a ring that can move
+    (as player
+      (min (for (y rows)
+             (when (some (from (occupied (own-row me y))) (not (null? (stops from)))) y)))))
+
+  (def (can-move? player)
+    (as player (some (from (occupied spaces)) (not (null? (stops from))))))
+
+  (def (behind-their-front? space)          ; checked after the ring has landed
+    (some (y (range (front opp))) (in? space (own-row opp y))))
+  (def move-ring
+    (pick (from (occupied (own-row me (row-to-play me)))) (to (stops from))
+      (let (bumped (at to))
+        (do (shift from to)
+            (if (= bumped empty)
+                (do)
+                (pick (space (only (space (meet spaces empties)) (not (behind-their-front? space))))
+                  (put (at space) bumped)))))))
+
+  (def (hand player) (fold (sum 0) (ring rings) (+ sum (in-hand player ring))))
+  (def place-ring
+    (pick (space (meet empties (own-row me 0)))
+          (ring (only (ring rings) (> (in-hand me ring) 0)))
+      (do (put (at space) ring) (put (in-hand me ring) (- (in-hand me ring) 1)))))
+  (def placing? (> (+ (hand Black) (hand White)) 0))
+  (move (if placing? place-ring move-ring))
+  (end (cond ((not (empty? (enemy-throne me))) me)
+             (placing? none)
+             ((not (can-move? opp)) :draw)
+             ((>= earlier-times 2) :draw))))

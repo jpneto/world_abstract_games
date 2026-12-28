@@ -1,0 +1,51 @@
+; Seega
+;
+; First fill the board, two stones a turn, then move and trap enemy stones between two
+; of yours. The player who places the last stones also moves first.
+(game seega
+  (def board-size 5)
+  (def centre (tuple (quot board-size 2) (quot board-size 2)))
+  (board square (rect board-size board-size))
+  (use repetition)                         ; gives earlier-times
+  (state (at (square sites)) empty)
+  (state (in-hand (player players)) (quot (* board-size board-size) 2))
+
+  (def place-one                           ; the centre stays empty for now
+    (do (place me (minus empties (set centre)))
+        (put (in-hand me) (- (in-hand me) 1))))
+
+  ; Enemies next to square with another stone of mine behind them. A stone on the
+  ; centre is safe, and so is one that moves in between two enemies.
+  (def (trapped square)
+    (for (direction orth)
+      (let (enemy (step direction square)) (beyond (step direction enemy))
+        (when (and (theirs? enemy) (mine? beyond) (!= enemy centre)) enemy))))
+  (def (free-neighbours square) (only (next (adj square)) (empty? next)))
+  (def (move-stone from to) (do (shift from to) (clear (trapped to))))
+
+  ; After a capture the same stone may go on, as long as every step captures.
+  (def (capturing-steps from)
+    (only (to (free-neighbours from))
+      (some (direction orth)
+        (let (enemy (step direction to)) (beyond (step direction enemy))
+          (and (theirs? enemy) (mine? beyond)
+               (!= beyond from) (!= enemy centre))))))
+  (turn-state (mover) none)                ; the stone that may go on capturing
+  (def (go-on)
+    (pick (to (capturing-steps (mover)))
+      (do (move-stone (mover) to) (put (mover) to))))
+  (def move-and-capture
+    (pick (from (stones me)) (to (free-neighbours from))
+      (let (captured (in? to (capturing-steps from)))
+        (do (move-stone from to)
+            (put (mover) to)
+            (if captured (repeat (go-on)) (do))))))
+  (def moving (orelse move-and-capture pass))                ; a blocked player passes
+
+  (move (if (> (in-hand me) 0)
+            (do place-one place-one        ; whoever places last also moves first
+                (if (and (= (in-hand me) 0) (= (in-hand opp) 0)) (again) (do)))
+            moving))
+  (end (cond ((and (= (in-hand opp) 0) (<= (size (stones opp)) 1)) me)
+             ((>= earlier-times 2)         ; no progress: the most stones win
+              (higher (size (stones Black)) (size (stones White)))))))

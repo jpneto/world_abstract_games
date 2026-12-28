@@ -1,0 +1,94 @@
+; Bashni
+;
+; Bashni, or column draughts. A capture takes only the top man of the enemy column
+; and puts it under the capturing column. The top man owns the column.
+(game bashni
+  (def board-size 8)
+  (def rows-of-men 3)
+  (first White)
+  (board square (rect board-size board-size))
+  (use repetition)                         ; gives earlier-times
+  (def dark (only (square sites) (= (mod (+ (nth square 0) (nth square 1)) 2) 0)))
+  (def levels (range (* board-size rows-of-men)))            ; room for all men
+  (state (at (square dark) (level levels))                   ; level 0 is the bottom
+    (let (row (nth square 1))
+      (cond ((> level 0) empty)
+            ((< row rows-of-men) (piece White :man))
+            ((>= row (- board-size rows-of-men)) (piece Black :man))
+            (true empty))))
+  (turn-state (jumper) none)               ; during a capture: the column that jumps,
+  (turn-state (heading) none)              ; and its last direction
+
+  (def (height square) (size (only (level levels) (!= (at square level) empty))))
+  (def (vacant? square) (= (at square 0) empty))
+  (def (top square) (at square (- (height square) 1)))
+  (def (columns-of player) (only (square dark) (= (owner (top square)) player)))
+  (def (king? square) (= (kind (top square)) :king))
+  (def (vacant-line square direction)      ; vacant squares up to the next column
+    (minus (close (here (set square))
+             (only (next (set (step direction here))) (vacant? next)))
+           (set square)))
+
+  ; Move a whole column; raised leaves that many free levels underneath it. A man
+  ; that reaches the far row becomes a king. Its prisoners keep their rank.
+  (def forward (if (= me White) 1 -1))
+  (def far-row (if (= me White) (- board-size 1) 0))
+  (def (carry from to raised)
+    (let (tall (height from))
+      (do (put (at to (+ level raised)) (at from level) (level (range tall)))
+          (put (at from level) empty (level (range tall)))
+          (if (= (nth to 1) far-row)
+              (put (at to (+ tall raised -1)) (piece me :king))
+              (do)))))
+
+  ; --- capturing: a king may start far away and land anywhere behind the enemy
+  (def (enemy-in-line from direction)
+    (let (last-vacant (if (king? from)
+                          (fold (here from) (count (range board-size))
+                            (if (vacant? (step direction here)) (step direction here) here))
+                          from))
+         (next (step direction last-vacant))
+      (when (= (owner (top next)) opp) next)))
+  (def (landings from direction)
+    (let (enemy (enemy-in-line from direction))
+      (if (king? from)
+          (vacant-line enemy direction)
+          (only (to (set (step direction enemy))) (vacant? to)))))
+  (def (ways from)                         ; the directions of a capture, never straight back
+    (only (direction diag)
+      (and (!= direction (- (heading))) (not (null? (landings from direction))))))
+  (def (jump-to direction to)
+    (let (from (jumper)) (enemy (enemy-in-line from direction)) (prisoner (top enemy))
+      (do (put (at enemy (- (height enemy) 1)) empty)
+          (carry from to 1)
+          (put (at to 0) prisoner)
+          (put (jumper) to)
+          (put (heading) direction))))
+  (def (goes-on? direction to)             ; can the capture continue from there?
+    (some (position (after (jump-to direction to)))
+      (under position (not (null? (ways (jumper)))))))
+  (def (good-landings direction)           ; if some landings go on, choose one of those
+    (let (all (landings (jumper) direction))
+         (going-on (only (to all) (goes-on? direction to)))
+      (if (null? going-on) all going-on)))
+  (def (heading-to to)
+    (fold (found none) (direction (ways (jumper)))
+      (if (in? to (landings (jumper) direction)) direction found)))
+  (def jump
+    (pick (to (joined (direction (ways (jumper))) (good-landings direction)))
+      (jump-to (heading-to to) to)))
+  (def capture                             ; any capture will do, but it must be finished
+    (pick (from (only (from (columns-of me)) (not (null? (ways from)))))
+      (do (put (jumper) from) jump (exhaust jump))))
+
+  (def quiet-move
+    (pick (from (columns-of me))
+          (to (if (king? from)
+                  (joined (direction diag) (vacant-line from direction))
+                  (only (to (for (sideways (set -1 1)) (step (tuple sideways forward) from)))
+                    (vacant? to))))
+      (carry from to 0)))
+
+  (move (orelse capture quiet-move))
+  (end (cond ((stuck? opp) me)
+             ((>= earlier-times 2) :draw))))

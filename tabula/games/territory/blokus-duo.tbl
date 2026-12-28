@@ -1,0 +1,71 @@
+; Blokus Duo
+;
+; Each player has the 21 shapes of one to five squares. A shape may be turned and flipped.
+; Your first one covers a starting square. Every other one touches your own shapes at a
+; corner but never along a side. When you cannot place anything your opponent goes on
+; alone. Unused squares cost a point each. To play, choose a shape, then how it lies, and
+; then the square for its marked cell.
+(game blokus-duo
+  (def board-size 14)
+  (board square (rect board-size board-size))
+  (def starts (set (tuple 4 4) (tuple 9 9)))
+
+  ; --- the shapes. Each number is a square: the column, and then the row.
+  (def codes
+    (set (set 00) (set 00 10) (set 00 10 20) (set 00 10 01)                    ; up to three squares
+         (set 00 10 20 30) (set 00 10 20 01) (set 00 10 20 11) (set 00 10 01 11)          ; four
+         (set 00 10 11 21)
+         (set 10 01 11 12 22) (set 00 10 20 30 40) (set 00 10 20 30 01)        ; five: F I L
+         (set 00 10 20 21 31) (set 00 10 01 11 02) (set 10 11 02 12 22)        ; N P T
+         (set 00 20 01 11 21) (set 00 10 20 01 02) (set 00 10 11 21 22)        ; U V W
+         (set 10 01 11 21 12) (set 00 10 20 30 11) (set 00 10 11 12 22)))      ; X Y Z
+  (def shapes (for (code codes) (for (n code) (tuple (quot n 10) (mod n 10)))))
+
+  ; --- a shape can lie in up to eight ways. Its leftmost cell, the lowest one if there are
+  ; more, is moved to (0 0). This is the marked cell.
+  (def (turned form) (for (cell form) (tuple (- (nth cell 1)) (nth cell 0))))
+  (def (flipped form) (for (cell form) (tuple (- (nth cell 0)) (nth cell 1))))
+  (def (settled form)
+    (let (marked (fold (least none) (cell form)
+                   (if (or (= least none) (< cell least)) cell least)))
+      (for (cell form) (- cell marked))))
+  (def (ways-to-lie shape)
+    (for (start (set shape (flipped shape))) (turns (range 4))
+      (settled (fold (form start) (i (range turns)) (turned form)))))
+  (def book (for (shape shapes) (tuple shape (ways-to-lie shape))))      ; looked up below
+
+  (state (at (square sites)) empty)
+  (state (unused (player players)) shapes)
+  (state (small-one-last? (player players)) false)
+
+  ; --- where a shape can go
+  (def (own? square) (= (owner (at square)) me))
+  (def open
+    (only (square empties) (not (some (next (adj square)) (own? next)))))
+  (def corners-to-cover
+    (if (null? (stones me))
+        (meet starts empties)
+        (only (square open)
+          (some (way diag) (let (next (step way square)) (and (!= next none) (own? next)))))))
+  (def (places form)
+    (only (to (for (corner corners-to-cover) (cell form) (- corner cell)))
+      (every (cell form) (in? (+ to cell) open))))
+  (def (forms shape) (joined (entry book) (if (= (nth entry 0) shape) (nth entry 1) (set))))
+  (def (can-place? player)
+    (as player
+      (some (shape (unused me)) (form (forms shape)) (not (null? (places form))))))
+
+  (move
+    (pick (shape (unused me)) (form (forms shape)) (to (places form))
+      (do (put (at (+ to cell)) (piece me :tile) (cell form))
+          (put (unused me) (minus (unused me) (set shape)))
+          (put (small-one-last? me) (= (size shape) 1))
+          (if (or (can-place? opp) (not (can-place? me))) (do) (again)))))
+
+  (def (score player)
+    (cond ((not (null? (unused player)))
+           (- (fold (sum 0) (shape (unused player)) (+ sum (size shape)))))
+          ((small-one-last? player) 20)
+          (true 15)))
+  (end (when (not (some (player players) (can-place? player)))
+         (higher (score Black) (score White)))))

@@ -1,0 +1,98 @@
+; Yinsh
+;
+; Place your five rings. Then, on each turn, put a marker of your colour in one of your
+; rings and move the ring along a line. It may jump one unbroken line of markers, which
+; change colour, and lands just behind them. Five markers of your colour in a row come off
+; together with one of your rings. The third row wins. If there are several rows to take,
+; click the two ends of one.
+(game yinsh
+  (def radius 5)
+  (def row-size 5)
+  (def rows-to-win 3)
+  (def rings-each 5)
+  (def all-markers 51)
+  (first White)
+  (board hex (hexagon (+ radius 1)))
+  (use connection)                         ; gives corners
+  (use lines)                              ; gives axes
+  (def points (minus sites corners))
+  (state (at (point points)) empty)        ; a player for a marker, or a ring
+  (state (rows-made (player players)) 0)
+  (state (ring-due (player players)) false)      ; this player still has to remove a ring
+  (turn-state (moved?) false)
+
+  (def (rings player) (only (point points) (= (at point) (piece player :ring))))
+  (def (marker? point) (in? (at point) players))
+  (def markers (only (point points) (marker? point)))
+  (def markers-left (- all-markers (size markers)))
+  (def (onward point direction) (meet (set (step direction point)) points))
+
+  ; --- where a ring can go: over empty points, then over one line of markers
+  (def (glide from direction)
+    (close (here (set from)) (only (next (onward here direction)) (empty? next))))
+  (def (jumped from direction)             ; the markers in the way
+    (close (here (joined (last (glide from direction))
+                   (only (next (onward last direction)) (marker? next))))
+      (only (next (onward here direction)) (marker? next))))
+  (def (targets from)
+    (joined (direction orth)
+      (union (minus (glide from direction) (set from))
+             (joined (last (jumped from direction))
+               (only (next (onward last direction)) (empty? next))))))
+  (def (can-move? player)
+    (some (ring (rings player)) (not (null? (targets ring)))))
+
+  ; --- rows of exactly five markers, as sets of points
+  (def (rows player)
+    (for (start (only (point points) (= (at point) player))) (axis axes)
+      (let (row (only (point (for (i (range row-size)) (walk start axis i)))
+                  (and (in? point points) (= (at point) player))))
+        (when (= (size row) row-size) row))))
+  (def (ends row) (only (point row) (= (size (meet (adj point) row)) 1)))
+  (def (take player row)
+    (do (put (at point) empty (point row))
+        (put (rows-made player) (+ (rows-made player) 1))
+        (put (ring-due player) true)))
+  (def (take-single player)                ; there is nothing to choose if there is one row
+    (let (found (rows player))
+      (if (= (size found) 1) (take player (joined (row found) row)) (do))))
+  (def busy? (or (ring-due me) (not (null? (rows me)))))
+  (def settle                              ; my own rows first, then those of the enemy
+    (do (if (ring-due me) (do) (take-single me))
+        (if busy?
+            (again)
+            (do (if (moved?) (take-single opp) (again))))))
+
+  ; --- the steps of a turn
+  (def place-ring (place (piece me :ring) (only (point points) (empty? point))))
+  (def move-ring
+    (pick (from (rings me)) (to (targets from))
+      (let (crossed (joined (direction orth)
+                      (let (over (jumped from direction))
+                        (if (some (last over) (= (step direction last) to)) over (set)))))
+        (do (put (at point) (other (at point)) (point crossed))
+            (put (at from) me)
+            (put (at to) (piece me :ring))
+            (put (moved?) true)
+            settle))))
+  (def choose-row
+    (pick (one-end (joined (row (rows me)) (ends row)))
+          (other-end (joined (row (rows me)) (if (in? one-end (ends row)) (ends row) (set))))
+      (let (chosen (joined (row (rows me)) (if (= (ends row) (set one-end other-end)) row (set))))
+        (do (require (not (null? chosen))) (take me chosen) (again)))))
+  (def remove-ring
+    (pick (ring (rings me))
+      (do (put (at ring) empty) (put (ring-due me) false) settle)))
+
+  (move (cond ((< ply (* 2 rings-each)) place-ring)
+              ((ring-due me) remove-ring)
+              ((not (null? (rows me))) choose-row)
+              ((can-move? me) move-ring)
+              (true pass)))
+  (def finished?                           ; no marker is left, or nobody can move
+    (and (>= ply (- (* 2 rings-each) 1))
+         (not (as turn busy?))
+         (or (= markers-left 0) (not (some (player players) (can-move? player))))))
+  (end (cond ((>= (rows-made me) rows-to-win) me)
+             ((>= (rows-made opp) rows-to-win) opp)
+             (finished? (higher (rows-made Black) (rows-made White))))))

@@ -1,0 +1,91 @@
+; Root Bound
+;
+; Grow groups that claim regions of their own. A region is claimed if it touches one
+; colour only. A group beside a claimed region is a root and is safe; any other group is
+; a runner, and dies when no empty path joins it to another group of its colour.
+(game root-bound
+  (def side-length 7)                      ; or 5 for a shorter game
+  (board hex (hexagon side-length))
+  (use connection)                         ; gives groups, regions and touches?
+  (use territory)                          ; gives borders and area
+  (state (at (point sites)) empty)
+  (turn-state (first-stone) none)          ; of the two placed in this turn
+  (state (passes) 0)                       ; in a row
+  (state (passed-first) none)              ; this player wins a tie
+
+  ; Each empty region is described by its shore, the stones around it.
+  (def shores
+    (for (region (regions empties))
+      (for (point region) (next (adj point)) (when (not (empty? next)) next))))
+  (def (claimed? shore) (= (size (for (stone shore) (at stone))) 1))
+  (def (root? own-group)
+    (some (shore shores) (and (claimed? shore) (touches? shore own-group))))
+  (def (has-company? player own-group)     ; an empty path to another group?
+    (some (shore shores)
+      (and (touches? shore own-group)
+           (not (null? (minus (meet shore (stones player)) own-group))))))
+  (def (cut-off player)
+    (joined (own-group (groups player))
+      (if (or (root? own-group) (has-company? player own-group)) (set) own-group)))
+
+  ; --- where stones may go
+  (def (my-neighbours point) (only (next (adj point)) (mine? next)))
+  (def (triangle? point)                   ; two friends that touch each other
+    (let (friends (my-neighbours point))
+      (some (friend friends) (touches? (adj friend) friends))))
+  (def playable                            ; not in a claimed region
+    (only (point (joined (region (regions empties))
+                   (when (> (size (borders region)) 1) region)))
+      (not (triangle? point))))
+  (def (straight-on? point)                ; first stone, this one and a third in a row
+    (let (direction (- point (first-stone)))
+      (and (in? direction orth)
+           (or (mine? (step direction point))
+               (mine? (step (- direction) (first-stone)))))))
+
+  ; --- one turn: up to two stones, then the enemy loses the runners that are cut off
+  (def finish-turn (clear (cut-off opp)))
+  (def (start-turn points)
+    (pick (point points)
+      (do (put (at point) me) (put (first-stone) point) (put (passes) 0) (again))))
+  (def first-half
+    (either (start-turn playable)
+            (named :pass
+              finish-turn
+              (put (passed-first) (if (= (passed-first) none) me (passed-first)))
+              (put (passes) (+ (passes) 1))
+              (if (= (passes) 2) wither (do)))))
+  (def second-half
+    (either (do (place me (only (point playable) (not (straight-on? point)))) finish-turn)
+            (named :done finish-turn)))
+
+  ; --- the opening: one black stone, two white ones apart, two black ones not all in touch
+  (def (lonely? stone) (null? (my-neighbours stone)))
+  (def opening
+    (cond ((= ply 0) (place me empties))
+          ((= (first-stone) none) (start-turn empties))
+          (true (do (place me (if (= me White) (minus empties (adj (first-stone))) empties))
+                    (require (some (stone (stones me)) (lonely? stone)))))))
+  (move (cond ((< ply 5) opening)
+              ((= (first-stone) none) first-half)
+              (true second-half)))
+
+  ; --- after two passes the weak runners wither, always the smallest ones first
+  (def (roots player)                      ; all their stones
+    (joined (own-group (groups player)) (if (root? own-group) own-group (set))))
+  (def weak-runners                        ; no empty path to a root
+    (for (player players) (runner (groups player))
+      (when (not (some (shore shores)
+                   (and (touches? shore runner) (touches? shore (roots player)))))
+        runner)))
+  (def smallest
+    (fold (least (size sites)) (runner weak-runners) (min least (size runner))))
+  (def wither
+    (exhaust (do (require (not (null? weak-runners)))
+                 (clear (joined (runner weak-runners)
+                          (if (= (size runner) smallest) runner (set)))))))
+
+  (end (when (= (passes) 2)                ; stones and claimed points
+         (cond ((> (area Black) (area White)) Black)
+               ((< (area Black) (area White)) White)
+               (true (passed-first))))))

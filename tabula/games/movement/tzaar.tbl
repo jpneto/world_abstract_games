@@ -1,0 +1,51 @@
+; Tzaar
+;
+; Three kinds of pieces, scattered by chance over a full board. In a turn you first take an
+; enemy stack that is not higher than yours, and then take another, or strengthen a stack by
+; moving onto one of your own, or pass. Pieces move in a line up to the first piece they meet.
+; You lose when one of your three kinds is no longer on top of any stack, or when you cannot take.
+(module (hexagon-with-hole n)              ; nothing can cross the centre
+  (use (hexagon n))
+  (change shape (minus old (set (tuple 0 0)))))
+(game tzaar
+  (first White)
+  (board hex (hexagon-with-hole 5))
+  (def kinds (set :tzaar :tzarra :tott))
+  (def (how-many kind) (cond ((= kind :tzaar) 6) ((= kind :tzarra) 9) (true 15)))
+  (state (at (point sites)) empty)         ; the piece on top; those below it do not matter
+  (state (height (point sites)) 0)
+  (turn-state (taken-one?) false)
+
+  ; --- the random setup
+  (setup
+    (repeat
+      (pick (point (only (point empties) (= point (min empties))))
+            (piece-kind (for (player players) (kind kinds) (number (range (how-many kind)))
+                          (when (> (how-many kind) (+ number (size (pieces player kind))))
+                            (tuple player kind number))))
+        (do (put (at point) (piece (nth piece-kind 0) (nth piece-kind 1)))
+            (put (height point) 1)))))
+
+  ; --- the moves
+  (def (first-met from direction)          ; none if the edge or the hole comes first
+    (walk from direction (+ (size (slide from direction)) 1)))
+  (def (prey from player)
+    (only (to (for (direction orth) (first-met from direction)))
+      (and (= (owner (at to)) (other player)) (<= (height to) (height from)))))
+  (def (move-onto from to new-height)
+    (do (put (height to) new-height) (put (height from) 0) (shift from to)))
+  (def capture
+    (pick (from (stones me)) (to (prey from me)) (move-onto from to (height from))))
+  (def strengthen
+    (pick (from (stones me)) (to (for (direction orth) (first-met from direction)))
+      (do (require (mine? to)) (move-onto from to (+ (height from) (height to))))))
+  (move
+    (cond ((taken-one?) (either capture strengthen pass))
+          ((= ply 0) capture)              ; White begins with one move only
+          (true (do capture (put (taken-one?) true) (again)))))
+  (def (lost-a-kind? player) (some (kind kinds) (null? (pieces player kind))))
+  (def (can-take? player) (some (from (stones player)) (not (null? (prey from player)))))
+  (end (cond ((lost-a-kind? opp) me)
+             ((lost-a-kind? me) opp)
+             ((= turn me) none)            ; the second move is still to come
+             ((not (can-take? opp)) me))))

@@ -1,0 +1,46 @@
+; Quarto
+;
+; There are sixteen pieces, all different: tall or short, dark or light, round or square,
+; hollow or solid. You place the piece that your opponent gives you, and then give one back.
+; Whoever completes a row of four pieces with something in common wins, no matter who placed
+; the others. The board is on the left and the stock on the right: click a square and then
+; the piece to give.
+(game quarto
+  (def board-size 4)
+  (board square (rect 9 4))                ; board, a gap, and the stock
+  (def squares (only (site sites) (< (nth site 0) board-size)))
+  (def stock (only (site sites) (> (nth site 0) board-size)))
+  (def (piece-number site) (+ (- (nth site 0) 5) (* 4 (nth site 1))))
+  (def (trait number bit yes no)           ; reads one binary digit of the number
+    (if (= (mod (quot number bit) 2) 1) yes no))
+  (state (at (site (union squares stock)))
+    (if (in? site squares)
+        empty
+        (let (number (piece-number site))
+          (tuple (trait number 8 :tall :short) (trait number 4 :dark :light)
+                 (trait number 2 :round :square) (trait number 1 :hollow :solid)))))
+  (state (given) none)                     ; where in the stock the piece to place stands
+
+  ; --- rows of four pieces that share at least one of their four traits
+  (def ways (set (tuple 1 0) (tuple 0 1) (tuple 1 1) (tuple 1 -1)))
+  (def rows
+    (for (start squares) (way ways)
+      (let (row (for (i (range board-size)) (walk start way i)))
+        (when (and (= (size row) board-size) (= (meet row squares) row)) row))))
+  (def (alike? pieces)
+    (some (i (range 4)) (= (size (for (piece-here pieces) (nth piece-here i))) 1)))
+  (def quarto?
+    (some (row rows)
+      (and (every (square row) (not (empty? square)))
+           (alike? (for (square row) (at square))))))
+
+  (def left-in-stock (only (site stock) (not (empty? site))))
+  (def give (pick (site left-in-stock) (put (given) site)))
+  (def place-given
+    (pick (square (only (square squares) (empty? square)))
+      (do (shift (given) square)
+          (put (given) none)
+          (if (or quarto? (null? left-in-stock)) (do) give))))
+  (move (if (= (given) none) give place-given))
+  (end (cond (quarto? me)
+             ((and (null? left-in-stock) (= (given) none)) :draw))))

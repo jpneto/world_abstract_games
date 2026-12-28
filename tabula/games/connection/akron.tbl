@@ -1,0 +1,50 @@
+; Akron
+;
+; Add a ball to an empty hole of the board, or move one of your balls along a chain of your
+; own balls to a hole, or on top of a square of four balls. Balls above it drop down; a ball that
+; carries two cannot move. White connects the bottom and the top, Black the left and the right.
+; Two balls that cross over two touching balls cut them. You win if your chain is still
+; there when your turn begins.
+(game akron
+  (def board-size 8)
+  (first White)
+  (use (pyramid board-size))               ; this board comes with Margo
+  (state (at (hole sites)) empty)
+  (state (reserve (player players)) 32)
+  (def (occupied? hole) (not (empty? hole)))
+  (def (cut? a b)                          ; by the pair that rests on both
+    (let (crossing (meet (above a) (above b)))
+      (and (= (size crossing) 2) (every (hole crossing) (occupied? hole)))))
+  (def (linked ball)
+    (only (next (adj ball)) (not (and (in? next (beside ball)) (cut? ball next)))))
+  (use (connection linked))                ; gives flood and connects?
+
+  (def add-ball
+    (do (require (> (reserve me) 0))
+        (place me (meet ground empties))
+        (put (reserve me) (- (reserve me) 1))))
+
+  (def (resting-on ball) (only (next (above ball)) (occupied? next)))
+  (def (column ball) (close (next (set ball)) (resting-on next)))      ; what moves or drops
+  (def (free? ball) (every (next (column ball)) (< (size (resting-on next)) 2)))
+  (def (ball-above hole) (fold (found empty) (next (resting-on hole)) (at next)))
+  (def (drop holes) (put (at hole) (ball-above hole) (hole holes)))
+  (def (chain-of ball)                     ; without the balls that are going to drop
+    (let (dropping (minus (column ball) (set ball)))
+      (minus (the (for (position (after (clear dropping)))
+                    (under position (flood ball (stones me)))))
+             (set ball))))
+  (def move-ball
+    (pick (from (only (ball (stones me)) (free? ball)))
+      (let (chain (chain-of from)) (falling (column from))
+           (dropped (only (hole falling) (not (null? (resting-on hole)))))
+        (do (drop falling)
+            (pick (to (minus empties (set from)))
+              (do (require (every (ball (below to))
+                             (and (occupied? ball) (not (in? ball dropped)))))
+                  (require (some (ball (adj to)) (in? ball chain)))
+                  (put (at to) me)))))))
+  (move (orelse (either add-ball move-ball) pass))
+  (def (goals player)
+    (if (= player White) (set (side 0) (side 2)) (set (side 1) (side 3))))
+  (end (when (connects? opp (goals opp)) opp)))

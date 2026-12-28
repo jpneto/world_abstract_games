@@ -1,0 +1,58 @@
+; Dvonn
+;
+; First fill the board: the three red pieces, then the black and white ones. After that,
+; move a stack with your colour on top in a straight line, exactly as many points as it has
+; pieces, onto another stack. A stack with six neighbours cannot move. Stacks that lose
+; touch with the red pieces disappear. Who controls the most pieces at the end wins.
+(game dvonn
+  (first White)
+  (board hex (wide-hexagon 9 3))           ; rows of 9, 10, 11, 10 and 9 points
+  (def red-pieces 3)
+  (def levels (range (size sites)))        ; room for all the pieces in one stack
+  (state (at (point sites) (level levels)) empty)            ; level 0 is the bottom
+  (state (height (point sites)) 0)
+
+  (def filled (only (point sites) (> (height point) 0)))
+  (def vacant (minus sites filled))
+  (def (top point) (if (= (height point) 0) empty (at point (- (height point) 1))))
+  (def (stacks-of player) (only (point filled) (= (top point) player)))
+  (def (red-inside? point)
+    (some (level (range (height point))) (= (at point level) :red)))
+  (def surrounded (only (point sites) (= (size (meet (adj point) filled)) 6)))
+  (def (targets from)
+    (if (in? from surrounded)
+        (set)
+        (only (to (for (direction orth) (walk from direction (height from))))
+          (in? to filled))))
+  (def (movable player) (only (from (stacks-of player)) (not (null? (targets from)))))
+
+  ; --- first fill the board
+  (def place-piece
+    (pick (to vacant)
+      (do (put (at to 0) (if (< ply red-pieces) :red me))
+          (put (height to) 1)
+          (if (and (null? vacant) (not (null? (movable White))))
+              (again)                      ; White fills the last point and also moves first
+              (do)))))
+
+  ; --- then move the stacks
+  (def linked                              ; to a red piece, through other stacks
+    (close (point (only (point filled) (red-inside? point))) (meet (adj point) filled)))
+  (def (take-off points)
+    (do (put (at point level) empty (point points) (level (range (height point))))
+        (put (height point) 0 (point points))))
+  (def move-stack
+    (pick (from (movable me)) (to (targets from))
+      (do (put (at to (+ (height to) level)) (at from level)
+            (level (range (height from))))
+          (put (height to) (+ (height from) (height to)))
+          (take-off (set from))
+          (take-off (minus filled linked))
+          (if (null? (movable opp)) (again) (do)))))      ; the enemy has to pass
+
+  (def last-placement (- (size sites) 1))  ; its number, counted from 0
+  (move (if (<= ply last-placement) place-piece move-stack))
+  (def (score player)
+    (fold (sum 0) (point (stacks-of player)) (+ sum (height point))))
+  (end (when (and (>= ply last-placement) (null? (movable Black)) (null? (movable White)))
+         (higher (score Black) (score White)))))

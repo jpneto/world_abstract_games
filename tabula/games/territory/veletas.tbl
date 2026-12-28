@@ -1,0 +1,56 @@
+; Veletas
+;
+; Seven neutral shooters are shared by both players. Move a shooter like a chess queen if
+; you wish, then shoot a stone of your colour from it. If you do not move, shoot from any
+; shooter. A trapped shooter goes to the player with the largest group beside it. Four
+; shooters win. Click a shooter and then a square to move it, or an empty square to shoot.
+(game veletas
+  (def board-size 10)
+  (def shooters-of-black 3)                ; how many Black places in the first turn
+  (def all-shooters 7)                     ; White places the others in the second turn
+  (def shooters-to-win 4)
+  (board square (rect board-size board-size))
+  (use connection)                         ; gives groups-of and touches?
+  (state (at (square sites)) empty)
+  (turn-state (moved-shooter) none)
+
+  (def shooter (piece :neutral :shooter))  ; when claimed, it gets the owner's colour
+  (def free-shooters (only (square sites) (= (at square) shooter)))
+  (def shooters (only (square sites) (= (kind (at square)) :shooter)))
+  (def every-way (union orth diag))
+  (def (around square) (for (direction every-way) (step direction square)))
+  (def (in-line-with square) (joined (direction every-way) (slide square direction)))
+
+  ; --- the first turn of each player: shooters may not touch each other
+  (def place-shooter
+    (pick (square (only (square empties) (not (touches? (around square) shooters))))
+      (do (put (at square) shooter)
+          (if (in? (size shooters) (set shooters-of-black all-shooters))
+              (do)
+              (again)))))
+
+  ; --- the other turns
+  (def move-shooter
+    (pick (from free-shooters) (to (in-line-with from))
+      (do (shift from to) (put (moved-shooter) to) (again))))
+  (def (shoot-from places)
+    (place me (joined (square places) (in-line-with square))))
+
+  (def (largest-beside square player)      ; claimed shooters belong to no group
+    (fold (most 0) (group (groups-of player))
+      (if (touches? group (adj square)) (max most (size group)) most)))
+  (def (new-owner square)
+    (let (mine (largest-beside square me)) (theirs (largest-beside square opp))
+      (if (> mine theirs) me opp)))        ; a tie is good for the opponent
+  (def claim-trapped
+    (put (at square) (piece (new-owner square) :shooter)
+      (square (only (square free-shooters)
+                (not (some (next (around square)) (empty? next)))))))
+
+  (move (cond ((< turn-number 2) place-shooter)
+              ((= (moved-shooter) none)
+               (either move-shooter (do (shoot-from free-shooters) claim-trapped)))
+              (true (do (shoot-from (set (moved-shooter))) claim-trapped))))
+  (def (claimed-by player) (size (pieces player :shooter)))
+  (end (cond ((>= (claimed-by me) shooters-to-win) me)
+             ((>= (claimed-by opp) shooters-to-win) opp))))

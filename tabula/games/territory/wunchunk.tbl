@@ -1,0 +1,47 @@
+; Wunchunk
+;
+; A chunk is a group of two or more stones, a crumb is a single stone. In a turn you may place
+; as many stones as you have chunks when it begins, each of any colour. In the end, the
+; player with the fewest chunks wins; then count the crumbs, the groups of two, and so on.
+(game wunchunk
+  (def side-length 6)                      ; or 5, 7
+  (first White)
+  (board hex (hexagon side-length))
+  (use connection)                         ; gives groups
+  (def start-white (set (tuple 0 -1) (tuple 1 -1)))
+  (def start-black (set (tuple -1 1) (tuple 0 1)))
+  (state (at (cell sites))
+    (cond ((in? cell start-white) White) ((in? cell start-black) Black) (true empty)))
+  (state (passes) 0)
+  (turn-state (stones-placed) 0)
+  (turn-state (allowed) none)              ; how many stones in this turn
+
+  (def (chunks player) (only (group (groups player)) (> (size group) 1)))
+  (def budget (if (= (allowed) none) (min (size (chunks me)) (size empties)) (allowed)))
+  (def (friends cell colour) (only (next (adj cell)) (= (at next) colour)))
+  (def (starts-chunk? cell colour)         ; it joins one or more crumbs, but no chunk
+    (and (not (null? (friends cell colour)))
+         (every (next (friends cell colour)) (null? (friends next colour)))))
+  (def place-any
+    (pick (cell empties) (colour players)
+      (let (limit budget)
+        (do (require                       ; only for White's second turn
+              (not (and (= turn-number 2) (= colour White) (starts-chunk? cell White))))
+            (put (at cell) colour)
+            (put (passes) 0)
+            (if (= (+ (stones-placed) 1) limit)
+                (do)
+                (do (put (allowed) limit)
+                    (put (stones-placed) (+ (stones-placed) 1))
+                    (again)))))))
+  (move
+    (either place-any
+            (if (= (stones-placed) 0)
+                (named :pass (put (passes) (+ (passes) 1)))
+                (named :done))))
+
+  (def fewest-chunks (leaders (player players) (- (size (chunks player)))))
+  (end (when (or (= (passes) 2) (null? empties))
+         (if (= (size fewest-chunks) 1)
+             fewest-chunks                 ; otherwise whoever has more of the smallest groups loses
+             (minus players (leaders (player players) (group (groups player)) (- (size group))))))))

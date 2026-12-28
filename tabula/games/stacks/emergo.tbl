@@ -1,0 +1,82 @@
+; Emergo
+;
+; Checkers with stacks. A jump takes only the top man of the enemy stack and puts
+; it, as a prisoner, under the jumping stack. The top man owns the stack.
+(game emergo
+  (def board-size 9)
+  (def men 12)
+  (first White)
+  (board square (rect board-size board-size))
+  (use repetition)                         ; gives earlier-times
+  (def dark (only (square sites) (= (mod (+ (nth square 0) (nth square 1)) 2) 0)))
+  (def centre (tuple (quot board-size 2) (quot board-size 2)))
+  (def levels (range (* 2 men)))           ; room for every man in one stack
+
+  (state (at (square dark) (level levels)) empty)            ; level 0 is the bottom
+  (state (in-hand (player players)) men)   ; men not yet on the board
+  (turn-state (jumper) none)               ; during a capture: the stack that jumps,
+  (turn-state (heading) none)              ; its last direction,
+  (turn-state (taken) 0)                   ; and how many men it has taken
+
+  (def (height square) (size (only (level levels) (!= (at square level) empty))))
+  (def (vacant? square) (= (at square 0) empty))
+  (def (top square) (at square (- (height square) 1)))
+  (def (stacks player) (only (square dark) (= (top square) player)))
+
+  ; Move a whole stack; raised leaves that many free levels underneath it.
+  (def (carry from to raised)
+    (let (tall (height from))
+      (do (put (at to (+ level raised)) (at from level) (level (range tall)))
+          (put (at from level) empty (level (range tall))))))
+
+  ; --- capturing
+  (def (can-jump? from direction)
+    (let (over (step direction from)) (landing (step direction over))
+      (and (= (top over) opp)
+           (vacant? landing)
+           (!= direction (- (heading))))))                   ; never straight back
+  (def jump
+    (pick (direction (only (direction diag) (can-jump? (jumper) direction)))
+      (let (from (jumper))
+           (over (step direction from))
+           (landing (step direction over))
+        (do (carry from landing 1)
+            (put (at landing 0) (top over))                  ; the prisoner
+            (put (at over (- (height over) 1)) empty)
+            (put (jumper) landing)
+            (put (heading) direction)
+            (put (taken) (+ (taken) 1))))))
+  (def any-capture
+    (pick (from (stacks me)) (do (put (jumper) from) jump (repeat jump))))
+  (def most-men                            ; the largest number that can be taken
+    (fold (most 0) (position (after any-capture))
+      (max most (under position (taken)))))
+  (def capture                             ; captures must take as many as possible
+    (let (most most-men) (do any-capture (require (= (taken) most)))))
+  (def can-capture?
+    (some (from (stacks me)) (some (direction diag) (can-jump? from direction))))
+
+  ; --- entering men, one at a time
+  (def enter
+    (let (count (if (= (in-hand opp) 0) (in-hand me) 1))     ; the "shadow piece"
+         (threatened? (as opp can-capture?))
+      (pick (square (only (square dark)
+                      (and (vacant? square)
+                           (not (and (= ply 0) (= square centre))))))
+        (do (put (at square level) me (level (range count)))
+            (put (in-hand me) (- (in-hand me) count))
+            ; do not force a capture, unless the opponent already had one
+            (require (or threatened? (not (as opp can-capture?))))))))
+
+  ; --- moving, once all men are on the board
+  (def quiet-move
+    (pick (from (stacks me))
+          (to (only (to (for (direction diag) (step direction from))) (vacant? to)))
+      (carry from to 0)))
+
+  (move (orelse capture
+                (if (> (in-hand me) 0) enter quiet-move)))
+
+  (end (cond ((and (null? (stacks opp)) (= (in-hand opp) 0)) me)
+             ((stuck? opp) :draw)
+             ((>= earlier-times 2) :draw))))

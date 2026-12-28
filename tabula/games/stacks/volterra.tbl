@@ -1,0 +1,55 @@
+; Volterra
+;
+; In each turn do two things, in the order that you like: move your pawn to a neighbouring
+; tower of your colour, and move the top one or two pieces of a tower of yours next to your
+; pawn onto another tower next to it. The tower must have a free side. Parts of the field without
+; a pawn are lost. When a player cannot do both, the highest tower wins, then the next.
+(game volterra
+  (def columns 5)
+  (def rows 4)
+  (board square (rect columns rows))
+  (def (around square) (for (way (union orth diag)) (step way square)))
+  (def levels (range (* columns rows)))
+  (def (start-colour square) (if (= (mod (+ (nth square 0) (nth square 1)) 2) 0) Black White))
+  (state (at (square sites) (level levels)) (if (= level 0) (start-colour square) empty))
+  (state (height (square sites)) 1)
+  (state (pawn (square sites))
+    (cond ((= square (tuple 2 2)) (piece Black :pawn))
+          ((= square (tuple 2 1)) (piece White :pawn))
+          (true none)))
+
+  (def (top square) (if (= (height square) 0) empty (at square (- (height square) 1))))
+  (def towers (only (square sites) (> (height square) 0)))
+  (def pawn-square (the (only (square sites) (= (owner (pawn square)) me))))
+  (def (without-pawn squares) (only (square squares) (= (pawn square) none)))
+  (def (free-side? square)
+    (or (< (size (adj square)) 4) (some (next (adj square)) (= (height next) 0))))
+
+  (def move-pawn
+    (let (from pawn-square)
+      (pick (to (only (square (without-pawn (around from))) (= (top square) me)))
+        (do (put (pawn from) none) (put (pawn to) (piece me :pawn))))))
+  (def move-tower
+    (let (near (meet (without-pawn (around pawn-square)) towers))
+      (pick (from (only (square near) (and (= (top square) me) (free-side? square))))
+            (count (range 1 (+ (min 2 (height from)) 1)))
+            (to (minus near (set from)))
+        (let (lowest (- (height from) count)) (floor (height to))
+          (do (put (at to (+ floor i)) (at from (+ lowest i)) (i (range count)))
+              (put (at from (+ lowest i)) empty (i (range count)))
+              (put (height to) (+ floor count))
+              (put (height from) lowest))))))
+  (def kept                                ; the parts of the field with a pawn on them
+    (close (square (only (square sites) (!= (pawn square) none))) (meet (around square) towers)))
+  (def forfeit
+    (let (lost (minus towers kept))
+      (do (put (at square level) empty (square lost) (level (range (height square))))
+          (put (height square) 0 (square lost)))))
+  (def both-actions (either (do move-pawn move-tower) (do move-tower move-pawn)))
+  (move (do both-actions forfeit))
+
+  (def (score player)                      ; the highest tower
+    (fold (most 0) (square (only (square towers) (= (top square) player))) (max most (height square))))
+  (end (when (stuck? opp)
+         (leaders (player players) (square (only (square towers) (= (top square) player)))
+           (height square)))))

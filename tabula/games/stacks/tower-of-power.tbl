@@ -1,0 +1,58 @@
+; Tower of Power
+;
+; Take a straight line of your pieces, pile them up at one end of it, and lay this tower out
+; again in another direction, one piece on each square. The last one stays where the tower
+; stood. A piece that lands on an enemy piece captures it. In a stack only the top piece counts.
+; Click the far end of the line, then the square of the tower, then the last square
+; that it reaches. If you cannot move, you lose.
+(game tower-of-power
+  (def quiet-limit 100)                    ; a draw after so many moves without a capture
+  (first White)
+  (board square (rect 8 8))
+  (def directions (union orth diag))
+  (def levels (range 30))                  ; all the pieces could end on one square
+  (use repetition)                         ; gives earlier-times
+  (state (at (square sites) (level levels))
+    (let (place (+ (nth square 0) (nth square 1)))
+      (cond ((> level 0) empty) ((<= place 4) White) ((>= place 10) Black) (true empty))))
+  (state (height (square sites))
+    (let (place (+ (nth square 0) (nth square 1))) (if (or (<= place 4) (>= place 10)) 1 0)))
+  (state (quiet-moves) 0)
+
+  (def (top square) (if (= (height square) 0) empty (at square (- (height square) 1))))
+  (def (tops player) (only (square sites) (= (top square) player)))
+  (def (distance a b)
+    (let (way (- b a))
+      (max (max (nth way 0) (- (nth way 0))) (max (nth way 1) (- (nth way 1))))))
+  (def (direction-of a b)
+    (the (only (way directions) (= (walk a way (distance a b)) b))))
+
+  (def (line from way)                     ; my pieces that way, without a gap
+    (minus (close (square (set from)) (meet (set (step way square)) (tops me))) (set from)))
+  (def (towers from) (joined (way directions) (line from way)))
+  (def (ends from tower)                   ; not back along the line
+    (for (way (minus directions (set (direction-of tower from))))
+      (walk tower way (distance from tower))))
+  (def (between tower end)                 ; the squares after the tower, up to the end
+    (for (i (range 1 (+ (distance tower end) 1))) (walk tower (direction-of tower end) i)))
+
+  (def (lift squares)
+    (do (put (at square (- (height square) 1)) empty (square squares))
+        (put (height square) (- (height square) 1) (square squares))))
+  (def (lay squares)                       ; on top of my own, in the place of an enemy piece
+    (do (put (height square) (+ (height square) (if (= (top square) opp) 0 1)) (square squares))
+        (put (at square (- (height square) 1)) me (square squares))))
+  (move
+    (pick (from (tops me)) (tower (towers from)) (end-square (ends from tower))
+      (do (put (quiet-moves)
+            (if (some (square (between tower end-square)) (= (top square) opp))
+                0
+                (+ (quiet-moves) 1)))
+          (lift (between tower from))
+          (lay (between tower end-square)))))
+  (def (can-move? player)                  ; two neighbours are enough for a tower of two
+    (some (square (tops player)) (way directions)
+      (in? (step way square) (tops player))))
+  (end (cond ((not (can-move? opp)) me)
+             ((>= (quiet-moves) quiet-limit) :draw)
+             ((>= earlier-times 2) :draw))))

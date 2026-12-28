@@ -1,0 +1,47 @@
+; Atoll
+;
+; Eight islands lie around the board, four of each colour. Connect two of your islands
+; that lie exactly opposite each other; your other islands may be part of the chain.
+; White may answer the first stone by taking it over, on the mirrored cell.
+(module (ringed-field n)                   ; n rows of cells, with a ring of islands around them
+  (def far (* 2 n))                        ; places in a row are counted in half cells
+  (def middle (quot (+ n 1) 2))
+  (def (place-of cell) (+ (* 2 (nth cell 0)) (nth cell 1)))
+  (def (row-start y) (cond ((or (= y 0) (= y (+ n 1))) 4) (true (mod y 2))))
+  (def (row-end y) (- far (row-start y)))
+  (def (at-end? cell)                      ; the first or last cell of its row
+    (or (= (place-of cell) (row-start (nth cell 1))) (= (place-of cell) (row-end (nth cell 1)))))
+  (def shape
+    (for (y (range (+ n 2))) (place (range (row-start y) (+ (row-end y) 1) 2))
+      (let (cell (tuple (quot (- place y) 2) y))
+        (when (not (and (= y middle) (at-end? cell))) cell))))
+  (def edge-count 8)                       ; the islands, going round from the lower left
+  (def coast (only (cell shape) (or (in? (nth cell 1) (set 0 (+ n 1))) (at-end? cell))))
+  (def (edge i)
+    (only (cell coast)
+      (let (y (nth cell 1)) (left? (< (place-of cell) n)) (low? (< (nth cell 1) middle))
+           (flat? (in? (nth cell 1) (set 0 (+ n 1))))
+        (= i (cond (flat? (cond ((and low? left?) 0) (low? 1) (left? 5) (true 4)))
+                   (left? (if low? 7 6))
+                   (true (if low? 2 3))))))))
+(game atoll
+  (def board-size 11)
+  (board hex (ringed-field board-size))
+  (use connection)                         ; gives connects?
+  (def (islands player)                    ; every second one
+    (joined (i (range edge-count)) (if (= (mod i 2) (if (= player Black) 0 1)) (side i) (set))))
+  (state (at (cell sites))
+    (cond ((in? cell (islands Black)) Black) ((in? cell (islands White)) White) (true empty)))
+  (def all-islands (union (islands Black) (islands White)))
+  (def (mirror cell)                       ; upside down, which turns black islands into white ones
+    (let (y (nth cell 1)) (tuple (- (+ (nth cell 0) y) middle) (- (+ board-size 1) y))))
+  (def swap-stone
+    (named :swap
+      (require (= ply 1))
+      (let (stone (the (minus (stones opp) all-islands)))
+        (do (put (at stone) empty) (put (at (mirror stone)) me)))))
+  (move (either (place me empties) swap-stone))
+  (end (when (some (i (range 4))
+               (and (mine? (the (only (cell (side i)) (= cell (min (side i))))))
+                    (connects? me (set (side i) (side (+ i 4))))))
+         me)))

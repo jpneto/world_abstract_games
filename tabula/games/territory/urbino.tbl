@@ -1,0 +1,78 @@
+; Urbino
+;
+; Two architects are shared by both players. You may move one of them anywhere. Then erect
+; a building on a square that both architects see, along rows, columns and diagonals. In
+; each district with buildings of both colours, the more valuable side scores its value.
+; To move, click an architect and then a square. To build, click a square and then a
+; button.
+(game urbino
+  (def board-size 9)
+  (board square (rect board-size board-size))
+  (use connection)                         ; gives flood, regions, together? and touches?
+  (def kinds (set :house :palace :tower))
+  (def (value kind) (cond ((= kind :house) 1) ((= kind :palace) 2) (true 3)))
+  (state (at (square sites)) empty)
+  (state (supply (player players) (kind kinds))
+    (cond ((= kind :house) 18) ((= kind :palace) 6) (true 3)))
+  (state (skips) 0)                        ; how many turns in a row were skipped
+  (turn-state (architect-moved?) false)
+
+  (def architect (piece :neutral :architect))
+  (def architects (only (square sites) (= (at square) architect)))
+  (def buildings (union (stones Black) (stones White)))
+  (def lots                                ; the empty squares that both architects see
+    (fold (seen empties) (one architects)
+      (meet seen (joined (direction (union orth diag)) (slide one direction)))))
+
+  ; --- where a building may stand, wherever the architects are. A district is a group of
+  ; buildings of both colours. Each player may have only one block of buildings in it.
+  (def (one-block-each? square)
+    (let (district (flood square (union buildings (set square))))
+      (and (together? (meet district (union (stones me) (set square))))
+           (together? (meet district (stones opp))))))
+  (def possible-squares
+    (only (square (minus sites buildings))
+      (or (not (touches? (adj square) buildings)) (one-block-each? square))))
+  (def (allowed? kind square)              ; two palaces or two towers may not touch
+    (and (> (supply me kind) 0)
+         (or (= kind :house)
+             (not (some (next (adj square)) (= (kind (at next)) kind))))))
+  (def building-squares
+    (only (square possible-squares) (some (kind kinds) (allowed? kind square))))
+
+  (def erect
+    (pick (square (meet lots building-squares))
+          (kind (only (kind kinds) (allowed? kind square)))
+      (do (put (at square) (piece me kind))
+          (put (supply me kind) (- (supply me kind) 1))
+          (put (skips) 0))))
+  (def move-architect
+    (let (good-squares building-squares)
+      (pick (from architects) (to empties)
+        (do (shift from to)
+            (require (touches? lots good-squares))
+            (put (architect-moved?) true)
+            (again)))))
+  (def skip (named :skip (put (skips) (+ (skips) 1))))
+  (move (cond ((< ply 2) (place architect empties))
+              ((architect-moved?) erect)
+              ; Black may leave the first building to White. Until there is a building,
+              ; the architects stay where they are.
+              ((= ply 2) (either erect (named :you-begin)))
+              ((null? buildings) (orelse erect skip))
+              (true (orelse (either erect move-architect) skip))))
+
+  ; --- the score. Ties are decided by more towers, then palaces, then houses. Tuples
+  ; are compared in that order: value, towers, palaces, houses.
+  (def nothing (tuple 0 0 0 0))
+  (def (worth player district)
+    (fold (sum nothing) (square (meet district (stones player)))
+      (let (kind (kind (at square)))
+        (+ sum (cond ((= kind :house)  (tuple (value kind) 0 0 1))
+                     ((= kind :palace) (tuple (value kind) 0 1 0))
+                     (true             (tuple (value kind) 1 0 0)))))))
+  (def (score player)
+    (fold (sum nothing) (district (regions buildings))
+      (let (mine (worth player district)) (theirs (worth (other player) district))
+        (if (and (> theirs nothing) (> mine theirs)) (+ sum mine) sum))))
+  (end (when (>= (skips) 2) (higher (score Black) (score White)))))

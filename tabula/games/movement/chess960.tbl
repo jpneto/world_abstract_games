@@ -1,0 +1,61 @@
+; Chess960
+;
+; Chess in which chance arranges the pieces behind the pawns, the same way for both
+; players. The bishops stand on different colours and the king between the rooks, which
+; leaves 960 arrangements. New setup draws another one; Restart keeps the present one.
+; To castle, click the king and then the rook. Wherever they began, they finish where
+; they would in Chess: on columns c and d, or on g and f.
+(game chess960
+  (use chess)
+
+  ; --- the random setup: each pick is made by chance
+  (def (columns-left taken) (minus (range board-size) taken))
+  (def (arrange column piece-kind)         ; the same piece for both players
+    (put (at (tuple column (home-row player))) (piece player piece-kind)
+      (player players)))
+  (setup
+    (pick (bishop-1 (set 0 2 4 6)) (bishop-2 (set 1 3 5 7))
+          (queen    (columns-left (set bishop-1 bishop-2)))
+          (knight-1 (columns-left (set bishop-1 bishop-2 queen)))
+          (knight-2 (columns-left (set bishop-1 bishop-2 queen knight-1)))
+      (let (others (columns-left (set bishop-1 bishop-2 queen knight-1 knight-2)))
+           (rook-1 (min others))
+           (rook-2 (max others))
+        (do (arrange bishop-1 :bishop) (arrange bishop-2 :bishop)
+            (arrange queen :queen)
+            (arrange knight-1 :knight) (arrange knight-2 :knight)
+            (arrange rook-1 :rook) (arrange rook-2 :rook)
+            (arrange (the (minus others (set rook-1 rook-2))) :king)
+            (put (may-castle player column) true
+              (player players) (column (set rook-1 rook-2)))))))
+
+  ; --- castling, for a king and rooks that can begin on any column
+  (change rook-columns (range board-size))
+  (change (may-castle player rook-column) false)     ; the setup allows it for the rooks
+  (change king-column                      ; where the kings stood in the first position
+    (under (nth past 0) (nth (the (pieces White :king)) 0)))
+  (def (king-target rook-column) (if (< rook-column king-column) 2 6))
+  (def (rook-target rook-column) (if (< rook-column king-column) 3 5))
+  (def (columns from to) (range (min from to) (+ (max from to) 1)))      ; both ends too
+  (change (between rook-column)            ; the king and the rook themselves may stand there
+    (minus (union (columns king-column (king-target rook-column))
+                  (columns rook-column (rook-target rook-column)))
+           (set king-column rook-column)))
+  (change castling-targets                 ; the rooks that the king can castle with
+    (for (rook-column rook-columns)
+      (let (row (home-row me))
+        (when (and (may-castle me rook-column)
+                   (every (column (between rook-column)) (empty? (tuple column row)))
+                   (every (column (columns king-column (king-target rook-column)))
+                     (not (attacked? (tuple column row)))))
+          (tuple rook-column row)))))
+  (change castle
+    (pick (king (pieces me :king)) (rook castling-targets)
+      (let (row (home-row me)) (rook-column (nth rook 0))
+        (do (put (at king) empty)          ; first lift both, as one may land on the other
+            (put (at rook) empty)
+            (put (at (tuple (king-target rook-column) row)) (piece me :king))
+            (put (at (tuple (rook-target rook-column) row)) (piece me :rook))
+            (lose-castling king king)
+            (put (jumped-over) none)
+            (put (quiet-moves) (+ (quiet-moves) 1)))))))

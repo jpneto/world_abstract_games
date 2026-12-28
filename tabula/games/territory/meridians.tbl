@@ -1,0 +1,45 @@
+; Meridians
+;
+; A group lives if it sees another group of its colour along a line, with one or more
+; empty points and nothing else between them. New stones must be in line with an old
+; one. Your dead groups are taken after your turn. Without stones you lose.
+(game meridians
+  (first White)
+  (board hex (long-hexagon 6 7))           ; two opposite sides are one point shorter
+  (use connection)                         ; gives groups
+  (state (at (point sites)) empty)
+  (state (passes) 0)
+
+  (def (seen-from point direction)         ; the first stone beyond a gap, if any
+    (only (next (for (here (slide point direction)) (step direction here)))
+      (not (empty? next))))
+  (def (sees-friend? player point)
+    (some (direction orth)
+      (some (stone (seen-from point direction)) (= (owner (at stone)) player))))
+  (def (alive? player own-group)
+    (some (stone own-group)
+      (some (direction orth)
+        (some (seen (seen-from stone direction))
+          (and (= (owner (at seen)) player) (not (in? seen own-group)))))))
+  (def (dead-stones player)
+    (joined (own-group (groups player))
+      (if (alive? player own-group) (set) own-group)))
+
+  (def (touches-friend? point) (some (next (adj point)) (mine? next)))
+  (def allowed                             ; anywhere, then with a gap, then as you like
+    (cond ((< ply 2) empties)
+          ((< ply 4) (only (point empties)
+                       (and (sees-friend? me point) (not (touches-friend? point)))))
+          (true      (only (point empties)
+                       (or (touches-friend? point) (sees-friend? me point))))))
+  (move (do (if (null? allowed)
+                (named :pass (put (passes) (+ (passes) 1)))
+                (do (place me allowed) (put (passes) 0)))
+            (if (< ply 2) (do) (clear (dead-stones me)))))
+
+  (def (safe-points player)                ; where a stone would not cost a group
+    (as player (size (after (do (place me allowed) (require (null? (dead-stones me))))))))
+  (end (cond ((= ply 0) none)
+             ((null? (stones opp)) me)
+             ((null? (stones me)) opp)
+             ((= (passes) 2) (higher (safe-points Black) (safe-points White))))))

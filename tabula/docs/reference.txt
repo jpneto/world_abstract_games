@@ -1,0 +1,818 @@
+# Script | What a file contains. Text after a semicolon is a comment.
+@ (game name clause ...)
+A complete game. The clauses can come in any order. A script may hold several games; the menu above the board chooses one.
+* (game three-in-a-row
+*   (board square (rect 3 3))
+*   (use lines)
+*   (state (at (square sites)) empty)
+*   (move (place me empties))
+*   (end (when (line? me 3) me)))
+@ (module (name parameter ...) clause ...)
+A named, reusable set of clauses. A parameter written (name value) is optional. Leave out the parentheses if there are no parameters.
+* (module (corner-win (corner (tuple 0 0)))
+*   (def corner-taken? (mine? corner)))
+* (game first-corner
+*   (board square (rect 3 3))
+*   (use (corner-win (tuple 2 2)))
+*   (state (at (square sites)) empty)
+*   (move (place me empties))
+*   (end (when corner-taken? me)))
+
+# Game clauses | The parts of a game. Every game needs a board, a move and an end.
+@ (board tiling shape)
+Chooses how sites neighbour each other and which sites exist. See the Boards section for all of them.
++ (board hex (hexagon 5))
+@ (players name name ...)
+The players, in the order of play, for games with three or more players or with other names. Without it the players are Black and White. The names then stand for the players everywhere, as in (stones Red). The IDE knows the colours Red, Blue, Green, Yellow, Orange, Purple, Pink, Brown, Teal and Grey, and gives any other name a colour of its own.
++ (players Red Green Blue)
++ (first Green)
+@ (first player)
+Who moves first. If this is left out, the first of the players does, which is Black in a game for Black and White.
++ (first White)
+@ (setup action)
+A random starting position. The action is written like a move, but chance makes the choices, once, before the first turn. pick takes one member of its set, each as likely as the others, and either takes one of its actions. If the action leads nowhere, because a require fails or a set is empty, the whole setup is drawn again. me is none here; (turn-to p) decides who starts. In the IDE, New setup draws another position and Restart returns to the same one. See Chess960 and Strands.
++ (setup (pick (a sites) (b sites)                          ; two stones on different rows
++   (do (require (!= (nth a 1) (nth b 1)))
++       (put (at a) Black) (put (at b) White))))
+@ (setup (repeat action))
+A setup of many steps. Chance does not stop a repeat early: it goes on until nothing more is possible, so this fills the board.
++ (state (number (square sites)) 0)                         ; a number from 1 to 3 on every square
++ (setup (repeat (pick (square (only (s sites) (= (number s) 0))) (n (range 1 4))
++   (put (number square) n))))
+@ (state (name (index set) ...) value)
+Something that can change during the game, with one value for every combination of the indexes. The board shows any state whose first index is a site; all other state is listed under the board. If the value for a site is another site, the board draws a bridge between the two, as in Ponte del Diavolo. If it is a set of sites, the board draws a thin line to each of them in the colour of the piece, as in Twixt. Name the index hole, as in (at (hole sites)), to see a board with holes, or pit, as in Oware, to see numbers as beans in pits.
++ (state (at (square sites)) empty)              ; what is on each square
++ (state (captured (player players)) 0)          ; one number per player
++ (state (passes) 0)                             ; a single number
+@ (state (at (site sites) (level levels)) value)
+A stack. With a second index that is a number, the board draws the pieces on top of each other, level 0 at the bottom.
++ (def levels (range 4))
++ (state (at (square sites) (level levels)) empty)
++ (move (pick (square sites)
++   (do (require (= (at square 0) empty)) (put (at square 0) me))))
+@ (turn-state (name (index set) ...) value)
+State that only matters during one turn, such as the stone placed first or the piece that is capturing. It is read and put like any other state and keeps its value after (again), but as soon as the turn passes to the other player it goes back to its starting value by itself. In end it already has its starting value, unless the same player moves again.
++ (turn-state (first-cell) none)                 ; two stones a turn, not side by side
++ (def allowed
++   (if (= (first-cell) none) empties (minus empties (adj (first-cell)))))
++ (move
++   (pick (cell allowed)
++     (do (put (at cell) me)
++         (if (= (first-cell) none)
++             (do (put (first-cell) cell) (again))
++             (do)))))
+@ (move action)
+Describes all legal moves of me, the player to move. The IDE turns them into clicks. A move that reaches the action none is not legal.
++ (move (place me empties))
+@ (end value)
+Checked after every move, while me is still the player who moved. Black or White wins, :draw is a draw, and none lets the game go on.
++ (end (cond ((null? empties) :draw)))
+@ (def name value)   (def (name parameter ...) body)
+Names a constant, a formula or an action. A definition may use others, in any order, but not itself. The built-in names, such as size and set, cannot be redefined. To replace a definition from a module or another game, use change.
++ (def board-size 8)
++ (def (neighbours-of square player) (meet (adj square) (stones player)))
+@ (macro (name pattern ...) template)
+A new form. Use it when an argument is an action or a condition that must not be computed first; otherwise use def. The pattern rest ... stands for any number of items.
++ (macro (unless condition action) (if condition none action))
++ (move (unless (null? empties) (place me empties)))
+@ (use module)   (use (module argument ...) :as prefix)
+Brings in the definitions of a module. With :as their names start with the prefix, so one module can be used twice.
++ (def (diagonal-near square) (for (direction diag) (step direction square)))
++ (use connection)
++ (use (connection diagonal-near) :as slant)
++ (end (when (> (size (slant/groups me)) 2) me))
+
+@ (use game)
+Brings in every clause of another game, to make a variant of it. All the example games are available by name.
+* (game small-breakthrough
+*   (use breakthrough)
+*   (change board-size 6))
+@ (change name body)   (change (name parameter ...) body)
+Replaces a definition, move or end that comes from a module or another game. In the body, old stands for the previous version; if it has parameters, write (old ...). Everything that uses the name then sees the new version. Changes are made after everything is loaded, so the order of the clauses does not matter.
+* (game longer-tic-tac-toe
+*   (use tic-tac-toe)
+*   (change end (when (>= (size past) 5) old)))   ; nobody can win before the fifth move
+@ (change (state-name index ...) value)
+For a state or turn-state, change replaces the starting value.
+* (game reversi-without-a-corner
+*   (use reversi)
+*   (change (at square)
+*     (if (= square (tuple 0 0)) :hole (old square))))
+@ (change board tiling shape)
+Puts the game on another board.
+* (game hexagonal-gomoku
+*   (use gomoku)
+*   (change board hex (hexagon 8)))
+
+# Values | Forms that compute something. These examples use a 3×3 square board with black stones on (0 0) and (1 0), a white stone on (1 1), and Black to move.
+@ (if condition a b)
+The value a if the condition holds, otherwise b. False, none, 0 and empty sets count as not holding.
+> (if (empty? (tuple 2 2)) :free :taken)
+= :free
+@ (let (name value) ... body)
+Local names for use in the body. A later one may use the earlier ones.
+> (let (here (tuple 0 0)) (right (step east here)) (at right))
+= Black
+@ (for (name set) ... value)
+The set of the values for every member of the set. A value of none is dropped, so for can also filter. With several names it takes all combinations.
+> (for (column (range 3)) (tuple column column))
+= {(0 0) (1 1) (2 2)}
+> (for (site (stones Black)) (step north site))
+= {(0 1) (1 1)}
+@ (fold (result start) (name set) ... value)
+Goes through a set in a fixed order and builds up a result. The value becomes the next result.
+> (fold (total 0) (number (range 5)) (+ total number))
+= 10
+@ (close (name start-set) next-set)
+Starts from a set and keeps adding next-set, computed for each member, until nothing new appears. This gives groups, sliding moves and rays.
+> (close (here (set (tuple 0 1))) (set (step north here)))
+= {(0 1) (0 2)}
+@ (as player value)
+Computes the value as if that player were to move, which changes me and opp.
+> (as White (stones me))
+= {(1 1)}
+@ (after action)
+All the positions that an action can lead to. Most often used with null? to ask whether the action is possible at all.
+> (size (after (place me empties)))
+= 6
+> (null? (after (place me (set))))
+= true
+@ (under position value)
+Computes the value in another position, one from after or past.
+> (for (position (after (place me empties))) (under position (size empties)))
+= {5}
+@ me
+The player to move. Inside end it is still the player who has just moved.
+> (tuple me opp)
+= (Black White)
+@ turn
+The player due to move. During a move this is me. Inside end it is the player who moves next, which is not always opp if the game uses again or turn-to; to end a game when that player is blocked, write (stuck? turn). With under it also works for positions in past.
+> turn
+= Black
++ (move (do (place me empties) (if (= ply 0) (again) (do))))
++ (end (when (stuck? turn) me))
+@ past
+The positions at the start of every turn so far, the first one first.
+> (size past)
+= 1
+@ none   empty   true   false
+none means no value, such as a step off the board. empty is an ordinary value, used for a square without a piece.
+> (step west (tuple 0 0))
+= none
+> (if false 1 2)
+= 2
+> (at (tuple 2 2))
+= empty
+
+# Labels | Words that start with a colon, such as :king. A label stands for itself and needs no definition: write any word you like after the colon. These examples use the board described under Values: black stones on (0 0) and (1 0), a white stone on (1 1), and Black to move.
+@ :any-word
+A label is mostly compared with =. Two labels are the same if they are spelled the same. Labels can also be put in state, in sets and on sites. Black, White, empty, true, false and none are fixed values too, but are written without a colon.
+> (= (kind (piece Black :king)) :king)
+= true
+> (in? :rook (set :rook :bishop))
+= true
+@ :as
+Part of the language: it gives the names of a module a prefix, so that a module can be used twice.
++ (def (diagonal-near square) (for (direction diag) (step direction square)))
++ (use (connection diagonal-near) :as slant)
++ (end (when (> (size (slant/groups me)) 2) me))
+@ :draw
+Part of the language: the result of a drawn game. Any other label can be a result as well; the IDE then shows Game over with that word.
++ (end (cond ((null? empties) :draw)))
+> (higher 3 3)
+= :draw
+@ :pass   :swap
+Used by the library, as the names of two moves: passing, and taking over the first stone. The word after named becomes the text of the button.
+! (either (place me empties) (named :pass))
+@ :man   :king   :queen   :rook   :bishop   :knight   :pawn
+Kinds of pieces in the example games. The IDE has a drawing for each of these; any other kind shows its first two letters. On a board without other chess pieces, a :king is a stone with a crown.
+> (kind (piece White :man))
+= :man
++ (state (at (square sites)) (if (= square (tuple 0 0)) (piece Black :knight) empty))
+@ :arrow   :hole   :stone   :block   :ball
+Things on the board that belong to nobody. They are drawn as a plain reddish marker, :stone as large as a player's stone, and :ball in gold. The arrows in Amazons, the neutral stones in Nex and the ball in Iqishiqi use them. In a second state, :ball is drawn on top of the piece, like the pawn in Trike. Other labels put on a site show their first two letters.
+! (place :arrow empties)
+> (owner :arrow)
+= none
+@ :red   :orange   :yellow   :green   :teal   :blue   :purple   :pink   :brown   :grey
+Kinds of pieces for a game in which a player has stones of several colours. The IDE draws the stone in that colour, with a black or white rim that shows its owner. Blooms uses four of them. Without an owner, as in (put (at site) :red), the stone has no rim; :white and :black also work then. Zertz and Dvonn use this.
+> (owner (piece White :blue))
+= White
++ (state (at (square sites)) (if (= square (tuple 0 0)) (piece Black :red) empty))
+@ 1   2   3   4   5   6
+A kind can also be a number. On a board of squares the IDE draws 1 to 6 as the face of a die, as in Cubeo. On other boards, and above 6, it writes the number on the stone, as in Tumbleweed.
+> (+ (kind (piece Black 2)) (kind (piece Black 3)))
+= 5
++ (state (at (square sites)) (if (= square (tuple 0 0)) (piece Black 5) empty))
+@ (piece :grey :town)
+A piece that belongs to a colour instead of a player. No player owns it, so nothing in the usual moves can move it. The IDE draws the kind in that colour. The town at the centre of Sentinel and the priest of Church in Town, which is (piece :brown :bishop), use it.
+> (owner (piece :grey :town))
+= :grey
++ (state (at (square sites)) (if (= square (tuple 1 1)) (piece :grey :town) empty))
+@ :house   :palace   :tower   :town   :architect   :shooter
+More kinds with a drawing, for Urbino, Cannon and Veletas. A piece of a player is black or white; one that belongs to :neutral is red. A :shooter of a player is a red one with a stone on top.
+> (kind (piece White :palace))
+= :palace
++ (state (at (square sites)) (if (= square (tuple 0 0)) (piece Black :house) empty))
+@ :nave   :capstone   :standing   :wall   :fence
+Buildings and obstacles. A :nave is a long house, for Church in Town; the :capstone comes from Tak; a :standing piece is a block on its end, as in Carnac. A :wall is a thin upright tile. A :fence on a line between two dots is drawn as a thick brown line, as in Fendo.
++ (state (at (square sites)) (if (= square (tuple 0 0)) (piece White :capstone) empty))
+> (kind (piece Black :standing))
+= :standing
+@ :disc   :ringed   :tzaar   :tzarra   :tott
+Discs with marks. A :disc is a plain one and a :ringed one has a circle on it, as in Po-Go. The other three are the pieces of Tzaar.
++ (state (at (square sites)) (if (= square (tuple 0 0)) (piece White :tzaar) empty))
+@ :orca   :crab   :sea-horse   :octopus   :shark
+Animals on hexagonal tiles, for Tide. They need a board of hexagons.
++ (board hex (hexagon 2))
++ (state (at (cell sites)) (if (= cell (tuple 0 0)) (piece White :crab) empty))
+@ :gold   :silver   :lance   :tokin   :dragon   :horse
+Shogi pieces. If a game starts with a :gold or a :lance, the IDE draws all its pieces as wedges with chess-like icons, and they point away from their owner. A promoted piece keeps its icon and turns red. The other kinds are :king, :rook, :bishop, :knight, :pawn, :promoted-silver, :promoted-knight and :promoted-lance.
++ (state (at (square sites)) (if (= square (tuple 0 0)) (piece Black :gold) empty))
+@ :cube   :seed   :lab   :zombie
+A :cube is a wooden block that belongs to nobody; several of them make a tower, and a pawn in a second state stands on top, as in Posit. The other three belong to a player: a :seed has a ring on it, as in Palanquée, and the :lab and the crossed-out :zombie come from Virus Wars.
+> (kind (piece Black :zombie))
+= :zombie
++ (state (at (square sites)) (if (= square (tuple 0 0)) :cube empty))
+@ :single   :double   :triple
+Rings that belong to nobody, one, two or three high, for Gygès.
+> (owner :double)
+= none
++ (state (at (square sites)) (if (= square (tuple 0 0)) :triple empty))
+@ :ring
+A ring of a player, as in Yinsh. A stone would fill the whole point.
++ (state (at (square sites)) (if (= square (tuple 0 0)) (piece White :ring) empty))
+@ :neutral
+Any label can stand in the place of the player, for a piece that belongs to neither. The IDE draws it in grey. The first stack in Tumbleweed is one.
+> (owner (piece :neutral 2))
+= :neutral
+@ :tile
+On a site, :tile makes the whole site dark. Use a second state for it when pieces can stand on the tiles, as in Mattock. A tile with an owner, such as (piece White :tile), is a square block in the player's colour, as in Ponte del Diavolo.
++ (state (ground (square sites)) :tile)
+> (owner (piece White :tile))
+= White
+@ :in   :out   :left   :right
+Directions on the wheel board of the example One rule on five boards. A board that you make yourself can use any labels as its directions.
+* (module two-rooms
+*   (def sites (set :kitchen :garden))
+*   (def edge-count 1)
+*   (def (side index) sites)
+*   (def orth (set :across))
+*   (def diag (set))
+*   (def (step direction site) (if (= site :kitchen) :garden :kitchen)))
+* (game rooms
+*   (use two-rooms)
+*   (state (at (site sites)) empty)
+*   (move (place me empties))
+*   (end (when (null? empties) :draw)))
+
+# Actions | Forms that make up a move. Each one stands for a set of possible choices.
+@ (put (name index ...) value)
+Changes one piece of state.
+! (put (at (tuple 2 2)) me)
+@ (put (name index ...) value (variable set) ...)
+Changes many places at the same moment: one for every member of the set.
+! (put (at square) empty (square (stones opp)))
+@ (do action ...)
+Does the actions one after another. Each one sees the result of the one before. (do) on its own does nothing.
+! (do (put (at (tuple 2 2)) me) (put (passes) 0))
+@ (pick (name set) ... action)
+The player chooses a member of the set. If it is a site, you click it on the board. A direction is chosen by clicking where the piece lands. Anything else becomes a button.
+! (pick (from (stones me)) (to (adj from))
+!   (do (require (empty? to)) (shift from to)))
+@ (either action ...)
+The player may do any one of the actions.
+! (either (place me empties) pass)
+@ (turn-to player)
+This player takes the next turn. Without it, play passes to the next one in the order of the players. The move goes on after it, so it can stand anywhere in the move. In Triad the owner of the cell where a piece lands moves next.
+! (do (place me empties) (turn-to White))
+@ (again)
+Short for (turn-to me): the same player also takes the next turn. The turn still ends: the result is checked, and the next turn starts from the position reached. Use it for games where a good move earns another one. It works once, for the turn in which it is reached.
+! (pick (square empties)
+!   (do (put (at square) me)
+!       (if (= square (tuple 1 1)) (again) (do))))
+@ (repeat action)
+Does the action zero or more times, as often as the player likes.
+! (repeat (place me empties))
+@ none
+The impossible action. A choice that reaches it is not a legal move. Most games use require instead.
+! (if (null? empties) none (place me empties))
+@ (if condition action action)   (let (name value) ... action)
+if and let also work with actions.
+! (let (corner (tuple 2 2))
+!   (if (empty? corner) (place me (set corner)) (place me empties)))
+
+# Functions | Built-in functions on numbers, sets, tuples and pieces. Most of them give none if an argument is none.
+@ (+ a b ...)   (- a b ...)
+Adds or subtracts numbers, or tuples part by part. (- a) alone is the negative.
+> (+ 1 2 3)
+= 6
+> (+ (tuple 2 1) (tuple -1 1))
+= (1 2)
+> (- (tuple 1 0))
+= (-1 0)
+@ (* a b)   (quot a b)   (mod a b)
+Multiplication, whole division (rounded down) and the remainder, which is never negative for a positive b.
+> (* 3 4)
+= 12
+> (quot 7 2)
+= 3
+> (mod -1 8)
+= 7
+@ (min a b ...)   (max a b ...)
+The smallest or largest value. With a single set, the smallest or largest member.
+> (max 3 7 5)
+= 7
+> (min (set 4 2 9))
+= 2
+@ (= a b)   (!= a b)
+Whether two values are the same. Works for everything, including sets, tuples and positions.
+> (= (set 1 2) (set 2 1))
+= true
+> (!= (at (tuple 0 0)) empty)
+= true
+@ (< a b)   (<= a b)   (> a b)   (>= a b)
+Compares numbers, or tuples of the same length. For tuples the first members that differ decide. Comparing with none is false.
+> (< 2 3)
+= true
+> (<= 3 3)
+= true
+> (>= 2 3)
+= false
+> (< (tuple 2 9) (tuple 3 0))
+= true
+@ (not a)
+True if a does not hold.
+> (not (empty? (tuple 0 0)))
+= true
+@ (set a ...)
+A set of the given values. Duplicates and none are dropped.
+> (set 3 1 3 none)
+= {1 3}
+@ (union a b ...)   (meet a b)   (minus a b)
+Members of any of the sets; of both; of a but not b.
+> (union (set 1 2) (set 2 3))
+= {1 2 3}
+> (meet (set 1 2) (set 2 3))
+= {2}
+> (minus (set 1 2) (set 2 3))
+= {1}
+@ (size set)
+How many members a set has.
+> (size (stones Black))
+= 2
+@ (the set)
+The only member of a set, or none if the set is empty. More than one member is an error.
+> (the (stones White))
+= (1 1)
+@ (null? set)
+Whether a set is empty. For an action, write (null? (after action)).
+> (null? (stones White))
+= false
+@ (in? value set)
+Whether a value is a member of a set.
+> (in? (tuple 1 1) (stones White))
+= true
+@ (range end)   (range start end)   (range start end step)
+Whole numbers from start, or 0, up to but not including end.
+> (range 4)
+= {0 1 2 3}
+> (range -1 2)
+= {-1 0 1}
+@ (tuple a ...)
+Values in a fixed order. Most sites and directions are tuples.
+> (tuple 1 2)
+= (1 2)
+@ (nth tuple index)
+One item of a tuple, counting from 0.
+> (nth (tuple 5 7) 1)
+= 7
+@ (piece player kind)
+A piece with a kind. The IDE has its own drawings for chess pieces, :man and :king; other kinds show their first letters.
+> (piece Black :king)
+= Black :king
+@ (owner value)   (kind value)
+The player and the kind of a piece. A plain stone has an owner but no kind.
+> (owner (piece Black :king))
+= Black
+> (kind (piece Black :king))
+= :king
+> (kind Black)
+= none
+
+# Conditions | Macros of the prelude, which every game gets automatically. These examples use the board described under Values: black stones on (0 0) and (1 0), a white stone on (1 1), and Black to move.
+@ (when condition value)
+The value if the condition holds, otherwise none.
+> (when (= 1 2) :yes)
+= none
+@ (cond (condition value) ...)
+The value of the first condition that holds, or none. Use true as the last condition for all other cases.
+> (cond ((null? empties) :full) ((mine? (tuple 0 0)) :mine) (true :other))
+= :mine
+@ (and a ...)   (or a ...)
+Whether all, or any, of the conditions hold. They stop at the first that decides.
+> (and (mine? (tuple 0 0)) (theirs? (tuple 1 1)))
+= true
+> (or (mine? (tuple 2 2)) (theirs? (tuple 2 2)))
+= false
+@ (only (name set) condition)
+The members for which the condition holds.
+> (only (number (range 10)) (= (mod number 3) 0))
+= {0 3 6 9}
+@ (some (name set) ... condition)   (every (name set) ... condition)
+Whether the condition holds for at least one member, or for all. With several names, as in for, it goes through every combination, and a later set may use an earlier name.
+> (some (site sites) (theirs? site))
+= true
+> (some (site (stones Black)) (next (adj site)) (theirs? next))
+= true
+> (every (site sites) (empty? site))
+= false
+@ (joined (name set) ... set-value)
+The union of the sets computed for every member, or for every combination if there are several names.
+> (joined (site (stones Black)) (adj site))
+= {(0 0) (0 1) (1 0) (1 1) (2 0)}
+
+# Moves | Actions of the prelude.
+@ (place value set)
+Choose a site from the set and put the value there.
+! (place me empties)
+@ (shift from to)
+Move what is on from to another site. Anything already there is replaced, which is a capture.
+! (pick (from (stones me)) (to (adj from)) (shift from to))
+@ (clear set)
+Remove everything from these sites.
+! (do (place me empties) (clear (stones opp)))
+@ pass
+A move that changes nothing. It appears as a button.
+! (either (place me empties) pass)
+@ (named :tag action ...)
+An action with its own button.
+! (either (place me empties)
+!         (named :resign (put (at (tuple 0 0)) empty)))
+@ (require condition)
+Goes on only if the condition holds. Inside do, it looks at the result so far, so it can forbid what has just been done.
+! (do (place me empties)
+!     (require (< (size (stones me)) 5)))
+@ (orelse a b)
+The action b is allowed only if a is impossible. Used for forced captures, and for passing only when blocked.
+! (orelse (place me empties) pass)
+@ (exhaust action)
+Repeats an action until it is no longer possible, such as a chain of jumps.
+! (exhaust (place me empties))
+
+# Players and turns | From the prelude. These examples use the board described under Values: black stones on (0 0) and (1 0), a white stone on (1 1), and Black to move.
+@ players   (other player)   opp
+The players in their order, as a tuple; the other one; the opponent of me. The last two are for games with two players, and give an error if there are more.
+> players
+= (Black White)
+> (other Black)
+= White
+> opp
+= White
+@ opps   (next-player player)
+All players except me, as a set; the one who comes after a player in the order of play. Both work for any number of players.
+> opps
+= {White}
+> (next-player White)
+= Black
+@ (leaders (name set) score)
+All members with the highest score, as a set. As the value of end, a set of players share the win. One player in the set just wins, and if it is empty or holds all players the game is a draw. Triad ends in this way.
+> (leaders (player players) (size (stones player)))
+= {Black}
++ (def (score player) (size (stones player)))
++ (end (when (null? empties) (leaders (player players) (score player))))
+@ (leaders (name set) (item items) score)
+Compares several scores for each member, such as the sizes of all groups. The largest one decides, then the next largest, and so on. If all scores so far are equal, whoever has more of them leads. The items may depend on the member. Po-Go, Carnac, Catchup, Volterra and others end in this way. With (- score) the smallest one decides.
+> (leaders (player players) (group (groups player)) (size group))
+= {Black}
++ (use connection)
++ (end (when (null? empties)
++   (leaders (player players) (group (groups player)) (size group))))
+@ turn-number
+How many turns have been played. It is 0 in the first turn of the game, 1 in the first turn of the second player, and it goes up only when play passes to another player. All the steps of a turn with (again) share one number.
+> turn-number
+= 0
++ (move (if (< turn-number 2) (place :arrow empties) (place me empties)))
+@ ply
+How many steps have been played. It is like turn-number, but in a game with (again) each step counts, so two stones placed one after the other in one turn count as 2.
+> ply
+= 0
+@ (stuck? player)
+Whether that player would have no legal move.
+> (stuck? White)
+= false
+@ (higher black white)
+The winner by points: Black, White or :draw. The scores can also be tuples, when ties are decided by something else: here the points are equal and the second number decides. Ponte del Diavolo and Urbino use this.
+> (higher 40 41.5)
+= White
+> (higher (tuple 6 3) (tuple 6 2))
+= Black
+
+# Looking at the board | From the prelude and the board. A direction is a value such as (tuple 1 0). These examples use the board described under Values: black stones on (0 0) and (1 0), a white stone on (1 1), and Black to move.
+@ sites
+All sites of the board.
+> (size sites)
+= 9
+@ (at site)
+What is on a site. This is the usual name for the main state; games declare it themselves.
+> (at (tuple 1 1))
+= White
+@ (empty? site)   (mine? site)   (theirs? site)
+Whether a site is empty, holds a piece of me, or holds one of the opponent.
+> (empty? (tuple 0 1))
+= true
+> (mine? (tuple 0 0))
+= true
+> (theirs? (tuple 1 1))
+= true
+@ empties   (stones player)   (pieces player kind)
+The empty sites; the sites of a player; the sites with one kind of piece.
+> (stones Black)
+= {(0 0) (1 0)}
+> (size empties)
+= 6
+> (pieces Black :king)
+= {}
+@ orth   diag   (step direction site)
+The directions across an edge, and across a corner. step gives the next site in a direction, or none off the board.
+> diag
+= {(-1 -1) (-1 1) (1 -1) (1 1)}
+> (step (tuple 1 1) (tuple 0 0))
+= (1 1)
+@ north   south   east   west
+Names for the four directions, on the square tiling only.
+> (step north (tuple 0 0))
+= (0 1)
+> (step south (tuple 0 1))
+= (0 0)
+@ (adj site)
+The neighbours of a site across an edge.
+> (adj (tuple 0 0))
+= {(0 1) (1 0)}
+@ (walk site direction count)
+The site reached after that many steps, or none.
+> (walk (tuple 0 0) east 2)
+= (2 0)
+@ (slide site direction)
+The empty sites in a straight line, up to the first piece or the edge.
+> (slide (tuple 0 0) north)
+= {(0 1) (0 2)}
+@ (side index)   sides   edge-count
+One side of the board, as a set of sites; all of them; how many there are. On a rect, side 0 is the top, 1 the right, 2 the bottom and 3 the left.
+> (side 0)
+= {(0 2) (1 2) (2 2)}
+> edge-count
+= 4
+> (size sides)
+= 4
+
+# Boards | A board is a tiling with a shape, as in (board hex (rhombus 11)).
+@ square   (rect width height)
+Square cells. A site is (tuple column row), counted from the bottom left. Go and other games on intersections use this too: call the index point, as in (state (at (point sites)) empty), or choose Points above the board.
++ (board square (rect 8 8))
+@ alquerque   (rect width height)
+Points joined by lines, where only every second point has diagonal lines, as in Fanorona. The function step gives none for a diagonal that is not there.
++ (board alquerque (rect 9 5))
+@ square   (cut-rect w h cut)
+A rectangle without its corners. With cut 1 each corner loses one square, with 2 it loses three, with 3 six. Focus uses (cut-rect 8 8 2).
++ (board square (cut-rect 8 8 2))
+@ (def (score player) ...)
+Below the board, the IDE shows the value of this definition for every player. The button Show there chooses what else to read: every state, and every definition that takes a player or nothing. Those that use me are worked out for the player to move. Nothing needs to be added to the script.
++ (def (score player) (size (stones player)))
+@ (def (goals player) ...)
+A set of sides for each player, as in Hex. The IDE draws them in the colour of the player.
++ (def (goals player) (if (= player Black) (set (side 0) (side 2)) (set (side 1) (side 3))))
+@ (def (cell-colour cell) ...)
+The IDE paints every cell with this colour, which can be a player or a label such as :red. It may not depend on the position. Triad uses it.
++ (def (cell-colour cell) (if (= (nth cell 0) 1) :blue :yellow))
+@ (def bridges ...)
+A set of pairs of sites. The board draws a bridge over each pair. This only shows something and changes no rule: Akimbo marks its naked diagonals in this way.
++ (def bridges (set (set (tuple 0 0) (tuple 1 1))))
+@ (def frames ...)
+A set of sets of cells. The board draws a line around each set, so that tiles of several cells can be told apart. It changes no rule. Terrana uses it.
++ (def frames (set (set (tuple 0 0) (tuple 1 0)) (set (tuple 2 1) (tuple 2 2))))
+@ (def in-view ...)
+A set of sites. The board shows only the part around them, or all of it if the set is empty. It suits games without a board, which need a large one in Tabula, such as Tide and Seekeh.
++ (board hex (hexagon 9))
++ (def in-view (minus sites empties))
+@ (def (outline site) ...)
+For a board that you make yourself: where the IDE draws each site. Give a point (tuple x y), with y pointing up and neighbours about 1 apart, or (tuple x y height) for sites on top of others, as in the pyramids of Margo and Akron. A tuple of three or more points draws the site as a cell with those corners, as in Thrall. Without an outline, the IDE uses the first two coordinates of the site, or puts the sites on a circle.
+* (module kite
+*   (def sites (set :top :left :right :bottom))
+*   (def edge-count 0)
+*   (def (side index) (set))
+*   (def orth (set 1 3))
+*   (def diag (set 2))
+*   (def around (tuple :top :right :bottom :left))
+*   (def (step direction site)
+*     (the (for (place (range 4))
+*       (when (= (nth around place) site) (nth around (mod (+ place direction) 4))))))
+*   (def (outline site)
+*     (cond ((= site :top) (tuple 0 1)) ((= site :left) (tuple -0.7 0))
+*           ((= site :right) (tuple 0.7 0)) (true (tuple 0 -1.5)))))
+* (game kite-stones
+*   (use kite)
+*   (state (at (site sites)) empty)
+*   (move (place me empties))
+*   (end (when (null? empties) :draw)))
+@ (def dots ...)
+A square board with a definition called dots is drawn as dots joined by lines, as in Dots and Boxes. Lines and boxes are sites too: a line lies between two dots and a box between four lines. In Connections each player has dots, and a site between four dots, two of each player, shows a line between those of its owner.
++ (board square (rect 7 7))
++ (def dots
++   (for (column (range 0 7 2)) (row (range 0 7 2)) (tuple column row)))
++ (state (at (site (minus sites dots))) empty)
+@ hex   (rhombus n)
+Hexagons in the shape of a Hex board, n on each side.
++ (board hex (rhombus 11))
+@ hex   (hexagon n)
+A hexagon of hexagons. The centre is (tuple 0 0).
++ (board hex (hexagon 5))
+@ hex   (long-hexagon ends n)
+A hexagon in which two opposite sides have a length of their own: ends for those two, n for the other four. Meridians uses it.
++ (board hex (long-hexagon 4 5))
+@ hex   (wide-hexagon ends n)
+The same board on its side, with its rows across the screen. The first and the last row have ends cells. Dvonn uses it.
++ (board hex (wide-hexagon 9 3))
+@ hex   (triangle n)
+A triangle of hexagons, as in the game of Y.
++ (board hex (triangle 9))
+@ hex   (brick width height)
+Hexagons in a square outline.
++ (board hex (brick 9 9))
+@ tri   (rhombus n)
+Triangular cells. A site is (tuple column row half), where half is 0 for a triangle pointing up and 1 for one pointing down.
++ (board tri (rhombus 5))
+@ octagon-square   (rect width height)
+Octagons with small squares between them. A site is (tuple column row 0) for an octagon and (tuple column row 1) for the square at its upper right.
++ (board octagon-square (rect 6 6))
+@ (torus width height)   (rect width height)
+A square board whose opposite edges are joined.
++ (board (torus 9 9) (rect 9 9))
+@ your own board
+Any module can be a board if it defines sites, (side i), edge-count, orth, diag and (step direction site). The IDE draws unknown boards as points and lines.
+* (module (ring n)
+*   (def sites (range n))
+*   (def edge-count 1)
+*   (def (side i) sites)
+*   (def orth (set 1 -1))
+*   (def diag (set))
+*   (def (step direction site) (mod (+ site direction) n)))
+* (game around
+*   (use (ring 10))
+*   (state (at (site sites)) empty)
+*   (move (place me empties))
+*   (end (cond ((null? empties) :draw))))
+
+# Rule modules | Bring them in with use. Those with a parameter take another neighbour function, for example one that includes diagonals. These examples use the board described under Values: black stones on (0 0) and (1 0), a white stone on (1 1), and Black to move.
+@ (use connection)   (use (connection near))
+Groups of connected stones.
+> (groups Black)
+= {{(0 0) (1 0)}}
+@ (group site)   (groups player)
+The group that contains a site; all groups of a player.
+> (group (tuple 0 0))
+= {(0 0) (1 0)}
+@ (regions set)   (flood site set)
+Splits any set of sites into connected parts; the part that contains a site.
+> (size (regions empties))
+= 1
+> (size (flood (tuple 2 2) empties))
+= 6
+@ (groups-of piece)
+The groups of one kind of piece, where groups goes by owner only. Blooms needs it, because each player has two colours there, and so does Veletas, where a claimed shooter is in no group.
+> (size (groups-of Black))
+= 1
+> (groups-of (piece White :blue))
+= {}
+@ (together? set)
+Whether a set of sites is in one piece. An empty set and a single site are. With minus it tells whether the rest stays connected when a piece leaves, as in Cubeo and Nonaga.
+> (together? (stones Black))
+= true
+> (together? (set (tuple 0 0) (tuple 2 2)))
+= false
+@ (connects? player goals)   (touches? set set)
+Whether one group touches every set in goals; whether two sets share a site.
+> (connects? Black (set (side 2) (side 3)))
+= true
+> (touches? (side 0) (side 1))
+= true
+@ (ring? player)   rim   corners
+Whether a player has a ring, as in Havannah; all sites on the edge; those that belong to two sides.
+> (ring? Black)
+= false
+> corners
+= {(0 0) (0 2) (2 0) (2 2)}
+> (size rim)
+= 8
+@ (use enclosure)   (liberties group)   (dead player)
+Capture by enclosing, as in Go: the empty neighbours of a group; the stones of a player that have none.
+> (liberties (group (tuple 0 0)))
+= {(0 1) (2 0)}
+> (dead White)
+= {}
+@ (use territory)   (territory player)   (borders region)   (area player)
+The empty regions bordered by one player only; which players border a region; stones plus territory. Here Black has no territory yet, because the white stone borders the same open region.
+> (territory Black)
+= {}
+> (borders empties)
+= {Black White}
+> (area Black)
+= 2
+@ (use lines)   (line? player count)
+Whether a player has at least that many in a row. (use (lines directions)) limits the directions.
+> (line? Black 2)
+= true
+@ (row site direction player)   axes
+With (use lines): the unbroken row of that player's stones through a site, both ways along a direction. The site itself always counts, as if it were the player's, so (= (size (row site direction me)) 5) tests for exactly five. The set axes holds one of each two opposite directions. Irensei and Gomoku-Ninuki use both.
+> (row (tuple 0 0) (tuple 1 0) Black)
+= {(0 0) (1 0)}
+> (size (row (tuple 2 0) (tuple 1 0) Black))
+= 3
+> (size axes)
+= 4
+@ (use repetition)   repeated?
+Whether the pieces stand as they did at an earlier turn. Used for superko.
++ (use repetition)
++ (move (do (place me empties) (require (not repeated?))))
+@ earlier-times
+How many times the same pieces stood on the same places with the same player to move. For use in end. Also from the module repetition. This makes the third time a draw.
++ (use repetition)
++ (end (when (>= earlier-times 2) :draw))
+@ (use (swap mirror))   (with-swap action)
+The swap rule. The second player may take over the first stone, which moves to its mirror site.
++ (def (mirror site) (tuple (nth site 1) (nth site 0)))
++ (use (swap mirror))
++ (move (with-swap (place me empties)))
+@ (use crossing)   (crosses? a b c d)
+Whether the straight line from site a to site b crosses the one from c to d. Lines that only touch, for example because they share an end, do not cross. It needs sites with two coordinates, as on boards of squares and hexagons. The links in Twixt and the bridges in Ponte del Diavolo use it.
+> (crosses? (tuple 0 0) (tuple 2 1) (tuple 0 1) (tuple 2 0))
+= true
+> (crosses? (tuple 0 0) (tuple 2 1) (tuple 2 1) (tuple 2 2))
+= false
+@ (use elimination)   (eliminate player)   in-play   (next-in player)   pass-on
+For three or more players when some can drop out. The action eliminate puts a player out; in-play is the set of players who are left; next-in gives the next one of them after a player. End the move with pass-on, so that the turn skips those who are out. Yavalath for three uses all of them.
++ (players Red Green Blue)
++ (use elimination)
++ (move (do (place me empties) (if (= (size (stones me)) 3) (eliminate me) (do)) pass-on))
++ (end (when (= (size in-play) 1) in-play))
+
+# Mutators | A mutator turns a game into another one. Write it around the name of a game, as a clause: (misere checkers). The result is not always a sensible game: misere chess still forbids moving into check.
+@ (mutator argument ... game)
+The game comes last and can be mutated itself; the innermost mutator is applied first. More clauses may follow.
+* (game giveaway-breakthrough
+*   (misere (must-capture breakthrough)))
+@ your own mutator
+Any module can be a mutator. It normally uses change and old. Names that it defines for itself never clash with those of the game.
+* (module (turn-limit most)
+*   (change end (cond ((!= old none) old)
+*                     ((>= (size past) most) :draw))))
+* (game short-hex (turn-limit 40 hex-11))
+@ (misere game)
+Whoever would win loses. Draws stay draws.
+* (game losing-checkers (misere checkers))
+@ (with name value game)
+Gives another value to a constant, or another starting value to a state without indexes.
+* (game small-breakthrough (with board-size 6 breakthrough))
+@ (on-board tiling shape game)
+The same rules on another board. It suits games that do not mention coordinates.
+* (game hexagonal-gomoku (on-board hex (hexagon 8) gomoku))
+@ (also-wins condition game)
+One more way to win. The condition is checked after each move, for the player who moved.
+* (game centre-tic-tac-toe
+*   (also-wins (mine? (tuple 1 1)) tic-tac-toe))
+@ (must-capture game)
+If any move captures something, only capturing moves are legal.
+* (game fierce-breakthrough (must-capture breakthrough))
+@ (no-repeats game)
+No move may bring back an earlier arrangement of the pieces.
+* (game endless-lines (no-repeats lines-of-action))
+@ (two-moves game)
+Two moves in each turn, but only one in the very first. The result is checked at the end of the turn. A turn ends early if no second move is possible. Games with many moves, such as Amazons, become too slow.
+* (game double-breakthrough (two-moves breakthrough))
+@ (pie game)   (pie mirror game)
+The second player may take over the first stone, which stays where it is or goes to its mirror site. For games where stones are placed.
+* (game fair-gomoku (pie gomoku))
+
+# Keys | In the editor and on the board. On a Mac, use Cmd for Ctrl. The keys that move through a match work while the cursor is not in the editor; click on the board panel or press Esc first.
+@ Ctrl+Enter
+Run the script.
+@ Ctrl+S   Ctrl+Shift+S   Ctrl+O
+Save, save as, open.
+@ ←   →
+Go back or forward one move of the match.
+@ Page Up   Page Down
+Go back or forward ten moves.
+@ Home   End
+Go to the start, or to the last move.
+@ R
+Play a random move.
+@ Ctrl+P
+Save a picture of the board as a WebP file.
+@ Ctrl+Z   Ctrl+Y
+Undo and redo. In the editor this is about typing, elsewhere about moves. When a computer player takes part, undo goes back to your own last turn.
+@ Tab   Shift+Tab   Ctrl+/
+Indent, unindent, turn lines into comments. Press Esc first to leave the editor with Tab.
+@ F1
+Look up the word at the cursor in this reference.
+@ Drag a piece
+Moves it in one gesture. Clicking the two squares does the same.

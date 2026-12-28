@@ -1,0 +1,132 @@
+; Shogi
+;
+; Japanese chess. A captured piece changes sides: instead of moving, you may drop one that
+; you hold on an empty square. A piece that moves into, within or out of the last three
+; rows may be promoted. No two unpromoted pawns of one player in a column, and no checkmate
+; by dropping a pawn. The fourth time a position comes up is a draw, but whoever kept giving
+; check loses. To drop a piece, choose it above the board.
+(game shogi
+  (def board-size 9)
+  (def last-index (- board-size 1))
+  (board square (rect board-size board-size))
+
+  ; --- the starting position, seen from Black's side
+  (def back-row (tuple :lance :knight :silver :gold :king :gold :silver :knight :lance))
+  (def (start-kind column row)
+    (cond ((= row 0) (nth back-row column))
+          ((and (= row 1) (= column 1)) :bishop)
+          ((and (= row 1) (= column 7)) :rook)
+          ((= row 2) :pawn)
+          (true none)))
+  (state (at (square sites))
+    (let (column (nth square 0)) (row (nth square 1))
+      (let (black (start-kind column row))
+           (white (start-kind (- last-index column) (- last-index row)))
+        (cond ((!= black none) (piece Black black))
+              ((!= white none) (piece White white))
+              (true empty)))))
+  (def droppable (set :pawn :lance :knight :silver :gold :bishop :rook))
+  (state (hand (player players) (kind-held droppable)) 0)
+
+  ; --- promotion
+  (def (promoted kind-now)
+    (cond ((= kind-now :pawn) :tokin)               ((= kind-now :lance) :promoted-lance)
+          ((= kind-now :knight) :promoted-knight)   ((= kind-now :silver) :promoted-silver)
+          ((= kind-now :bishop) :horse)             ((= kind-now :rook) :dragon)
+          (true none)))
+  (def (basic kind-now)                    ; what a captured piece turns back into
+    (let (origin (joined (k droppable) (if (= (promoted k) kind-now) (set k) (set))))
+      (if (null? origin) kind-now (fold (found none) (k origin) k))))
+
+  ; --- directions, seen from the player to move
+  (def up (if (= me Black) 1 -1))
+  (def (ahead sideways rows) (tuple sideways (* up rows)))
+  (def (rows-left square)                  ; until the last row
+    (if (= me Black) (- last-index (nth square 1)) (nth square 1)))
+  (def every-way (union orth diag))
+  (def gold-steps (union orth (set (ahead -1 1) (ahead 1 1))))
+  (def silver-steps (union diag (set (ahead 0 1))))
+  (def (steps kind-now)                    ; ways to go one step, or to jump
+    (cond ((= kind-now :pawn) (set (ahead 0 1)))
+          ((= kind-now :knight) (set (ahead -1 2) (ahead 1 2)))
+          ((= kind-now :silver) silver-steps)
+          ((= kind-now :king) every-way)
+          ((= kind-now :horse) orth)
+          ((= kind-now :dragon) diag)
+          ((in? kind-now (set :lance :bishop :rook)) (set))
+          (true gold-steps)))              ; gold, and the four pieces that become gold
+  (def (lines-of kind-now)                 ; ways to go any distance
+    (cond ((= kind-now :lance) (set (ahead 0 1)))
+          ((in? kind-now (set :bishop :horse)) diag)
+          ((in? kind-now (set :rook :dragon)) orth)
+          (true (set))))
+
+  ; --- where a piece can go, ignoring the safety of the king
+  (def (ride from way)                     ; over empty squares and onto the first piece
+    (minus (close (here (set from))
+             (if (or (= here from) (empty? here)) (set (step way here)) (set)))
+           (set from)))
+  (def (reach from kind-now)
+    (union (for (way (steps kind-now)) (step way from))
+           (joined (way (lines-of kind-now)) (ride from way))))
+  (def (targets from)
+    (only (to (reach from (kind (at from)))) (not (mine? to))))
+
+  ; --- check: look from the king with each kind of move for an enemy piece of that kind
+  (def all-kinds
+    (union droppable (for (k droppable) (promoted k)) (set :king)))
+  (def in-check?
+    (some (king (pieces me :king)) (looking all-kinds)
+      (some (square (reach king looking)) (= (at square) (piece opp looking)))))
+
+  ; --- moving. A piece that could never move again has to be promoted.
+  (def (can-stand? kind-now square)
+    (> (rows-left square)
+       (cond ((= kind-now :knight) 1) ((in? kind-now (set :pawn :lance)) 0) (true -1))))
+  (def (may-promote? kind-now from to)
+    (and (!= (promoted kind-now) none) (or (< (rows-left from) 3) (< (rows-left to) 3))))
+  (def move-piece
+    (pick (from (stones me)) (to (targets from))
+      (let (kind-now (kind (at from))) (taken (at to))
+        (do (if (= taken empty)
+                (do)
+                (put (hand me (basic (kind taken))) (+ (hand me (basic (kind taken))) 1)))
+            (shift from to)
+            (require (not in-check?))
+            (either (if (may-promote? kind-now from to)
+                        (named :promote (put (at to) (piece me (promoted kind-now))))
+                        none)
+                    (if (can-stand? kind-now to)
+                        (if (may-promote? kind-now from to) (named :keep) (do))
+                        none))))))
+
+  ; --- dropping
+  (def (has-pawn? column)
+    (some (row (range board-size)) (= (at (tuple column row)) (piece me :pawn))))
+  (def pawn-mate?                          ; the enemy is in check and no move helps
+    (as opp (and in-check? (null? (after move-piece)))))
+  (def drop
+    (pick (held (only (k droppable) (> (hand me k) 0))) (to empties)
+      (do (require (can-stand? held to))
+          (require (not (and (= held :pawn) (has-pawn? (nth to 0)))))
+          (put (at to) (piece me held))
+          (put (hand me held) (- (hand me held) 1))
+          (require (not in-check?))
+          (require (not (and (= held :pawn) pawn-mate?))))))
+  (move (either drop move-piece))
+
+  ; --- the end
+  (def same-times                          ; when this position was there before
+    (only (i (range (size past)))
+      (let (p (nth past i))
+        (and (= turn (under p turn)) (= at (under p at)) (= hand (under p hand))))))
+  (def (always-in-check? player)           ; since the first of those times
+    (let (first-time (fold (least none) (i same-times) (if (= least none) i least)))
+      (every (i (range first-time (size past)))
+        (let (p (nth past i))
+          (or (!= (under p turn) player) (under p (as player in-check?)))))))
+  (end (cond ((stuck? opp) me)
+             ((>= (size same-times) 3)
+              (cond ((always-in-check? opp) opp)
+                    ((always-in-check? me) me)
+                    (true :draw))))))

@@ -1,0 +1,124 @@
+; Chase
+;
+; Dice move exactly as far as their number, in a straight line. The left and right sides of the
+; board are joined, and at the top and bottom dice bounce back like a ball. Landing on an enemy
+; die captures it; landing on your own pushes that one a step further. The dice of a player
+; always add up to 25, so whoever loses a die raises the lowest others. A die that enters the
+; middle cell splits in two. Neighbouring dice may also exchange points. Whoever has fewer than
+; five dice loses. If a die can arrive in two ways, click also the cell that it comes from.
+(module (cylinder columns rows)            ; hexagons; the left and right sides are joined
+  (def sites (for (x (range columns)) (y (range rows)) (tuple x y)))
+  (def orth (range 6))                     ; east, then counter-clockwise by a sixth of a turn
+  (def diag (set))
+  (def (step direction site)
+    (let (x (nth site 0)) (y (nth site 1)) (even (- 1 (mod (nth site 1) 2)))
+      (let (to (tuple (mod (+ x (nth (tuple 1 even (- even 1) -1 (- even 1) even) direction)) columns)
+                      (+ y (nth (tuple 0 1 1 0 -1 -1) direction))))
+        (when (in? to sites) to))))
+  (def edge-count 2)
+  (def (side i) (only (site sites) (= (nth site 1) (if (= i 0) (- rows 1) 0))))
+  (def (outline site)
+    (let (x (- (nth site 0) (* 0.5 (mod (nth site 1) 2)))) (y (* 0.8660254 (nth site 1)))
+      (tuple (tuple x (+ y 0.57735)) (tuple (+ x 0.5) (+ y 0.288675))
+             (tuple (+ x 0.5) (- y 0.288675)) (tuple x (- y 0.57735))
+             (tuple (- x 0.5) (- y 0.288675)) (tuple (- x 0.5) (+ y 0.288675))))))
+(game chase
+  (def most-dice 10)
+  (def fewest-dice 5)
+  (use (cylinder 9 9))
+  (use repetition)                         ; gives earlier-times
+  (def chamber (tuple 4 4))
+  (def (cell-colour cell) (when (= cell chamber) :yellow))
+  (def numbers (range 1 7))
+  (state (at (cell sites))
+    (let (number (- 5 (max (- (nth cell 0) 4) (- 4 (nth cell 0)))))
+      (cond ((= (nth cell 1) 0) (piece Black number))
+            ((= (nth cell 1) 8) (piece White number))
+            (true empty))))
+  (state (points-lost (player players)) 0)          ; still to be put on the lowest dice
+  (def (number-of die) (nth die 1))
+
+  ; --- ways. A course is a cell and a direction; the direction changes when a die bounces.
+  (def (bounced direction) (mod (- 6 direction) 6))
+  (def (opposite direction) (mod (+ direction 3) 6))
+  (def (onward course)
+    (let (cell (nth course 0)) (direction (nth course 1))
+      (if (= (step direction cell) none)
+          (tuple (step (bounced direction) cell) (bounced direction))
+          (tuple (step direction cell) direction))))
+  (def (arrival from direction)            ; none if something is in the way
+    (fold (course (tuple from direction)) (i (range (number-of (at from))))
+      (cond ((= course none) none)
+            ((and (> i 0) (or (not (empty? (nth course 0))) (= (nth course 0) chamber))) none)
+            (true (onward course)))))
+  (def (arrivals from)
+    (for (direction orth)
+      (let (course (when (!= (step direction from) none) (arrival from direction)))
+        (when (and (!= course none) (!= (nth course 0) from)) course))))
+
+  ; --- a die lands on a cell, moving in some direction, and pushes a row of my own dice
+  (def (land die course)
+    (let (pushed (close (each (set course)) (if (mine? (nth each 0)) (set (onward each)) (set))))
+      (let (last (the (only (each pushed) (not (mine? (nth each 0))))))
+        (do (require (and (!= last none) (!= (nth last 0) chamber)))
+            (if (empty? (nth last 0))
+                (do)
+                (put (points-lost opp) (+ (points-lost opp) (number-of (at (nth last 0))))))
+            (put (at (nth (onward each) 0)) (at (nth each 0)) (each (minus pushed (set last))))
+            (put (at (nth course 0)) die)))))
+  (def (leave-chamber number direction)
+    (land (piece me number) (tuple (step direction chamber) direction)))
+  (def (enter-chamber number heading count)          ; the larger half goes to the left
+    (let (left (mod (+ heading 2) 6)) (right (mod (+ heading 4) 6))
+      (if (or (= number 1) (= count most-dice))
+          (leave-chamber number left)
+          (do (leave-chamber (- number (quot number 2)) left)
+              (leave-chamber (quot number 2) right)))))
+  (def move-die
+    (pick (from (stones me)) (to (for (course (arrivals from)) (nth course 0)))
+      (let (headings (for (course (arrivals from)) (when (= (nth course 0) to) (nth course 1))))
+           (die (at from)) (count (size (stones me)))
+        (pick (previous                    ; it matters only for a push and in the chamber
+                (for (heading (if (or (mine? to) (= to chamber)) headings (set (min headings))))
+                  (step (opposite heading) to)))
+          (let (heading (the (only (heading headings) (= (step (opposite heading) to) previous))))
+            (do (put (at from) empty)
+                (if (= to chamber)
+                    (enter-chamber (number-of die) heading count)
+                    (land die (tuple to heading)))))))))
+  (def exchange
+    (pick (one (stones me)) (other-one (only (cell (adj one)) (mine? cell))) (number numbers)
+      (let (rest (- (+ (number-of (at one)) (number-of (at other-one))) number))
+        (do (require (and (in? rest numbers) (!= number (number-of (at one)))))
+            (put (at one) (piece me number))
+            (put (at other-one) (piece me rest))))))
+
+  ; --- after a loss the lowest dice are raised, and their owner chooses among equal ones
+  (def (lowest-dice player)
+    (let (lowest (min (for (cell (stones player)) (number-of (at cell)))))
+      (only (cell (stones player)) (= (number-of (at cell)) lowest))))
+  (def (raise player cell)
+    (let (added (min (points-lost player) (- 6 (number-of (at cell)))))
+      (do (put (at cell) (piece player (+ (number-of (at cell)) added)))
+          (put (points-lost player) (- (points-lost player) added)))))
+  (def (raise-all player)                  ; as long as there is no choice
+    (exhaust
+      (do (require (and (> (points-lost player) 0) (= (size (lowest-dice player)) 1)))
+          (raise player (the (lowest-dice player))))))
+  (def (enough-dice? player) (>= (size (stones player)) fewest-dice))
+
+  (def (can-move? player)                  ; the simplest moves first, since one is enough
+    (as player
+      (or (some (from (stones me)) (course (arrivals from))
+            (and (not (mine? (nth course 0))) (!= (nth course 0) chamber)))
+          (not (null? (after move))))))
+
+  (move
+    (if (> (points-lost me) 0)
+        (pick (cell (lowest-dice me)) (do (raise me cell) (raise-all me) (again)))
+        (either exchange
+                (do move-die (if (enough-dice? opp) (raise-all opp) (do))))))
+  (end (cond ((not (enough-dice? opp)) me)
+             ((> (+ (points-lost Black) (points-lost White)) 0) none)
+             ((not (can-move? turn)) (other turn))
+             ((>= earlier-times 2) :draw))))

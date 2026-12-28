@@ -1,0 +1,45 @@
+; Glaisher
+;
+; Split a stack into two or more parts of different heights. They all go in the same
+; direction, each as many cells as it has pieces, jumping over anything. A part may land on an
+; enemy stack that is not taller, and flips it to your colour. Then add a new piece. Connect two
+; opposite sides to win; a player who cannot split a stack loses.
+(game glaisher
+  (def side-length 5)
+  (def start-height 6)
+  (board hex (hexagon side-length))
+  (use connection)                         ; gives connects?
+  (def start-black (set (tuple 1 -4) (tuple 3 1) (tuple -4 3)))
+  (def start-white (set (tuple 4 -3) (tuple -3 -1) (tuple -1 4)))
+  (def (start-owner cell)
+    (cond ((in? cell start-black) Black) ((in? cell start-white) White) (true empty)))
+  (state (at (cell sites)) (start-owner cell))
+  (state (height (cell sites)) (if (= (start-owner cell) empty) 0 start-height))
+
+  (def longest (- (* 2 side-length) 2))    ; no part can travel farther
+  (def (total parts) (fold (sum 0) (part parts) (+ sum part)))
+  (def separations                         ; every set of two or more different heights
+    (only (parts (fold (found (set (set))) (part (range 1 (+ longest 1)))
+                   (union found (for (parts found) (union parts (set part))))))
+      (> (size parts) 1)))
+  (def (separations-of height) (only (parts separations) (= (total parts) height)))
+  (def (can-land? part to)
+    (and (!= to none) (not (and (theirs? to) (> (height to) part)))))
+  (def separate
+    (pick (from (only (stack (stones me)) (> (height stack) 2)))
+          (parts (separations-of (height from)))
+          (direction (only (way orth) (every (part parts) (can-land? part (walk from way part)))))
+      (do (put (height (walk from direction part)) (+ (height (walk from direction part)) part)
+            (part parts))
+          (put (at (walk from direction part)) me (part parts))
+          (put (at from) empty)
+          (put (height from) 0))))
+  (def linked?                             ; two opposite sides
+    (some (i (range 3)) (connects? me (set (side i) (side (+ i 3))))))
+  (def add-piece (pick (cell empties) (do (put (at cell) me) (put (height cell) 1))))
+  (move (do separate (if linked? (do) add-piece)))
+  (def (can-separate? player)
+    (some (from (stones player)) (parts (separations-of (height from))) (way orth)
+      (every (part parts) (as player (can-land? part (walk from way part))))))
+  (end (cond (linked? me)
+             ((not (can-separate? opp)) me))))

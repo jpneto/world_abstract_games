@@ -1,0 +1,80 @@
+; Abalone
+;
+; Push six enemy marbles off the board. Move one, two or three marbles in a line by one
+; cell. Along its line, a longer row pushes a shorter enemy row. To move along the line,
+; click the rear marble and then the first cell beyond your row. To move sideways, click
+; the two end marbles and then the cell where the second one goes.
+(game abalone
+  (def to-eject 6)
+  (def quiet-limit 200)                    ; a draw after so many without an ejection
+  (board hex (hexagon 5))
+  (def (daisy centre) (union (set centre) (adj centre)))
+  (state (at (cell sites))                 ; the Belgian Daisies, two for each player
+    (cond ((in? cell (union (daisy (tuple 0 3)) (daisy (tuple 0 -3)))) Black)
+          ((in? cell (union (daisy (tuple -3 3)) (daisy (tuple 3 -3)))) White)
+          (true empty)))
+  (state (ejected (player players)) 0)     ; enemy marbles that this player has pushed off
+  (state (quiet-moves) 0)
+
+  ; --- along the line. The rear marble goes to the cell in front of the row, which looks
+  ; the same as every marble moving up. A row of enemies in front does this too.
+  (def (row-length from direction player)
+    (size (close (cell (set from))
+            (only (next (set (step direction cell))) (= (at next) player)))))
+  (def (moves-in-line? from direction)
+    (let (mine (row-length from direction me))
+         (front (walk from direction mine))
+      (and (<= mine 3)
+           (cond ((= front none) false)
+                 ((empty? front) true)
+                 (true (let (enemies (row-length front direction opp))
+                         (and (< enemies mine)
+                              (not (mine? (walk front direction enemies))))))))))
+  (def (direction-to a b)                  ; one step on the line from a to b
+    (let (x (- (nth b 0) (nth a 0))) (y (- (nth b 1) (nth a 1)))
+      (let (steps (max (max x (- x)) (max y (- y))))
+        (tuple (quot x steps) (quot y steps)))))
+  (def move-in-line
+    (pick (from (stones me))
+          (front (for (direction (only (direction orth) (moves-in-line? from direction)))
+                   (walk from direction (row-length from direction me))))
+      (let (direction (direction-to from front))
+        (if (empty? front)
+            (do (shift from front)
+                (put (quiet-moves) (+ (quiet-moves) 1)))
+            (let (beyond (walk front direction (row-length front direction opp)))
+              (do (put (at front) me)
+                  (put (at from) empty)
+                  (if (= beyond none)
+                      (do (put (ejected me) (+ (ejected me) 1)) (put (quiet-moves) 0))
+                      (do (put (at beyond) opp)
+                          (put (quiet-moves) (+ (quiet-moves) 1))))))))))
+
+  ; --- sideways, two or three marbles
+  (def (row-between a b)                   ; or no cells, if they are not its two ends
+    (joined (direction orth)
+      (cond ((= b (walk a direction 1)) (set a b))
+            ((and (= b (walk a direction 2)) (mine? (walk a direction 1)))
+             (set a (walk a direction 1) b))
+            (true (set)))))
+  (def move-sideways
+    (pick (one-end (stones me)) (other-end (stones me))
+      (let (row (row-between one-end other-end))
+        (do (require (not (null? row)))
+            (pick (to (only (to (adj other-end)) (empty? to)))
+              (let (shifted (for (marble row) (step (- to other-end) marble)))
+                (do (require (= (size shifted) (size row)))
+                    (require (every (cell shifted) (empty? cell)))
+                    (clear row)
+                    (put (at cell) me (cell shifted))
+                    (put (quiet-moves) (+ (quiet-moves) 1)))))))))
+
+  ; I may not make a position again that an earlier move of mine made. The start counts as
+  ; made by White.
+  (def made-before?
+    (some (p past) (and (= (under p turn) opp) (= at (under p at)))))
+  (move (do (either move-in-line move-sideways)
+            (require (not made-before?))))
+  (end (cond ((>= (ejected me) to-eject) me)
+             ((>= (quiet-moves) quiet-limit) :draw)
+             ((stuck? opp) me))))

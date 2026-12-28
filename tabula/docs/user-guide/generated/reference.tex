@@ -1,0 +1,1315 @@
+% made by tools/reference.js from docs/reference.txt
+
+\section{Script}
+What a file contains. Text after a semicolon is a comment.
+
+\ix{game}\refhead{(game name clause ...)}
+A complete game. The clauses can come in any order. A script may hold several games; the menu above the board chooses one.
+\begin{refcode}
+(game three-in-a-row
+  (board square (rect 3 3))
+  (use lines)
+  (state (at (square sites)) empty)
+  (move (place me empties))
+  (end (when (line? me 3) me)))
+\end{refcode}
+
+\ix{module}\refhead{(module (name parameter ...) clause ...)}
+A named, reusable set of clauses. A parameter written (name value) is optional. Leave out the parentheses if there are no parameters.
+\begin{refcode}
+(module (corner-win (corner (tuple 0 0)))
+  (def corner-taken? (mine? corner)))
+(game first-corner
+  (board square (rect 3 3))
+  (use (corner-win (tuple 2 2)))
+  (state (at (square sites)) empty)
+  (move (place me empties))
+  (end (when corner-taken? me)))
+\end{refcode}
+
+\section{Game clauses}
+The parts of a game. Every game needs a board, a move and an end.
+
+\ix{board}\refhead{(board tiling shape)}
+Chooses how sites neighbour each other and which sites exist. See the Boards section for all of them.
+\begin{refcode}
+(board hex (hexagon 5))
+\end{refcode}
+
+\ix{players}\refhead{(players name name ...)}
+The players, in the order of play, for games with three or more players or with other names. Without it the players are Black and White. The names then stand for the players everywhere, as in \code{(stones Red)}. The IDE knows the colours Red, Blue, Green, Yellow, Orange, Purple, Pink, Brown, Teal and Grey, and gives any other name a colour of its own.
+\begin{refcode}
+(players Red Green Blue)
+(first Green)
+\end{refcode}
+
+\ix{first}\refhead{(first player)}
+Who moves first. If this is left out, the first of the players does, which is Black in a game for Black and White.
+\begin{refcode}
+(first White)
+\end{refcode}
+
+\ix{setup}\refhead{(setup action)}
+A random starting position. The action is written like a move, but chance makes the choices, once, before the first turn. pick takes one member of its set, each as likely as the others, and either takes one of its actions. If the action leads nowhere, because a require fails or a set is empty, the whole setup is drawn again. me is none here; \code{(turn-to p)} decides who starts. In the IDE, New setup draws another position and Restart returns to the same one. See Chess960 and Strands.
+\begin{refcode}
+(setup (pick (a sites) (b sites)                          ; two stones on different rows
+  (do (require (!= (nth a 1) (nth b 1)))
+      (put (at a) Black) (put (at b) White))))
+\end{refcode}
+
+\ix{setup}\refhead{(setup (repeat action))}
+A setup of many steps. Chance does not stop a repeat early: it goes on until nothing more is possible, so this fills the board.
+\begin{refcode}
+(state (number (square sites)) 0)                         ; a number from 1 to 3 on every square
+(setup (repeat (pick (square (only (s sites) (= (number s) 0))) (n (range 1 4))
+  (put (number square) n))))
+\end{refcode}
+
+\ix{state}\refhead{(state (name (index set) ...) value)}
+Something that can change during the game, with one value for every combination of the indexes. The board shows any state whose first index is a site; all other state is listed under the board. If the value for a site is another site, the board draws a bridge between the two, as in Ponte del Diavolo. If it is a set of sites, the board draws a thin line to each of them in the colour of the piece, as in Twixt. Name the index hole, as in \code{(at (hole sites))}, to see a board with holes, or pit, as in Oware, to see numbers as beans in pits.
+\begin{refcode}
+(state (at (square sites)) empty)              ; what is on each square
+(state (captured (player players)) 0)          ; one number per player
+(state (passes) 0)                             ; a single number
+\end{refcode}
+
+\ix{state}\refhead{(state (at (site sites) (level levels)) value)}
+A stack. With a second index that is a number, the board draws the pieces on top of each other, level 0 at the bottom.
+\begin{refcode}
+(def levels (range 4))
+(state (at (square sites) (level levels)) empty)
+(move (pick (square sites)
+  (do (require (= (at square 0) empty)) (put (at square 0) me))))
+\end{refcode}
+
+\ix{turn-state}\refhead{(turn-state (name (index set) ...) value)}
+State that only matters during one turn, such as the stone placed first or the piece that is capturing. It is read and put like any other state and keeps its value after \code{(again)}, but as soon as the turn passes to the other player it goes back to its starting value by itself. In end it already has its starting value, unless the same player moves again.
+\begin{refcode}
+(turn-state (first-cell) none)                 ; two stones a turn, not side by side
+(def allowed
+  (if (= (first-cell) none) empties (minus empties (adj (first-cell)))))
+(move
+  (pick (cell allowed)
+    (do (put (at cell) me)
+        (if (= (first-cell) none)
+            (do (put (first-cell) cell) (again))
+            (do)))))
+\end{refcode}
+
+\ix{move}\refhead{(move action)}
+Describes all legal moves of me, the player to move. The IDE turns them into clicks. A move that reaches the action none is not legal.
+\begin{refcode}
+(move (place me empties))
+\end{refcode}
+
+\ix{end}\refhead{(end value)}
+Checked after every move, while me is still the player who moved. Black or White wins, \code{:draw} is a draw, and none lets the game go on.
+\begin{refcode}
+(end (cond ((null? empties) :draw)))
+\end{refcode}
+
+\ix{def}\refhead{(def name value)\quad (def (name parameter ...) body)}
+Names a constant, a formula or an action. A definition may use others, in any order, but not itself. The built-in names, such as size and set, cannot be redefined. To replace a definition from a module or another game, use change.
+\begin{refcode}
+(def board-size 8)
+(def (neighbours-of square player) (meet (adj square) (stones player)))
+\end{refcode}
+
+\ix{macro}\refhead{(macro (name pattern ...) template)}
+A new form. Use it when an argument is an action or a condition that must not be computed first; otherwise use \code{def}. The pattern rest ... stands for any number of items.
+\begin{refcode}
+(macro (unless condition action) (if condition none action))
+(move (unless (null? empties) (place me empties)))
+\end{refcode}
+
+\ix{use}\refhead{(use module)\quad (use (module argument ...) :as prefix)}
+Brings in the definitions of a module. With \code{:as} their names start with the prefix, so one module can be used twice.
+\begin{refcode}
+(def (diagonal-near square) (for (direction diag) (step direction square)))
+(use connection)
+(use (connection diagonal-near) :as slant)
+(end (when (> (size (slant/groups me)) 2) me))
+\end{refcode}
+
+\ix{use}\ix{game}\refhead{(use game)}
+Brings in every clause of another game, to make a variant of it. All the example games are available by name.
+\begin{refcode}
+(game small-breakthrough
+  (use breakthrough)
+  (change board-size 6))
+\end{refcode}
+
+\ix{change}\refhead{(change name body)\quad (change (name parameter ...) body)}
+Replaces a definition, move or end that comes from a module or another game. In the body, old stands for the previous version; if it has parameters, write (old ...). Everything that uses the name then sees the new version. Changes are made after everything is loaded, so the order of the clauses does not matter.
+\begin{refcode}
+(game longer-tic-tac-toe
+  (use tic-tac-toe)
+  (change end (when (>= (size past) 5) old)))   ; nobody can win before the fifth move
+\end{refcode}
+
+\ix{change}\refhead{(change (state-name index ...) value)}
+For a state or \code{turn-state}, change replaces the starting value.
+\begin{refcode}
+(game reversi-without-a-corner
+  (use reversi)
+  (change (at square)
+    (if (= square (tuple 0 0)) :hole (old square))))
+\end{refcode}
+
+\ix{change}\ix{board}\refhead{(change board tiling shape)}
+Puts the game on another board.
+\begin{refcode}
+(game hexagonal-gomoku
+  (use gomoku)
+  (change board hex (hexagon 8)))
+\end{refcode}
+
+\section{Values}
+Forms that compute something. These examples use a 3\(\times\)3 square board with black stones on (0 0) and (1 0), a white stone on (1 1), and Black to move.
+
+\ix{if}\refhead{(if condition a b)}
+The value a if the condition holds, otherwise b. False, none, 0 and empty sets count as not holding.
+\begin{refcode}
+(if (empty? (tuple 2 2)) :free :taken)
+=> :free
+\end{refcode}
+
+\ix{let}\refhead{(let (name value) ... body)}
+Local names for use in the body. A later one may use the earlier ones.
+\begin{refcode}
+(let (here (tuple 0 0)) (right (step east here)) (at right))
+=> Black
+\end{refcode}
+
+\ix{for}\refhead{(for (name set) ... value)}
+The set of the values for every member of the set. A value of none is dropped, so for can also filter. With several names it takes all combinations.
+\begin{refcode}
+(for (column (range 3)) (tuple column column))
+=> {(0 0) (1 1) (2 2)}
+(for (site (stones Black)) (step north site))
+=> {(0 1) (1 1)}
+\end{refcode}
+
+\ix{fold}\refhead{(fold (result start) (name set) ... value)}
+Goes through a set in a fixed order and builds up a result. The value becomes the next result.
+\begin{refcode}
+(fold (total 0) (number (range 5)) (+ total number))
+=> 10
+\end{refcode}
+
+\ix{close}\refhead{(close (name start-set) next-set)}
+Starts from a set and keeps adding next-set, computed for each member, until nothing new appears. This gives groups, sliding moves and rays.
+\begin{refcode}
+(close (here (set (tuple 0 1))) (set (step north here)))
+=> {(0 1) (0 2)}
+\end{refcode}
+
+\ix{as}\refhead{(as player value)}
+Computes the value as if that player were to move, which changes me and \code{opp}.
+\begin{refcode}
+(as White (stones me))
+=> {(1 1)}
+\end{refcode}
+
+\ix{after}\refhead{(after action)}
+All the positions that an action can lead to. Most often used with \code{null?} to ask whether the action is possible at all.
+\begin{refcode}
+(size (after (place me empties)))
+=> 6
+(null? (after (place me (set))))
+=> true
+\end{refcode}
+
+\ix{under}\refhead{(under position value)}
+Computes the value in another position, one from after or past.
+\begin{refcode}
+(for (position (after (place me empties))) (under position (size empties)))
+=> {5}
+\end{refcode}
+
+\ix{me}\refhead{me}
+The player to move. Inside end it is still the player who has just moved.
+\begin{refcode}
+(tuple me opp)
+=> (Black White)
+\end{refcode}
+
+\ix{turn}\refhead{turn}
+The player due to move. During a move this is me. Inside end it is the player who moves next, which is not always \code{opp} if the game uses again or \code{turn-to}; to end a game when that player is blocked, write \code{(stuck? turn)}. With under it also works for positions in past.
+\begin{refcode}
+turn
+=> Black
+(move (do (place me empties) (if (= ply 0) (again) (do))))
+(end (when (stuck? turn) me))
+\end{refcode}
+
+\ix{past}\refhead{past}
+The positions at the start of every turn so far, the first one first.
+\begin{refcode}
+(size past)
+=> 1
+\end{refcode}
+
+\ix{none}\ix{empty}\ix{true}\ix{false}\refhead{none\quad empty\quad true\quad false}
+none means no value, such as a step off the board. empty is an ordinary value, used for a square without a piece.
+\begin{refcode}
+(step west (tuple 0 0))
+=> none
+(if false 1 2)
+=> 2
+(at (tuple 2 2))
+=> empty
+\end{refcode}
+
+\section{Labels}
+Words that start with a colon, such as \code{:king}. A label stands for itself and needs no definition: write any word you like after the colon. These examples use the board described under Values: black stones on (0 0) and (1 0), a white stone on (1 1), and Black to move.
+
+\refhead{:any-word}
+A label is mostly compared with =. Two labels are the same if they are spelled the same. Labels can also be put in state, in sets and on sites. Black, White, empty, true, false and none are fixed values too, but are written without a colon.
+\begin{refcode}
+(= (kind (piece Black :king)) :king)
+=> true
+(in? :rook (set :rook :bishop))
+=> true
+\end{refcode}
+
+\ix{:as}\refhead{:as}
+Part of the language: it gives the names of a module a prefix, so that a module can be used twice.
+\begin{refcode}
+(def (diagonal-near square) (for (direction diag) (step direction square)))
+(use (connection diagonal-near) :as slant)
+(end (when (> (size (slant/groups me)) 2) me))
+\end{refcode}
+
+\ix{:draw}\refhead{:draw}
+Part of the language: the result of a drawn game. Any other label can be a result as well; the IDE then shows Game over with that word.
+\begin{refcode}
+(end (cond ((null? empties) :draw)))
+(higher 3 3)
+=> :draw
+\end{refcode}
+
+\ix{:pass}\ix{:swap}\refhead{:pass\quad :swap}
+Used by the library, as the names of two moves: passing, and taking over the first stone. The word after named becomes the text of the button.
+\begin{refcode}
+(either (place me empties) (named :pass))
+\end{refcode}
+
+\ix{:man}\ix{:king}\ix{:queen}\ix{:rook}\ix{:bishop}\ix{:knight}\ix{:pawn}\refhead{:man\quad :king\quad :queen\quad :rook\quad :bishop\quad :knight\quad :pawn}
+Kinds of pieces in the example games. The IDE has a drawing for each of these; any other kind shows its first two letters. On a board without other chess pieces, a \code{:king} is a stone with a crown.
+\begin{refcode}
+(kind (piece White :man))
+=> :man
+(state (at (square sites)) (if (= square (tuple 0 0)) (piece Black :knight) empty))
+\end{refcode}
+
+\ix{:arrow}\ix{:hole}\ix{:stone}\ix{:block}\ix{:ball}\refhead{:arrow\quad :hole\quad :stone\quad :block\quad :ball}
+Things on the board that belong to nobody. They are drawn as a plain reddish marker, \code{:stone} as large as a player's stone, and \code{:ball} in gold. The arrows in Amazons, the neutral stones in Nex and the ball in Iqishiqi use them. In a second state, \code{:ball} is drawn on top of the piece, like the pawn in Trike. Other labels put on a site show their first two letters.
+\begin{refcode}
+(place :arrow empties)
+(owner :arrow)
+=> none
+\end{refcode}
+
+\ix{:red}\ix{:orange}\ix{:yellow}\ix{:green}\ix{:teal}\ix{:blue}\ix{:purple}\ix{:pink}\ix{:brown}\ix{:grey}\refhead{:red\quad :orange\quad :yellow\quad :green\quad :teal\quad :blue\quad :purple\quad :pink\quad :brown\quad :grey}
+Kinds of pieces for a game in which a player has stones of several colours. The IDE draws the stone in that colour, with a black or white rim that shows its owner. Blooms uses four of them. Without an owner, as in \code{(put (at site) :red)}, the stone has no rim; \code{:white} and \code{:black} also work then. Zertz and Dvonn use this.
+\begin{refcode}
+(owner (piece White :blue))
+=> White
+(state (at (square sites)) (if (= square (tuple 0 0)) (piece Black :red) empty))
+\end{refcode}
+
+\refhead{1\quad 2\quad 3\quad 4\quad 5\quad 6}
+A kind can also be a number. On a board of squares the IDE draws 1 to 6 as the face of a die, as in Cubeo. On other boards, and above 6, it writes the number on the stone, as in Tumbleweed.
+\begin{refcode}
+(+ (kind (piece Black 2)) (kind (piece Black 3)))
+=> 5
+(state (at (square sites)) (if (= square (tuple 0 0)) (piece Black 5) empty))
+\end{refcode}
+
+\ix{piece}\refhead{(piece :grey :town)}
+A piece that belongs to a colour instead of a player. No player owns it, so nothing in the usual moves can move it. The IDE draws the kind in that colour. The town at the centre of Sentinel and the priest of Church in Town, which is \code{(piece :brown :bishop)}, use it.
+\begin{refcode}
+(owner (piece :grey :town))
+=> :grey
+(state (at (square sites)) (if (= square (tuple 1 1)) (piece :grey :town) empty))
+\end{refcode}
+
+\ix{:house}\ix{:palace}\ix{:tower}\ix{:town}\ix{:architect}\ix{:shooter}\refhead{:house\quad :palace\quad :tower\quad :town\quad :architect\quad :shooter}
+More kinds with a drawing, for Urbino, Cannon and Veletas. A piece of a player is black or white; one that belongs to \code{:neutral} is red. A \code{:shooter} of a player is a red one with a stone on top.
+\begin{refcode}
+(kind (piece White :palace))
+=> :palace
+(state (at (square sites)) (if (= square (tuple 0 0)) (piece Black :house) empty))
+\end{refcode}
+
+\ix{:nave}\ix{:capstone}\ix{:standing}\ix{:wall}\ix{:fence}\refhead{:nave\quad :capstone\quad :standing\quad :wall\quad :fence}
+Buildings and obstacles. A \code{:nave} is a long house, for Church in Town; the \code{:capstone} comes from Tak; a \code{:standing} piece is a block on its end, as in Carnac. A \code{:wall} is a thin upright tile. A \code{:fence} on a line between two dots is drawn as a thick brown line, as in Fendo.
+\begin{refcode}
+(state (at (square sites)) (if (= square (tuple 0 0)) (piece White :capstone) empty))
+(kind (piece Black :standing))
+=> :standing
+\end{refcode}
+
+\ix{:disc}\ix{:ringed}\ix{:tzaar}\ix{:tzarra}\ix{:tott}\refhead{:disc\quad :ringed\quad :tzaar\quad :tzarra\quad :tott}
+Discs with marks. A \code{:disc} is a plain one and a \code{:ringed} one has a circle on it, as in Po-Go. The other three are the pieces of Tzaar.
+\begin{refcode}
+(state (at (square sites)) (if (= square (tuple 0 0)) (piece White :tzaar) empty))
+\end{refcode}
+
+\ix{:orca}\ix{:crab}\ix{:sea-horse}\ix{:octopus}\ix{:shark}\refhead{:orca\quad :crab\quad :sea-horse\quad :octopus\quad :shark}
+Animals on hexagonal tiles, for Tide. They need a board of hexagons.
+\begin{refcode}
+(board hex (hexagon 2))
+(state (at (cell sites)) (if (= cell (tuple 0 0)) (piece White :crab) empty))
+\end{refcode}
+
+\ix{:gold}\ix{:silver}\ix{:lance}\ix{:tokin}\ix{:dragon}\ix{:horse}\refhead{:gold\quad :silver\quad :lance\quad :tokin\quad :dragon\quad :horse}
+Shogi pieces. If a game starts with a \code{:gold} or a \code{:lance}, the IDE draws all its pieces as wedges with chess-like icons, and they point away from their owner. A promoted piece keeps its icon and turns red. The other kinds are \code{:king}, \code{:rook}, \code{:bishop}, \code{:knight}, \code{:pawn}, \code{:promoted-silver}, \code{:promoted-knight} and \code{:promoted-lance}.
+\begin{refcode}
+(state (at (square sites)) (if (= square (tuple 0 0)) (piece Black :gold) empty))
+\end{refcode}
+
+\ix{:cube}\ix{:seed}\ix{:lab}\ix{:zombie}\refhead{:cube\quad :seed\quad :lab\quad :zombie}
+A \code{:cube} is a wooden block that belongs to nobody; several of them make a tower, and a pawn in a second state stands on top, as in Posit. The other three belong to a player: a \code{:seed} has a ring on it, as in Palanquée, and the \code{:lab} and the crossed-out \code{:zombie} come from Virus Wars.
+\begin{refcode}
+(kind (piece Black :zombie))
+=> :zombie
+(state (at (square sites)) (if (= square (tuple 0 0)) :cube empty))
+\end{refcode}
+
+\ix{:single}\ix{:double}\ix{:triple}\refhead{:single\quad :double\quad :triple}
+Rings that belong to nobody, one, two or three high, for Gygès.
+\begin{refcode}
+(owner :double)
+=> none
+(state (at (square sites)) (if (= square (tuple 0 0)) :triple empty))
+\end{refcode}
+
+\ix{:ring}\refhead{:ring}
+A ring of a player, as in Yinsh. A stone would fill the whole point.
+\begin{refcode}
+(state (at (square sites)) (if (= square (tuple 0 0)) (piece White :ring) empty))
+\end{refcode}
+
+\ix{:neutral}\refhead{:neutral}
+Any label can stand in the place of the player, for a piece that belongs to neither. The IDE draws it in grey. The first stack in Tumbleweed is one.
+\begin{refcode}
+(owner (piece :neutral 2))
+=> :neutral
+\end{refcode}
+
+\ix{:tile}\refhead{:tile}
+On a site, \code{:tile} makes the whole site dark. Use a second state for it when pieces can stand on the tiles, as in Mattock. A tile with an owner, such as \code{(piece White :tile)}, is a square block in the player's colour, as in Ponte del Diavolo.
+\begin{refcode}
+(state (ground (square sites)) :tile)
+(owner (piece White :tile))
+=> White
+\end{refcode}
+
+\ix{:in}\ix{:out}\ix{:left}\ix{:right}\refhead{:in\quad :out\quad :left\quad :right}
+Directions on the wheel board of the example One rule on five boards. A board that you make yourself can use any labels as its directions.
+\begin{refcode}
+(module two-rooms
+  (def sites (set :kitchen :garden))
+  (def edge-count 1)
+  (def (side index) sites)
+  (def orth (set :across))
+  (def diag (set))
+  (def (step direction site) (if (= site :kitchen) :garden :kitchen)))
+(game rooms
+  (use two-rooms)
+  (state (at (site sites)) empty)
+  (move (place me empties))
+  (end (when (null? empties) :draw)))
+\end{refcode}
+
+\section{Actions}
+Forms that make up a move. Each one stands for a set of possible choices.
+
+\ix{put}\refhead{(put (name index ...) value)}
+Changes one piece of state.
+\begin{refcode}
+(put (at (tuple 2 2)) me)
+\end{refcode}
+
+\ix{put}\refhead{(put (name index ...) value (variable set) ...)}
+Changes many places at the same moment: one for every member of the set.
+\begin{refcode}
+(put (at square) empty (square (stones opp)))
+\end{refcode}
+
+\ix{do}\refhead{(do action ...)}
+Does the actions one after another. Each one sees the result of the one before. \code{(do)} on its own does nothing.
+\begin{refcode}
+(do (put (at (tuple 2 2)) me) (put (passes) 0))
+\end{refcode}
+
+\ix{pick}\refhead{(pick (name set) ... action)}
+The player chooses a member of the set. If it is a site, you click it on the board. A direction is chosen by clicking where the piece lands. Anything else becomes a button.
+\begin{refcode}
+(pick (from (stones me)) (to (adj from))
+  (do (require (empty? to)) (shift from to)))
+\end{refcode}
+
+\ix{either}\refhead{(either action ...)}
+The player may do any one of the actions.
+\begin{refcode}
+(either (place me empties) pass)
+\end{refcode}
+
+\ix{turn-to}\refhead{(turn-to player)}
+This player takes the next turn. Without it, play passes to the next one in the order of the players. The move goes on after it, so it can stand anywhere in the move. In Triad the owner of the cell where a piece lands moves next.
+\begin{refcode}
+(do (place me empties) (turn-to White))
+\end{refcode}
+
+\ix{again}\refhead{(again)}
+Short for \code{(turn-to me)}: the same player also takes the next turn. The turn still ends: the result is checked, and the next turn starts from the position reached. Use it for games where a good move earns another one. It works once, for the turn in which it is reached.
+\begin{refcode}
+(pick (square empties)
+  (do (put (at square) me)
+      (if (= square (tuple 1 1)) (again) (do))))
+\end{refcode}
+
+\ix{repeat}\refhead{(repeat action)}
+Does the action zero or more times, as often as the player likes.
+\begin{refcode}
+(repeat (place me empties))
+\end{refcode}
+
+\ix{none}\refhead{none}
+The impossible action. A choice that reaches it is not a legal move. Most games use require instead.
+\begin{refcode}
+(if (null? empties) none (place me empties))
+\end{refcode}
+
+\ix{if}\ix{let}\refhead{(if condition action action)\quad (let (name value) ... action)}
+if and let also work with actions.
+\begin{refcode}
+(let (corner (tuple 2 2))
+  (if (empty? corner) (place me (set corner)) (place me empties)))
+\end{refcode}
+
+\section{Functions}
+Built-in functions on numbers, sets, tuples and pieces. Most of them give none if an argument is none.
+
+\ix{+}\ix{-}\refhead{(+ a b ...)\quad (- a b ...)}
+Adds or subtracts numbers, or tuples part by part. \code{(- a)} alone is the negative.
+\begin{refcode}
+(+ 1 2 3)
+=> 6
+(+ (tuple 2 1) (tuple -1 1))
+=> (1 2)
+(- (tuple 1 0))
+=> (-1 0)
+\end{refcode}
+
+\ix{*}\ix{quot}\ix{mod}\refhead{(* a b)\quad (quot a b)\quad (mod a b)}
+Multiplication, whole division (rounded down) and the remainder, which is never negative for a positive b.
+\begin{refcode}
+(* 3 4)
+=> 12
+(quot 7 2)
+=> 3
+(mod -1 8)
+=> 7
+\end{refcode}
+
+\ix{min}\ix{max}\refhead{(min a b ...)\quad (max a b ...)}
+The smallest or largest value. With a single set, the smallest or largest member.
+\begin{refcode}
+(max 3 7 5)
+=> 7
+(min (set 4 2 9))
+=> 2
+\end{refcode}
+
+\ix{=}\ix{"!=}\refhead{(= a b)\quad (!= a b)}
+Whether two values are the same. Works for everything, including sets, tuples and positions.
+\begin{refcode}
+(= (set 1 2) (set 2 1))
+=> true
+(!= (at (tuple 0 0)) empty)
+=> true
+\end{refcode}
+
+\ix{<}\ix{<=}\ix{>}\ix{>=}\refhead{(< a b)\quad (<= a b)\quad (> a b)\quad (>= a b)}
+Compares numbers, or tuples of the same length. For tuples the first members that differ decide. Comparing with none is false.
+\begin{refcode}
+(< 2 3)
+=> true
+(<= 3 3)
+=> true
+(>= 2 3)
+=> false
+(< (tuple 2 9) (tuple 3 0))
+=> true
+\end{refcode}
+
+\ix{not}\refhead{(not a)}
+True if a does not hold.
+\begin{refcode}
+(not (empty? (tuple 0 0)))
+=> true
+\end{refcode}
+
+\ix{set}\refhead{(set a ...)}
+A set of the given values. Duplicates and none are dropped.
+\begin{refcode}
+(set 3 1 3 none)
+=> {1 3}
+\end{refcode}
+
+\ix{union}\ix{meet}\ix{minus}\refhead{(union a b ...)\quad (meet a b)\quad (minus a b)}
+Members of any of the sets; of both; of a but not b.
+\begin{refcode}
+(union (set 1 2) (set 2 3))
+=> {1 2 3}
+(meet (set 1 2) (set 2 3))
+=> {2}
+(minus (set 1 2) (set 2 3))
+=> {1}
+\end{refcode}
+
+\ix{size}\refhead{(size set)}
+How many members a set has.
+\begin{refcode}
+(size (stones Black))
+=> 2
+\end{refcode}
+
+\ix{the}\refhead{(the set)}
+The only member of a set, or none if the set is empty. More than one member is an error.
+\begin{refcode}
+(the (stones White))
+=> (1 1)
+\end{refcode}
+
+\ix{null?}\refhead{(null? set)}
+Whether a set is empty. For an action, write \code{(null? (after action))}.
+\begin{refcode}
+(null? (stones White))
+=> false
+\end{refcode}
+
+\ix{in?}\refhead{(in? value set)}
+Whether a value is a member of a set.
+\begin{refcode}
+(in? (tuple 1 1) (stones White))
+=> true
+\end{refcode}
+
+\ix{range}\refhead{(range end)\quad (range start end)\quad (range start end step)}
+Whole numbers from start, or 0, up to but not including end.
+\begin{refcode}
+(range 4)
+=> {0 1 2 3}
+(range -1 2)
+=> {-1 0 1}
+\end{refcode}
+
+\ix{tuple}\refhead{(tuple a ...)}
+Values in a fixed order. Most sites and directions are tuples.
+\begin{refcode}
+(tuple 1 2)
+=> (1 2)
+\end{refcode}
+
+\ix{nth}\refhead{(nth tuple index)}
+One item of a tuple, counting from 0.
+\begin{refcode}
+(nth (tuple 5 7) 1)
+=> 7
+\end{refcode}
+
+\ix{piece}\refhead{(piece player kind)}
+A piece with a kind. The IDE has its own drawings for chess pieces, \code{:man} and \code{:king}; other kinds show their first letters.
+\begin{refcode}
+(piece Black :king)
+=> Black :king
+\end{refcode}
+
+\ix{owner}\ix{kind}\refhead{(owner value)\quad (kind value)}
+The player and the kind of a piece. A plain stone has an owner but no kind.
+\begin{refcode}
+(owner (piece Black :king))
+=> Black
+(kind (piece Black :king))
+=> :king
+(kind Black)
+=> none
+\end{refcode}
+
+\section{Conditions}
+Macros of the prelude, which every game gets automatically. These examples use the board described under Values: black stones on (0 0) and (1 0), a white stone on (1 1), and Black to move.
+
+\ix{when}\refhead{(when condition value)}
+The value if the condition holds, otherwise none.
+\begin{refcode}
+(when (= 1 2) :yes)
+=> none
+\end{refcode}
+
+\ix{cond}\refhead{(cond (condition value) ...)}
+The value of the first condition that holds, or none. Use true as the last condition for all other cases.
+\begin{refcode}
+(cond ((null? empties) :full) ((mine? (tuple 0 0)) :mine) (true :other))
+=> :mine
+\end{refcode}
+
+\ix{and}\ix{or}\refhead{(and a ...)\quad (or a ...)}
+Whether all, or any, of the conditions hold. They stop at the first that decides.
+\begin{refcode}
+(and (mine? (tuple 0 0)) (theirs? (tuple 1 1)))
+=> true
+(or (mine? (tuple 2 2)) (theirs? (tuple 2 2)))
+=> false
+\end{refcode}
+
+\ix{only}\refhead{(only (name set) condition)}
+The members for which the condition holds.
+\begin{refcode}
+(only (number (range 10)) (= (mod number 3) 0))
+=> {0 3 6 9}
+\end{refcode}
+
+\ix{some}\ix{every}\refhead{(some (name set) ... condition)\quad (every (name set) ... condition)}
+Whether the condition holds for at least one member, or for all. With several names, as in for, it goes through every combination, and a later set may use an earlier name.
+\begin{refcode}
+(some (site sites) (theirs? site))
+=> true
+(some (site (stones Black)) (next (adj site)) (theirs? next))
+=> true
+(every (site sites) (empty? site))
+=> false
+\end{refcode}
+
+\ix{joined}\refhead{(joined (name set) ... set-value)}
+The union of the sets computed for every member, or for every combination if there are several names.
+\begin{refcode}
+(joined (site (stones Black)) (adj site))
+=> {(0 0) (0 1) (1 0) (1 1) (2 0)}
+\end{refcode}
+
+\section{Moves}
+Actions of the prelude.
+
+\ix{place}\refhead{(place value set)}
+Choose a site from the set and put the value there.
+\begin{refcode}
+(place me empties)
+\end{refcode}
+
+\ix{shift}\refhead{(shift from to)}
+Move what is on from to another site. Anything already there is replaced, which is a capture.
+\begin{refcode}
+(pick (from (stones me)) (to (adj from)) (shift from to))
+\end{refcode}
+
+\ix{clear}\refhead{(clear set)}
+Remove everything from these sites.
+\begin{refcode}
+(do (place me empties) (clear (stones opp)))
+\end{refcode}
+
+\ix{pass}\refhead{pass}
+A move that changes nothing. It appears as a button.
+\begin{refcode}
+(either (place me empties) pass)
+\end{refcode}
+
+\ix{named}\refhead{(named :tag action ...)}
+An action with its own button.
+\begin{refcode}
+(either (place me empties)
+        (named :resign (put (at (tuple 0 0)) empty)))
+\end{refcode}
+
+\ix{require}\refhead{(require condition)}
+Goes on only if the condition holds. Inside do, it looks at the result so far, so it can forbid what has just been done.
+\begin{refcode}
+(do (place me empties)
+    (require (< (size (stones me)) 5)))
+\end{refcode}
+
+\ix{orelse}\refhead{(orelse a b)}
+The action b is allowed only if a is impossible. Used for forced captures, and for passing only when blocked.
+\begin{refcode}
+(orelse (place me empties) pass)
+\end{refcode}
+
+\ix{exhaust}\refhead{(exhaust action)}
+Repeats an action until it is no longer possible, such as a chain of jumps.
+\begin{refcode}
+(exhaust (place me empties))
+\end{refcode}
+
+\section{Players and turns}
+From the prelude. These examples use the board described under Values: black stones on (0 0) and (1 0), a white stone on (1 1), and Black to move.
+
+\ix{players}\ix{other}\ix{opp}\refhead{players\quad (other player)\quad opp}
+The players in their order, as a tuple; the other one; the opponent of me. The last two are for games with two players, and give an error if there are more.
+\begin{refcode}
+players
+=> (Black White)
+(other Black)
+=> White
+opp
+=> White
+\end{refcode}
+
+\ix{opps}\ix{next-player}\refhead{opps\quad (next-player player)}
+All players except me, as a set; the one who comes after a player in the order of play. Both work for any number of players.
+\begin{refcode}
+opps
+=> {White}
+(next-player White)
+=> Black
+\end{refcode}
+
+\ix{leaders}\refhead{(leaders (name set) score)}
+All members with the highest score, as a set. As the value of end, a set of players share the win. One player in the set just wins, and if it is empty or holds all players the game is a draw. Triad ends in this way.
+\begin{refcode}
+(leaders (player players) (size (stones player)))
+=> {Black}
+(def (score player) (size (stones player)))
+(end (when (null? empties) (leaders (player players) (score player))))
+\end{refcode}
+
+\ix{leaders}\refhead{(leaders (name set) (item items) score)}
+Compares several scores for each member, such as the sizes of all groups. The largest one decides, then the next largest, and so on. If all scores so far are equal, whoever has more of them leads. The items may depend on the member. Po-Go, Carnac, Catchup, Volterra and others end in this way. With \code{(- score)} the smallest one decides.
+\begin{refcode}
+(leaders (player players) (group (groups player)) (size group))
+=> {Black}
+(use connection)
+(end (when (null? empties)
+  (leaders (player players) (group (groups player)) (size group))))
+\end{refcode}
+
+\ix{turn-number}\refhead{turn-number}
+How many turns have been played. It is 0 in the first turn of the game, 1 in the first turn of the second player, and it goes up only when play passes to another player. All the steps of a turn with \code{(again)} share one number.
+\begin{refcode}
+turn-number
+=> 0
+(move (if (< turn-number 2) (place :arrow empties) (place me empties)))
+\end{refcode}
+
+\ix{ply}\refhead{ply}
+How many steps have been played. It is like \code{turn-number}, but in a game with \code{(again)} each step counts, so two stones placed one after the other in one turn count as 2.
+\begin{refcode}
+ply
+=> 0
+\end{refcode}
+
+\ix{stuck?}\refhead{(stuck? player)}
+Whether that player would have no legal move.
+\begin{refcode}
+(stuck? White)
+=> false
+\end{refcode}
+
+\ix{higher}\refhead{(higher black white)}
+The winner by points: Black, White or \code{:draw}. The scores can also be tuples, when ties are decided by something else: here the points are equal and the second number decides. Ponte del Diavolo and Urbino use this.
+\begin{refcode}
+(higher 40 41.5)
+=> White
+(higher (tuple 6 3) (tuple 6 2))
+=> Black
+\end{refcode}
+
+\section{Looking at the board}
+From the prelude and the board. A direction is a value such as \code{(tuple 1 0)}. These examples use the board described under Values: black stones on (0 0) and (1 0), a white stone on (1 1), and Black to move.
+
+\ix{sites}\refhead{sites}
+All sites of the board.
+\begin{refcode}
+(size sites)
+=> 9
+\end{refcode}
+
+\ix{at}\refhead{(at site)}
+What is on a site. This is the usual name for the main state; games declare it themselves.
+\begin{refcode}
+(at (tuple 1 1))
+=> White
+\end{refcode}
+
+\ix{empty?}\ix{mine?}\ix{theirs?}\refhead{(empty? site)\quad (mine? site)\quad (theirs? site)}
+Whether a site is empty, holds a piece of me, or holds one of the opponent.
+\begin{refcode}
+(empty? (tuple 0 1))
+=> true
+(mine? (tuple 0 0))
+=> true
+(theirs? (tuple 1 1))
+=> true
+\end{refcode}
+
+\ix{empties}\ix{stones}\ix{pieces}\refhead{empties\quad (stones player)\quad (pieces player kind)}
+The empty sites; the sites of a player; the sites with one kind of piece.
+\begin{refcode}
+(stones Black)
+=> {(0 0) (1 0)}
+(size empties)
+=> 6
+(pieces Black :king)
+=> {}
+\end{refcode}
+
+\ix{orth}\ix{diag}\ix{step}\refhead{orth\quad diag\quad (step direction site)}
+The directions across an edge, and across a corner. step gives the next site in a direction, or none off the board.
+\begin{refcode}
+diag
+=> {(-1 -1) (-1 1) (1 -1) (1 1)}
+(step (tuple 1 1) (tuple 0 0))
+=> (1 1)
+\end{refcode}
+
+\ix{north}\ix{south}\ix{east}\ix{west}\refhead{north\quad south\quad east\quad west}
+Names for the four directions, on the square tiling only.
+\begin{refcode}
+(step north (tuple 0 0))
+=> (0 1)
+(step south (tuple 0 1))
+=> (0 0)
+\end{refcode}
+
+\ix{adj}\refhead{(adj site)}
+The neighbours of a site across an edge.
+\begin{refcode}
+(adj (tuple 0 0))
+=> {(0 1) (1 0)}
+\end{refcode}
+
+\ix{walk}\refhead{(walk site direction count)}
+The site reached after that many steps, or none.
+\begin{refcode}
+(walk (tuple 0 0) east 2)
+=> (2 0)
+\end{refcode}
+
+\ix{slide}\refhead{(slide site direction)}
+The empty sites in a straight line, up to the first piece or the edge.
+\begin{refcode}
+(slide (tuple 0 0) north)
+=> {(0 1) (0 2)}
+\end{refcode}
+
+\ix{side}\ix{sides}\ix{edge-count}\refhead{(side index)\quad sides\quad edge-count}
+One side of the board, as a set of sites; all of them; how many there are. On a \code{rect}, side 0 is the top, 1 the right, 2 the bottom and 3 the left.
+\begin{refcode}
+(side 0)
+=> {(0 2) (1 2) (2 2)}
+edge-count
+=> 4
+(size sides)
+=> 4
+\end{refcode}
+
+\section{Boards}
+A board is a tiling with a shape, as in \code{(board hex (rhombus 11))}.
+
+\ix{square}\ix{rect}\refhead{square\quad (rect width height)}
+Square cells. A site is \code{(tuple column row)}, counted from the bottom left. Go and other games on intersections use this too: call the index point, as in \code{(state (at (point sites)) empty)}, or choose Points above the board.
+\begin{refcode}
+(board square (rect 8 8))
+\end{refcode}
+
+\ix{alquerque}\ix{rect}\refhead{alquerque\quad (rect width height)}
+Points joined by lines, where only every second point has diagonal lines, as in Fanorona. The function step gives none for a diagonal that is not there.
+\begin{refcode}
+(board alquerque (rect 9 5))
+\end{refcode}
+
+\ix{square}\ix{cut-rect}\refhead{square\quad (cut-rect w h cut)}
+A rectangle without its corners. With cut 1 each corner loses one square, with 2 it loses three, with 3 six. Focus uses \code{(cut-rect 8 8 2)}.
+\begin{refcode}
+(board square (cut-rect 8 8 2))
+\end{refcode}
+
+\ix{def}\ix{score}\refhead{(def (score player) ...)}
+Below the board, the IDE shows the value of this definition for every player. The button Show there chooses what else to read: every state, and every definition that takes a player or nothing. Those that use me are worked out for the player to move. Nothing needs to be added to the script.
+\begin{refcode}
+(def (score player) (size (stones player)))
+\end{refcode}
+
+\ix{def}\ix{goals}\refhead{(def (goals player) ...)}
+A set of sides for each player, as in Hex. The IDE draws them in the colour of the player.
+\begin{refcode}
+(def (goals player) (if (= player Black) (set (side 0) (side 2)) (set (side 1) (side 3))))
+\end{refcode}
+
+\ix{def}\ix{cell-colour}\refhead{(def (cell-colour cell) ...)}
+The IDE paints every cell with this colour, which can be a player or a label such as \code{:red}. It may not depend on the position. Triad uses it.
+\begin{refcode}
+(def (cell-colour cell) (if (= (nth cell 0) 1) :blue :yellow))
+\end{refcode}
+
+\ix{def}\ix{bridges}\refhead{(def bridges ...)}
+A set of pairs of sites. The board draws a bridge over each pair. This only shows something and changes no rule: Akimbo marks its naked diagonals in this way.
+\begin{refcode}
+(def bridges (set (set (tuple 0 0) (tuple 1 1))))
+\end{refcode}
+
+\ix{def}\ix{frames}\refhead{(def frames ...)}
+A set of sets of cells. The board draws a line around each set, so that tiles of several cells can be told apart. It changes no rule. Terrana uses it.
+\begin{refcode}
+(def frames (set (set (tuple 0 0) (tuple 1 0)) (set (tuple 2 1) (tuple 2 2))))
+\end{refcode}
+
+\ix{def}\ix{in-view}\refhead{(def in-view ...)}
+A set of sites. The board shows only the part around them, or all of it if the set is empty. It suits games without a board, which need a large one in Tabula, such as Tide and Seekeh.
+\begin{refcode}
+(board hex (hexagon 9))
+(def in-view (minus sites empties))
+\end{refcode}
+
+\ix{def}\ix{outline}\refhead{(def (outline site) ...)}
+For a board that you make yourself: where the IDE draws each site. Give a point \code{(tuple x y)}, with y pointing up and neighbours about 1 apart, or \code{(tuple x y height)} for sites on top of others, as in the pyramids of Margo and Akron. A tuple of three or more points draws the site as a cell with those corners, as in Thrall. Without an outline, the IDE uses the first two coordinates of the site, or puts the sites on a circle.
+\begin{refcode}
+(module kite
+  (def sites (set :top :left :right :bottom))
+  (def edge-count 0)
+  (def (side index) (set))
+  (def orth (set 1 3))
+  (def diag (set 2))
+  (def around (tuple :top :right :bottom :left))
+  (def (step direction site)
+    (the (for (place (range 4))
+      (when (= (nth around place) site) (nth around (mod (+ place direction) 4))))))
+  (def (outline site)
+    (cond ((= site :top) (tuple 0 1)) ((= site :left) (tuple -0.7 0))
+          ((= site :right) (tuple 0.7 0)) (true (tuple 0 -1.5)))))
+(game kite-stones
+  (use kite)
+  (state (at (site sites)) empty)
+  (move (place me empties))
+  (end (when (null? empties) :draw)))
+\end{refcode}
+
+\ix{def}\ix{dots}\refhead{(def dots ...)}
+A square board with a definition called dots is drawn as dots joined by lines, as in Dots and Boxes. Lines and boxes are sites too: a line lies between two dots and a box between four lines. In Connections each player has dots, and a site between four dots, two of each player, shows a line between those of its owner.
+\begin{refcode}
+(board square (rect 7 7))
+(def dots
+  (for (column (range 0 7 2)) (row (range 0 7 2)) (tuple column row)))
+(state (at (site (minus sites dots))) empty)
+\end{refcode}
+
+\ix{hex}\ix{rhombus}\refhead{hex\quad (rhombus n)}
+Hexagons in the shape of a Hex board, n on each side.
+\begin{refcode}
+(board hex (rhombus 11))
+\end{refcode}
+
+\ix{hex}\ix{hexagon}\refhead{hex\quad (hexagon n)}
+A hexagon of hexagons. The centre is \code{(tuple 0 0)}.
+\begin{refcode}
+(board hex (hexagon 5))
+\end{refcode}
+
+\ix{hex}\ix{long-hexagon}\refhead{hex\quad (long-hexagon ends n)}
+A hexagon in which two opposite sides have a length of their own: ends for those two, n for the other four. Meridians uses it.
+\begin{refcode}
+(board hex (long-hexagon 4 5))
+\end{refcode}
+
+\ix{hex}\ix{wide-hexagon}\refhead{hex\quad (wide-hexagon ends n)}
+The same board on its side, with its rows across the screen. The first and the last row have ends cells. Dvonn uses it.
+\begin{refcode}
+(board hex (wide-hexagon 9 3))
+\end{refcode}
+
+\ix{hex}\ix{triangle}\refhead{hex\quad (triangle n)}
+A triangle of hexagons, as in the game of Y.
+\begin{refcode}
+(board hex (triangle 9))
+\end{refcode}
+
+\ix{hex}\ix{brick}\refhead{hex\quad (brick width height)}
+Hexagons in a square outline.
+\begin{refcode}
+(board hex (brick 9 9))
+\end{refcode}
+
+\ix{tri}\ix{rhombus}\refhead{tri\quad (rhombus n)}
+Triangular cells. A site is \code{(tuple column row half)}, where half is 0 for a triangle pointing up and 1 for one pointing down.
+\begin{refcode}
+(board tri (rhombus 5))
+\end{refcode}
+
+\ix{octagon-square}\ix{rect}\refhead{octagon-square\quad (rect width height)}
+Octagons with small squares between them. A site is \code{(tuple column row 0)} for an octagon and \code{(tuple column row 1)} for the square at its upper right.
+\begin{refcode}
+(board octagon-square (rect 6 6))
+\end{refcode}
+
+\ix{torus}\ix{rect}\refhead{(torus width height)\quad (rect width height)}
+A square board whose opposite edges are joined.
+\begin{refcode}
+(board (torus 9 9) (rect 9 9))
+\end{refcode}
+
+\refhead{your own board}
+Any module can be a board if it defines sites, \code{(side i)}, \code{edge-count}, \code{orth}, \code{diag} and \code{(step direction site)}. The IDE draws unknown boards as points and lines.
+\begin{refcode}
+(module (ring n)
+  (def sites (range n))
+  (def edge-count 1)
+  (def (side i) sites)
+  (def orth (set 1 -1))
+  (def diag (set))
+  (def (step direction site) (mod (+ site direction) n)))
+(game around
+  (use (ring 10))
+  (state (at (site sites)) empty)
+  (move (place me empties))
+  (end (cond ((null? empties) :draw))))
+\end{refcode}
+
+\section{Rule modules}
+Bring them in with use. Those with a parameter take another neighbour function, for example one that includes diagonals. These examples use the board described under Values: black stones on (0 0) and (1 0), a white stone on (1 1), and Black to move.
+
+\ix{use}\ix{connection}\refhead{(use connection)\quad (use (connection near))}
+Groups of connected stones.
+\begin{refcode}
+(groups Black)
+=> {{(0 0) (1 0)}}
+\end{refcode}
+
+\ix{group}\ix{groups}\refhead{(group site)\quad (groups player)}
+The group that contains a site; all groups of a player.
+\begin{refcode}
+(group (tuple 0 0))
+=> {(0 0) (1 0)}
+\end{refcode}
+
+\ix{regions}\ix{flood}\refhead{(regions set)\quad (flood site set)}
+Splits any set of sites into connected parts; the part that contains a site.
+\begin{refcode}
+(size (regions empties))
+=> 1
+(size (flood (tuple 2 2) empties))
+=> 6
+\end{refcode}
+
+\ix{groups-of}\refhead{(groups-of piece)}
+The groups of one kind of piece, where groups goes by owner only. Blooms needs it, because each player has two colours there, and so does Veletas, where a claimed shooter is in no group.
+\begin{refcode}
+(size (groups-of Black))
+=> 1
+(groups-of (piece White :blue))
+=> {}
+\end{refcode}
+
+\ix{together?}\refhead{(together? set)}
+Whether a set of sites is in one piece. An empty set and a single site are. With minus it tells whether the rest stays connected when a piece leaves, as in Cubeo and Nonaga.
+\begin{refcode}
+(together? (stones Black))
+=> true
+(together? (set (tuple 0 0) (tuple 2 2)))
+=> false
+\end{refcode}
+
+\ix{connects?}\ix{touches?}\refhead{(connects? player goals)\quad (touches? set set)}
+Whether one group touches every set in goals; whether two sets share a site.
+\begin{refcode}
+(connects? Black (set (side 2) (side 3)))
+=> true
+(touches? (side 0) (side 1))
+=> true
+\end{refcode}
+
+\ix{ring?}\ix{rim}\ix{corners}\refhead{(ring? player)\quad rim\quad corners}
+Whether a player has a ring, as in Havannah; all sites on the edge; those that belong to two sides.
+\begin{refcode}
+(ring? Black)
+=> false
+corners
+=> {(0 0) (0 2) (2 0) (2 2)}
+(size rim)
+=> 8
+\end{refcode}
+
+\ix{use}\ix{enclosure}\ix{liberties}\ix{dead}\refhead{(use enclosure)\quad (liberties group)\quad (dead player)}
+Capture by enclosing, as in Go: the empty neighbours of a group; the stones of a player that have none.
+\begin{refcode}
+(liberties (group (tuple 0 0)))
+=> {(0 1) (2 0)}
+(dead White)
+=> {}
+\end{refcode}
+
+\ix{use}\ix{territory}\ix{borders}\ix{area}\refhead{(use territory)\quad (territory player)\quad (borders region)\quad (area player)}
+The empty regions bordered by one player only; which players border a region; stones plus territory. Here Black has no territory yet, because the white stone borders the same open region.
+\begin{refcode}
+(territory Black)
+=> {}
+(borders empties)
+=> {Black White}
+(area Black)
+=> 2
+\end{refcode}
+
+\ix{use}\ix{lines}\ix{line?}\refhead{(use lines)\quad (line? player count)}
+Whether a player has at least that many in a row. \code{(use (lines directions))} limits the directions.
+\begin{refcode}
+(line? Black 2)
+=> true
+\end{refcode}
+
+\ix{row}\ix{axes}\refhead{(row site direction player)\quad axes}
+With \code{(use lines)}: the unbroken row of that player's stones through a site, both ways along a direction. The site itself always counts, as if it were the player's, so \code{(= (size (row site direction me)) 5)} tests for exactly five. The set axes holds one of each two opposite directions. Irensei and Gomoku-Ninuki use both.
+\begin{refcode}
+(row (tuple 0 0) (tuple 1 0) Black)
+=> {(0 0) (1 0)}
+(size (row (tuple 2 0) (tuple 1 0) Black))
+=> 3
+(size axes)
+=> 4
+\end{refcode}
+
+\ix{use}\ix{repetition}\ix{repeated?}\refhead{(use repetition)\quad repeated?}
+Whether the pieces stand as they did at an earlier turn. Used for superko.
+\begin{refcode}
+(use repetition)
+(move (do (place me empties) (require (not repeated?))))
+\end{refcode}
+
+\ix{earlier-times}\refhead{earlier-times}
+How many times the same pieces stood on the same places with the same player to move. For use in end. Also from the module repetition. This makes the third time a draw.
+\begin{refcode}
+(use repetition)
+(end (when (>= earlier-times 2) :draw))
+\end{refcode}
+
+\ix{use}\ix{swap}\ix{with-swap}\refhead{(use (swap mirror))\quad (with-swap action)}
+The swap rule. The second player may take over the first stone, which moves to its mirror site.
+\begin{refcode}
+(def (mirror site) (tuple (nth site 1) (nth site 0)))
+(use (swap mirror))
+(move (with-swap (place me empties)))
+\end{refcode}
+
+\ix{use}\ix{crossing}\ix{crosses?}\refhead{(use crossing)\quad (crosses? a b c d)}
+Whether the straight line from site a to site b crosses the one from c to d. Lines that only touch, for example because they share an end, do not cross. It needs sites with two coordinates, as on boards of squares and hexagons. The links in Twixt and the bridges in Ponte del Diavolo use it.
+\begin{refcode}
+(crosses? (tuple 0 0) (tuple 2 1) (tuple 0 1) (tuple 2 0))
+=> true
+(crosses? (tuple 0 0) (tuple 2 1) (tuple 2 1) (tuple 2 2))
+=> false
+\end{refcode}
+
+\ix{use}\ix{elimination}\ix{eliminate}\ix{in-play}\ix{next-in}\ix{pass-on}\refhead{(use elimination)\quad (eliminate player)\quad in-play\quad (next-in player)\quad pass-on}
+For three or more players when some can drop out. The action eliminate puts a player out; in-play is the set of players who are left; next-in gives the next one of them after a player. End the move with pass-on, so that the turn skips those who are out. Yavalath for three uses all of them.
+\begin{refcode}
+(players Red Green Blue)
+(use elimination)
+(move (do (place me empties) (if (= (size (stones me)) 3) (eliminate me) (do)) pass-on))
+(end (when (= (size in-play) 1) in-play))
+\end{refcode}
+
+\section{Mutators}
+A mutator turns a game into another one. Write it around the name of a game, as a clause: (misere checkers). The result is not always a sensible game: misere chess still forbids moving into check.
+
+\ix{mutator}\refhead{(mutator argument ... game)}
+The game comes last and can be mutated itself; the innermost mutator is applied first. More clauses may follow.
+\begin{refcode}
+(game giveaway-breakthrough
+  (misere (must-capture breakthrough)))
+\end{refcode}
+
+\refhead{your own mutator}
+Any module can be a mutator. It normally uses change and old. Names that it defines for itself never clash with those of the game.
+\begin{refcode}
+(module (turn-limit most)
+  (change end (cond ((!= old none) old)
+                    ((>= (size past) most) :draw))))
+(game short-hex (turn-limit 40 hex-11))
+\end{refcode}
+
+\ix{misere}\refhead{(misere game)}
+Whoever would win loses. Draws stay draws.
+\begin{refcode}
+(game losing-checkers (misere checkers))
+\end{refcode}
+
+\ix{with}\refhead{(with name value game)}
+Gives another value to a constant, or another starting value to a state without indexes.
+\begin{refcode}
+(game small-breakthrough (with board-size 6 breakthrough))
+\end{refcode}
+
+\ix{on-board}\refhead{(on-board tiling shape game)}
+The same rules on another board. It suits games that do not mention coordinates.
+\begin{refcode}
+(game hexagonal-gomoku (on-board hex (hexagon 8) gomoku))
+\end{refcode}
+
+\ix{also-wins}\refhead{(also-wins condition game)}
+One more way to win. The condition is checked after each move, for the player who moved.
+\begin{refcode}
+(game centre-tic-tac-toe
+  (also-wins (mine? (tuple 1 1)) tic-tac-toe))
+\end{refcode}
+
+\ix{must-capture}\refhead{(must-capture game)}
+If any move captures something, only capturing moves are legal.
+\begin{refcode}
+(game fierce-breakthrough (must-capture breakthrough))
+\end{refcode}
+
+\ix{no-repeats}\refhead{(no-repeats game)}
+No move may bring back an earlier arrangement of the pieces.
+\begin{refcode}
+(game endless-lines (no-repeats lines-of-action))
+\end{refcode}
+
+\ix{two-moves}\refhead{(two-moves game)}
+Two moves in each turn, but only one in the very first. The result is checked at the end of the turn. A turn ends early if no second move is possible. Games with many moves, such as Amazons, become too slow.
+\begin{refcode}
+(game double-breakthrough (two-moves breakthrough))
+\end{refcode}
+
+\ix{pie}\refhead{(pie game)\quad (pie mirror game)}
+The second player may take over the first stone, which stays where it is or goes to its mirror site. For games where stones are placed.
+\begin{refcode}
+(game fair-gomoku (pie gomoku))
+\end{refcode}
+
+\section{Keys}
+In the editor and on the board. On a Mac, use Cmd for Ctrl. The keys that move through a match work while the cursor is not in the editor; click on the board panel or press Esc first.
+
+\refhead{Ctrl+Enter}
+Run the script.
+
+\refhead{Ctrl+S\quad Ctrl+Shift+S\quad Ctrl+O}
+Save, save as, open.
+
+\refhead{\(\leftarrow\)\quad \(\rightarrow\)}
+Go back or forward one move of the match.
+
+\refhead{Page Up\quad Page Down}
+Go back or forward ten moves.
+
+\refhead{Home\quad End}
+Go to the start, or to the last move.
+
+\refhead{R}
+Play a random move.
+
+\refhead{Ctrl+P}
+Save a picture of the board as a WebP file.
+
+\refhead{Ctrl+Z\quad Ctrl+Y}
+Undo and redo. In the editor this is about typing, elsewhere about moves. When a computer player takes part, undo goes back to your own last turn.
+
+\refhead{Tab\quad Shift+Tab\quad Ctrl+/}
+Indent, unindent, turn lines into comments. Press Esc first to leave the editor with Tab.
+
+\refhead{F1}
+Look up the word at the cursor in this reference.
+
+\refhead{Drag a piece}
+Moves it in one gesture. Clicking the two squares does the same.

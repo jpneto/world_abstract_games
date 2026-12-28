@@ -1,0 +1,61 @@
+; Nonaga
+;
+; The board is made of 19 discs, and it changes. First slide one of your pawns in a
+; straight line as far as it goes. Then take a free disc from the edge and put it where it
+; touches at least two others. You win when your three pawns stand on touching discs. To
+; move a disc, click it and then its new place.
+(game nonaga
+  (def table-side 8)                       ; room for the discs to wander
+  (board hex (hexagon table-side))
+  (use connection)                         ; gives together?
+  (def (distance cell)                     ; from the centre
+    (let (x (nth cell 0)) (y (nth cell 1))
+      (max (max x (- x)) (max (max y (- y)) (max (+ x y) (- (+ x y)))))))
+  (state (at (cell sites))                 ; the pawns, on the six corners in turn
+    (cond ((in? cell (set (tuple 0 -2) (tuple 2 0) (tuple -2 2))) Black)
+          ((in? cell (set (tuple 2 -2) (tuple 0 2) (tuple -2 0))) White)
+          (true empty)))
+  (state (ground (cell sites)) (if (<= (distance cell) 2) :tile empty))
+  (state (last-disc) none)                 ; the opponent may not take it again
+  (turn-state (pawn-moved?) false)
+
+  (def discs (only (cell sites) (= (ground cell) :tile)))
+  (def free-discs (only (cell discs) (empty? cell)))
+
+  ; --- first the pawn
+  (def (stops from)                        ; at the end of the line, in each direction
+    (for (direction orth)
+      (let (line (close (cell (set from)) (meet (set (step direction cell)) free-discs)))
+           (last (only (cell line) (not (in? (step direction cell) free-discs))))
+        (minus last (set from)))))
+  (def (pawn-targets from) (joined (stop (stops from)) stop))
+  (def slide-pawn
+    (pick (from (stones me)) (to (pawn-targets from))
+      (do (shift from to)
+          (if (null? discs-to-take)
+              (put (last-disc) none)
+              (do (put (pawn-moved?) true) (again))))))
+
+  ; --- then the disc. It slides out if two empty places beside it lie next to each other.
+  (def (next-direction direction)          ; one sixth of a turn
+    (tuple (- (nth direction 1)) (+ (nth direction 0) (nth direction 1))))
+  (def (open? disc direction) (not (in? (+ disc direction) discs)))
+  (def (can-slide-out? disc)
+    (some (direction orth)
+      (and (open? disc direction) (open? disc (next-direction direction)))))
+  (def discs-to-take
+    (only (disc free-discs)
+      (and (!= disc (last-disc)) (can-slide-out? disc)
+           (together? (minus discs (set disc))))))
+  (def (new-places disc)
+    (let (others (minus discs (set disc)))
+      (only (place (minus (joined (other others) (adj other)) discs))
+        (>= (size (meet (adj place) others)) 2))))
+  (def move-disc
+    (pick (disc discs-to-take) (to (new-places disc))
+      (do (put (ground disc) empty) (put (ground to) :tile) (put (last-disc) to))))
+
+  (move (cond ((pawn-moved?) move-disc)
+              ((some (pawn (stones me)) (not (null? (pawn-targets pawn)))) slide-pawn)
+              (true (orelse move-disc pass))))
+  (end (when (together? (stones me)) me)))

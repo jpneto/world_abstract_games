@@ -1,0 +1,66 @@
+; Mattock
+;
+; Dig tunnels. Each turn you must mine: place a tile next to one that your miners can
+; reach over tiles. Then you may move a miner along the tiles. A lone enemy miner that is
+; connected to two of yours goes back to its owner, who can place it again when mining.
+; Whoever cannot mine loses.
+(game mattock
+  (def supply-at-start 78)                 ; 90 tiles, less those under the 12 miners
+  (board hex (hexagon 7))
+  (use connection)                         ; gives flood and touches?
+  (def start-of-black
+    (set (tuple 2 4) (tuple -2 3) (tuple -6 2) (tuple 3 -1) (tuple -1 -2) (tuple 4 -6)))
+  (def start-of-white
+    (set (tuple -4 6) (tuple 1 2) (tuple -3 1) (tuple 2 -3) (tuple 6 -2) (tuple -2 -4)))
+  (state (at (cell sites))                 ; the miners
+    (cond ((in? cell start-of-black) Black) ((in? cell start-of-white) White) (true empty)))
+  (state (ground (cell sites))
+    (if (in? cell (union start-of-black start-of-white)) :tile empty))
+  (state (supply) supply-at-start)
+  (state (in-hand (player players)) 0)     ; miners that were removed
+  (turn-state (mined?) false)
+
+  (def tiles (only (cell sites) (= (ground cell) :tile)))
+  (def free-tiles (minus tiles (minus sites empties)))
+  (def (tiles-around cell) (meet (adj cell) tiles))
+
+  ; --- mining
+  (def (firm? cell)                        ; the mine does not collapse
+    (and (<= (size (tiles-around cell)) 3)
+         (every (tile (tiles-around cell)) (< (size (tiles-around tile)) 3))))
+  (def places-to-mine                      ; my own miners do not stop me, the enemy's do
+    (let (reached (close (tile (stones me)) (minus (tiles-around tile) (stones opp))))
+      (if (= (supply) 0)
+          (set)
+          (only (cell (minus (joined (tile reached) (adj tile)) tiles)) (firm? cell)))))
+  (def mine
+    (pick (cell places-to-mine)
+      (do (put (ground cell) :tile)
+          (put (supply) (- (supply) 1))
+          (if (> (in-hand me) 0)
+              (do (put (at cell) me) (put (in-hand me) (- (in-hand me) 1)))
+              (do))
+          (put (mined?) true)
+          (again))))
+
+  ; --- moving a miner, and removing enemies
+  (def move-miner
+    (pick (from (stones me))
+          (to (meet free-tiles
+                (close (tile (set from)) (minus (tiles-around tile) (stones opp)))))
+      (shift from to)))
+  (def (connected-to miner)                ; other miners, joined to this one by free tiles
+    (let (reached (close (tile (set miner)) (meet (adj tile) free-tiles)))
+      (minus (only (next (joined (tile reached) (adj tile))) (not (empty? next)))
+             (set miner))))
+  (def remove-lone-enemies
+    (let (lone (only (miner (stones opp))
+                 (let (others (connected-to miner))
+                   (and (null? (meet others (stones opp))) (>= (size others) 2)))))
+      (do (clear lone)
+          (put (in-hand opp) (+ (in-hand opp) (size lone))))))
+  (move (if (mined?)
+            (do (either move-miner (named :done)) remove-lone-enemies)
+            mine))
+  ; When the turn passes, mined? is false again, and turn is the enemy.
+  (end (when (and (= turn opp) (null? (as opp places-to-mine))) me)))

@@ -1,0 +1,43 @@
+; Lynx
+;
+; Draw a line between two dots. A line that seals off an area gives you every box in it. No
+; dot may have four lines, and nobody draws inside a sealed area. Black needs a chain of
+; boxes from top to bottom, White from left to right.
+(game lynx
+  (def boxes-across 7)
+  (board square (rect (+ (* 2 boxes-across) 1) (+ (* 2 boxes-across) 1)))
+  ; Dots, lines and boxes are all sites: a dot has two even coordinates, a box two odd ones,
+  ; and a line one of each. The IDE draws the board so because of dots.
+  (def (odd-coordinates site) (+ (mod (nth site 0) 2) (mod (nth site 1) 2)))
+  (def dots (only (site sites) (= (odd-coordinates site) 0)))
+  (def lines-to-draw (only (site sites) (= (odd-coordinates site) 1)))
+  (def boxes (only (site sites) (= (odd-coordinates site) 2)))
+  (def (next-boxes box) (for (direction orth) (walk box direction 2)))
+  (use (connection next-boxes))            ; gives regions and touches?
+  (state (at (site (union lines-to-draw boxes))) empty)      ; who drew it, or owns it
+
+  (def unclaimed (only (box boxes) (empty? box)))
+  (def open-boxes                          ; those that still have a way out of the board
+    (close (box (only (box unclaimed)
+                  (some (direction orth)
+                    (and (empty? (step direction box)) (= (walk box direction 2) none)))))
+      (for (direction orth)
+        (when (empty? (step direction box)) (walk box direction 2)))))
+  (def (lines-at dot) (size (only (line (adj dot)) (not (empty? line)))))
+  (def allowed
+    (only (line lines-to-draw)
+      (and (empty? line)
+           (every (next (adj line))
+             (if (in? next boxes) (empty? next) (< (lines-at next) 3))))))
+  (move
+    (pick (line allowed)
+      (do (put (at line) me)
+          (put (at box) me (box (minus unclaimed open-boxes))))))
+  (def (own-boxes player) (meet (stones player) boxes))
+  (def (score player) (size (own-boxes player)))
+  (def (last-boxes player end?)            ; the boxes along one of the player's two sides
+    (only (box boxes)
+      (= (nth box (if (= player Black) 1 0)) (if end? (- (* 2 boxes-across) 1) 1))))
+  (end (when (some (chain (regions (own-boxes me)))
+               (and (touches? chain (last-boxes me true)) (touches? chain (last-boxes me false))))
+         me)))

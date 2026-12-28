@@ -1,0 +1,68 @@
+; Locus
+;
+; Place shapes of one to four squares: on empty squares, or entirely on one enemy shape, also on
+; a part of it. That is allowed only if both the left and right sides of the new shape, or both
+; its top and bottom, touch your own colour all along. The shape that was just placed cannot
+; be covered. When nobody can place anything, the largest connected area wins.
+(game locus
+  (def board-size 12)
+  (first White)
+  (board square (rect board-size board-size))
+  (use connection)                         ; gives groups
+  (def sizes (range 1 5))
+  (def (how-many size-of-shape) (nth (tuple 18 16 6 1) (- size-of-shape 1)))
+  (state (at (square sites)) empty)        ; the colour on top
+  (state (in-hand (player players) (squares sizes)) (how-many squares))
+  (state (shapes) (set))                   ; what can be seen of each shape on the board
+  (state (last-shape) (set))
+  (def frames (shapes))                    ; the IDE draws a line around each
+
+  ; --- the shapes, in all the ways that they can lie
+  (def block (for (x (range 2)) (y (range 2)) (tuple x y)))
+  (def (ways squares)
+    (cond ((= squares 1) (set (set (tuple 0 0))))
+          ((= squares 2) (set (set (tuple 0 0) (tuple 1 0)) (set (tuple 0 0) (tuple 0 1))))
+          ((= squares 3) (for (corner block) (minus block (set corner))))
+          (true (set block))))
+  (def (cells form to) (for (cell form) (+ to cell)))
+  (def (first-cell form) (min form))
+
+  ; --- where a shape may lie
+  (def (borders-mine? lying way)           ; is every square on that side of it mine?
+    (every (square lying)
+      (let (next (step way square))
+        (or (in? next lying) (and (!= next none) (mine? next))))))
+  (def (well-held? lying)
+    (or (and (borders-mine? lying west) (borders-mine? lying east))
+        (and (borders-mine? lying north) (borders-mine? lying south))))
+  (def (within area form)                  ; the places for its first cell
+    (for (square area)
+      (let (to (- square (first-cell form)))
+        (when (null? (minus (cells form to) area)) square))))
+  (def coverable
+    (only (shape (minus (shapes) (set (last-shape))))
+      (and (not (null? shape)) (theirs? (min shape)))))
+  (def (places form)
+    (union (within empties form)
+      (joined (shape coverable)
+        (only (square (within shape form))
+          (well-held? (cells form (- square (first-cell form))))))))
+  (def (can-place? player)
+    (as player
+      (some (squares sizes) (and (> (in-hand me squares) 0)
+                                 (some (form (ways squares)) (not (null? (places form))))))))
+
+  (move
+    (pick (squares (only (squares sizes) (> (in-hand me squares) 0)))
+          (form (ways squares))
+          (square (places form))
+      (let (lying (cells form (- square (first-cell form))))
+        (do (put (at square) (piece me :tile) (square lying))
+            (put (in-hand me squares) (- (in-hand me squares) 1))
+            (put (shapes) (union (for (shape (shapes)) (minus shape lying)) (set lying)))
+            (put (last-shape) lying)
+            (if (or (can-place? opp) (not (can-place? me))) (do) (again))))))
+
+  (def (score player) (fold (most 0) (group (groups player)) (max most (size group))))
+  (end (when (not (some (player players) (can-place? player)))
+         (higher (score Black) (score White)))))

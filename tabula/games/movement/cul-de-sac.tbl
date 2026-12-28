@@ -1,0 +1,85 @@
+; Cul-de-sac
+;
+; Also sold as Blockade. Bring a pawn to one of the enemy's two home squares. Each turn,
+; move a pawn two squares in a line or one diagonally, and then place a wall. For a wall,
+; click the dot at its centre and then the line on either side of it.
+(game cul-de-sac
+  (def squares-across 11)
+  (def squares-up 14)
+  (def walls-each 9)                       ; of each kind, level and upright
+  ; Squares, lines and dots are all sites: a square has two odd coordinates, a dot two
+  ; even ones, and a line one of each. The IDE draws the board so because of dots.
+  (board square (rect (+ (* 2 squares-across) 1) (+ (* 2 squares-up) 1)))
+  (use connection)                         ; gives rim and touches?
+  (def (odd-coordinates site) (+ (mod (nth site 0) 2) (mod (nth site 1) 2)))
+  (def dots (only (site sites) (= (odd-coordinates site) 0)))
+  (def (homes player)                      ; Black d4 and h4, White d11 and h11
+    (let (row (if (= player Black) 7 21)) (set (tuple 7 row) (tuple 15 row))))
+  (def (home-of site)
+    (cond ((in? site (homes Black)) Black) ((in? site (homes White)) White) (true empty)))
+  (state (at (site sites))
+    (if (= (home-of site) empty) empty (piece (home-of site) :pawn)))
+  (state (home (site (union (homes Black) (homes White)))) (home-of site))
+  (state (walls (player players) (kind-of-wall (set :level :upright))) walls-each)
+  (turn-state (moved?) false)              ; has a pawn moved in this turn?
+
+  ; --- pawns
+  (def (pawns player) (pieces player :pawn))
+  (def (beyond square direction)           ; the next square, if no wall is in the way
+    (if (and (not (= (step direction square) none)) (empty? (step direction square)))
+        (walk square direction 2)
+        none))
+  (def (enter? square) (or (empty? square) (in? square (homes opp))))
+  (def (straight-moves from)
+    (joined (direction orth)
+      (let (one (beyond from direction))
+        (if (= one none)
+            (set)
+            (let (two (beyond one direction))
+              (union (only (square (set one)) (in? square (homes opp)))
+                     (cond ((= two none) (set))
+                           ((enter? two) (set two))
+                           ((empty? one) (set one))        ; only if a pawn is behind it
+                           (true (set)))))))))
+  (def (diagonal-moves from)               ; one of the two ways round must be open
+    (for (first-way orth) (second-way orth)
+      (when (not (in? second-way (set first-way (- first-way))))
+        (let (one (beyond from first-way))
+          (when (!= one none)
+            (let (two (beyond one second-way))
+              (when (and (!= two none) (enter? two)) two)))))))
+  (def move-pawn
+    (pick (from (pawns me)) (to (union (straight-moves from) (diagonal-moves from)))
+      (do (shift from to) (put (moved?) true) (again))))
+
+  ; --- walls
+  (def (kind-of direction) (if (= (nth direction 0) 0) :upright :level))
+  (def (parts centre direction)
+    (set centre (step direction centre) (step (- direction) centre)))
+  (def (held? dot wall)                    ; does this dot touch the frame or another wall?
+    (or (in? dot rim)
+        (some (line (adj dot)) (and (not (in? line wall)) (not (empty? line))))))
+  (def (could-cut? centre direction)       ; not if at most one of its dots is held
+    (let (wall (parts centre direction))
+      (> (size (only (dot (set centre (walk centre direction 2) (walk centre (- direction) 2)))
+                 (held? dot wall)))
+         1)))
+  (def all-connected?                      ; every pawn and every home, by some path
+    (let (goals (union (homes Black) (homes White)))
+         (reached (close (square (set (tuple 7 7)))
+                    (for (direction orth) (beyond square direction))))
+      (null? (minus (union goals (pawns Black) (pawns White)) reached))))
+  (def place-wall
+    (pick (centre (minus dots rim))
+          (direction (only (direction orth)
+            (and (> (walls me (kind-of direction)) 0)
+                 (every (part (parts centre direction)) (empty? part)))))
+      (let (check? (could-cut? centre direction))
+        (do (put (at part) me (part (parts centre direction)))
+            (if check? (require all-connected?) (do))
+            (put (walls me (kind-of direction)) (- (walls me (kind-of direction)) 1))))))
+  (def no-wall (named :no-wall))
+  (move (if (moved?)
+            (orelse place-wall no-wall)
+            (orelse move-pawn (orelse place-wall pass))))
+  (end (when (touches? (pawns me) (homes opp)) me)))

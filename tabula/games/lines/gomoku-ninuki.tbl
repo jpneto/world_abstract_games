@@ -1,0 +1,88 @@
+; Gomoku-Ninuki
+;
+; Five in a row, or five captured pairs. The five wins only if the enemy cannot break it
+; with the next stone, by a capture. Six or more in a row do not count. A stone may not
+; make two open threes at once, unless it wins, stops a five or captures from one.
+(game gomoku-ninuki
+  (def board-size 15)
+  (def stones-to-capture 10)               ; five pairs
+  (def middle (quot board-size 2))
+  (board square (rect board-size board-size))
+  (use lines)                              ; gives row and axes
+  (state (at (point sites)) empty)
+  (state (captured (player players)) 0)
+
+  (def every-way (union orth diag))
+  (def (belongs? player point) (= (owner (at point)) player))
+
+  ; --- rows
+  (def (stones-ahead point direction player)
+    (- (size (close (here (set point))
+               (only (next (set (step direction here))) (belongs? player next))))
+       1))
+  (def (row-length point direction player) ; as if the point itself were player's
+    (size (row point direction player)))
+  (def (fives player)                      ; all stones in rows of exactly five
+    (for (stone (stones player))
+      (when (some (direction axes) (= (row-length stone direction player) 5)) stone)))
+  (def (threatens-five? player)
+    (some (point empties) (direction axes) (= (row-length point direction player) 5)))
+  (def enemy-threat? (threatens-five? opp))
+  (def enemy-fives (fives opp))
+
+  ; --- captures: a pair of the enemy between the new stone and another of mine
+  (def (pairs-taken point)
+    (joined (direction every-way)
+      (let (near (walk point direction 1)) (far (walk point direction 2))
+        (if (and (theirs? near) (theirs? far) (mine? (walk point direction 3)))
+            (set near far)
+            (set)))))
+  (def (in-danger player)                  ; stones that the other player could capture
+    (let (enemy (other player))
+      (for (stone (stones player))
+        (when (some (direction every-way)
+                (and (belongs? player (step direction stone))
+                     (let (behind (step (- direction) stone)) (beyond (walk stone direction 2))
+                       (or (and (belongs? enemy behind) (empty? beyond))
+                           (and (empty? behind) (belongs? enemy beyond))))))
+          stone))))
+
+  ; --- open threes: with one more stone, at one end or the other, a row of four that is
+  ; empty at both ends and could become exactly five
+  (def (open-three? point direction)
+    (and (= (row-length point direction me) 3)
+         (some (way (set direction (- direction)))
+           (let (last (walk point way (stones-ahead point way me)))
+                (first (walk point (- way) (stones-ahead point (- way) me)))
+             (and (empty? (walk last way 1)) (empty? (walk last way 2))
+                  (not (mine? (walk last way 3)))
+                  (empty? (walk first (- way) 1))
+                  (not (mine? (walk first (- way) 2))))))))
+  (def (double-three? point)
+    (>= (size (only (direction axes) (open-three? point direction))) 2))
+
+  (move
+    (pick (point (if (= ply 0) (set (tuple middle middle)) empties))
+      (let (taken (pairs-taken point)) (threat? enemy-threat?) (their-fives enemy-fives)
+        (do (put (at point) me)
+            (clear taken)
+            (put (captured me) (+ (captured me) (size taken)))
+            (require (or (not (double-three? point))
+                         (some (direction axes) (= (row-length point direction me) 5))
+                         (>= (captured me) stones-to-capture)
+                         (not (null? (meet taken their-fives)))
+                         (and threat? (not enemy-threat?))))))))
+
+  ; --- the end
+  (def (perfect-five? player)              ; the enemy cannot break it, nor win at once
+    (and (not (null? (fives player)))
+         (null? (meet (fives player) (in-danger player)))
+         (or (< (captured (other player)) (- stones-to-capture 2))
+             (null? (in-danger player)))))
+  (def before-the-move (nth past (- (size past) 1)))
+  (def had-five? (not (null? (under before-the-move (fives opp)))))
+  (end (cond ((>= (captured me) stones-to-capture)
+              (if (and (not (null? (fives opp))) (not had-five?)) :draw me))
+             ((and (not (null? (fives opp))) had-five?) opp)           ; it was not broken
+             ((perfect-five? me) me)
+             ((or (null? empties) (stuck? opp)) :draw))))

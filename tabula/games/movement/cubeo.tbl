@@ -1,0 +1,75 @@
+; Cubeo
+;
+; Dice without a board and without luck. Add a die showing 1 beside your own dice only,
+; or slide a die along the others by exactly its pips, or merge two dice that touch into
+; their sum. You win with a sum over six, or if the enemy cannot move. To merge, click
+; the die that goes back to your hand and then the one that grows.
+(game cubeo
+  (def dice-each 6)
+  ; The table has no edge: what leaves on one side comes back on the other. All twelve
+  ; dice in a row still do not meet around it, so nobody can notice.
+  (def table-size 15)
+  (def middle (quot table-size 2))
+  (board (torus table-size table-size) (rect table-size table-size))
+  (use connection)                         ; gives regions, together? and touches?
+  (state (at (square sites))               ; a die is a piece whose kind is its value
+    (cond ((= square (tuple middle middle)) (piece Black 1))
+          ((= square (tuple (+ middle 1) middle)) (piece White 1))
+          (true empty)))
+
+  (def dice (minus sites empties))
+  (def outside                             ; empty squares that are not shut in by dice
+    (joined (region (regions empties))
+      (if (> (size region) (quot (size sites) 2)) region (set))))
+  (def (loose? die)                        ; the other dice stay together without it
+    (together? (minus dice (set die))))
+
+  (def add-die
+    (pick (square outside)
+      (do (require (< (size (stones me)) dice-each))
+          (require (some (next (adj square)) (mine? next)))
+          (require (not (some (next (adj square)) (theirs? next))))
+          (put (at square) (piece me 1)))))
+
+  ; A sliding die always has another die beside it, where it leaves or where it arrives.
+  (def (slides-from square others)
+    (for (direction orth)
+      (let (to (step direction square))
+        (when (and (not (in? to others))
+                   (some (sideways (minus orth (set direction (- direction))))
+                     (or (in? (step sideways square) others) (in? (step sideways to) others))))
+          to))))
+  (def (ends-of-slide die)                 ; a route is its last square and all its squares
+    (let (others (minus dice (set die)))
+      (let (routes
+             (fold (routes (set (tuple die (set die)))) (pip (range (kind (at die))))
+               (for (route routes) (to (minus (slides-from (nth route 0) others) (nth route 1)))
+                 (tuple to (union (nth route 1) (set to))))))
+        (only (to (for (route routes) (nth route 0))) (touches? (adj to) others)))))
+  (def slide-die
+    (pick (from (only (die (stones me)) (loose? die))) (to (ends-of-slide from))
+      (shift from to)))
+
+  (def merge-dice
+    (pick (leaving (only (die (stones me)) (and (touches? (adj die) outside) (loose? die))))
+          (growing (only (next (adj leaving)) (mine? next)))
+      (do (require (>= (size (stones me)) 3))
+          (put (at growing) (piece me (+ (kind (at growing)) (kind (at leaving)))))
+          (put (at leaving) empty))))
+  (move (either add-die slide-die merge-dice))
+
+  ; The same formation counts as repeated wherever it lies on the table. So it is described
+  ; as it looks from each of its dice.
+  (def (seen-from anchor)
+    (let (offset (- (tuple middle middle) anchor))
+      (for (die dice)
+        (tuple (mod (+ (nth die 0) (nth offset 0)) table-size)
+               (mod (+ (nth die 1) (nth offset 1)) table-size)
+               (at die)))))
+  (def formation (for (die dice) (seen-from die)))
+  (def times-before
+    (fold (count 0) (p past)
+      (if (and (= turn (under p turn)) (= formation (under p formation))) (+ count 1) count)))
+  (end (cond ((some (die (stones me)) (> (kind (at die)) 6)) me)
+             ((stuck? opp) me)
+             ((>= times-before 2) :draw))))

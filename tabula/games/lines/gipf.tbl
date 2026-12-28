@@ -1,0 +1,92 @@
+; Gipf
+;
+; The basic game. Push a piece from your reserve onto the board from one of the dots around
+; it; the pieces in its way move up one point. Four of one colour in a row come off, with
+; every piece that touches them on the same line. Your own go back to your reserve and enemy
+; pieces are lost. A player without a piece to push loses. Click a dot and then the point
+; next to it. If rows cross, click the two ends of the one to take.
+(game gipf
+  (def radius 4)
+  (def row-size 4)
+  (def start-reserve 12)
+  (first White)
+  (board hex (hexagon (+ radius 1)))       ; the outermost points are the dots
+  (use lines)                              ; gives axes
+  (def dots (joined (edge sides) edge))
+  (def points (minus sites dots))
+  (def (corners-from direction)            ; three corners, at a third of a turn from each other
+    (let (x (nth direction 0)) (y (nth direction 1))
+      (for (way (set direction (tuple (- (+ x y)) x) (tuple y (- (+ x y)))))
+        (walk (tuple 0 0) way (- radius 1)))))
+  (state (at (point points))
+    (cond ((in? point (corners-from (tuple 1 0))) White)
+          ((in? point (corners-from (tuple -1 0))) Black)
+          (true empty)))
+  (state (reserve (player players)) start-reserve)
+  (state (lost (player players)) 0)        ; pieces that the enemy has captured
+  (turn-state (pushed?) false)
+
+  ; --- rows, each written as its two ends
+  (def (next-filled point direction)
+    (only (next (set (step direction point))) (and (in? next points) (not (empty? next)))))
+  (def (stretch point direction)           ; the unbroken line of pieces from here on
+    (close (here (set point)) (next-filled here direction)))
+  (def (four? start direction player)
+    (every (i (range row-size))
+      (let (point (walk start direction i))
+        (and (in? point points) (= (at point) player)))))
+  (def (rows player)
+    (for (start (only (point points) (not (empty? point)))) (axis axes)
+      (when (null? (next-filled start (- axis)))
+        (let (row (stretch start axis))
+          (when (some (point row) (four? point axis player)) row)))))
+  (def (crossing? all-rows)
+    (some (one all-rows) (another all-rows)
+      (and (!= one another) (not (null? (meet one another))))))
+  (def (ends row)                          ; the pieces with only one neighbour in the row
+    (only (point row) (= (size (meet (adj point) row)) 1)))
+
+  ; --- taking rows. Your own pieces return to your reserve.
+  (def (take player pieces)
+    (do (put (reserve player)
+          (+ (reserve player) (size (meet pieces (stones-on player)))))
+        (put (lost (other player))
+          (+ (lost (other player)) (size (meet pieces (stones-on (other player))))))
+        (put (at point) empty (point pieces))))
+  (def (stones-on player) (only (point points) (= (at point) player)))
+  (def (take-all player)                   ; if they cross, the player has to choose
+    (let (found (rows player))
+      (if (or (null? found) (crossing? found))
+          (do)
+          (take player (joined (row found) row)))))
+  (def settle                              ; the rows of the player who pushed come first
+    (do (take-all me)
+        (if (null? (rows me)) (take-all opp) (do))))
+
+  (def (push-line dot direction)           ; the dot's line, up to the first empty point
+    (close (here (set dot))
+      (only (next (set (step direction here)))
+        (and (in? next points) (or (= here dot) (not (empty? here)))))))
+  (def (open? line) (some (point (meet line points)) (empty? point)))
+  (def push
+    (pick (dot dots) (to (meet (adj dot) points))
+      (let (direction (- to dot))
+        (let (line (push-line dot direction))
+          (do (require (open? line))
+              (put (at (step direction here)) (if (= here dot) me (at here))
+                (here (only (here line) (or (= here dot) (not (empty? here))))))
+              (put (reserve me) (- (reserve me) 1))
+              (put (pushed?) true)
+              settle
+              (if (null? (rows me)) (do) (again)))))))
+  (def choose-row
+    (pick (one-end (joined (row (rows me)) (ends row)))
+          (other-end (joined (row (rows me)) (if (in? one-end (ends row)) (ends row) (set))))
+      (let (chosen (joined (row (rows me)) (if (= (ends row) (set one-end other-end)) row (set))))
+        (do (require (not (null? chosen)))
+            (take me chosen)
+            settle
+            (if (and (pushed?) (null? (rows me))) (do) (again))))))
+
+  (move (if (null? (rows me)) push choose-row))
+  (end (when (and (= (reserve turn) 0) (null? (rows turn))) (other turn))))

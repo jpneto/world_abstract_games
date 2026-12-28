@@ -1,0 +1,97 @@
+; Twixt
+;
+; Black joins the top and bottom rows, White the left and right columns, with pegs that
+; are linked a knight's move apart. Links never cross. In a turn you may first remove some
+; of your links: click the two pegs of each. Then place a peg, and then add links: use the
+; button Link-all, or click the pegs to link. Link-elsewhere joins two other pegs.
+(game twixt
+  (def board-size 24)
+  (board square (rect board-size board-size))
+  (def holes (minus sites (set (tuple 0 0) (tuple 0 (- board-size 1))
+                               (tuple (- board-size 1) 0)
+                               (tuple (- board-size 1) (- board-size 1)))))
+  (state (at (hole holes)) empty)          ; the IDE draws holes, because of this name
+  (state (links (hole holes)) (set))       ; the pegs at the other end of each link
+  (turn-state (new-peg) none)
+  (def (goals player)                      ; the border rows of each player
+    (if (= player Black)
+        (set (side 0) (side 2))
+        (set (side 1) (side 3))))
+  (def (borders player) (joined (row (goals player)) row))
+  (use connection)                         ; gives touches?
+  (use crossing)                           ; gives crosses?
+  (def knight-moves
+    (for (x (set -2 -1 1 2)) (y (set -2 -1 1 2))
+      (when (!= (* x x) (* y y)) (tuple x y))))
+  (def (around hole) (meet holes (for (jump knight-moves) (+ hole jump))))
+
+  ; --- links
+  (def (holes-between from to)             ; the six holes of the rectangle around a link
+    (for (x (range (min (nth from 0) (nth to 0)) (+ (max (nth from 0) (nth to 0)) 1)))
+         (y (range (min (nth from 1) (nth to 1)) (+ (max (nth from 1) (nth to 1)) 1)))
+      (tuple x y)))
+  ; Whatever crosses a link has an end in that rectangle, so it is enough to look there.
+  (def (crossed? from to owners)
+    (some (a (holes-between from to))
+      (and (in? (owner (at a)) owners)
+           (some (b (links a)) (crosses? from to a b)))))
+  (def (can-link from)                     ; my pegs that could be linked to this one
+    (only (to (minus (around from) (links from)))
+      (and (mine? to) (not (crossed? from to players)))))
+  (def (link from tos)
+    (do (put (links from) (union (links from) tos))
+        (put (links to) (union (links to) (set from)) (to tos))))
+  (def (unlink from to)
+    (do (put (links from) (minus (links from) (set to)))
+        (put (links to) (minus (links to) (set from)))))
+
+  ; --- before the peg
+  (def remove-link
+    (pick (from (stones me)) (to (links from))
+      (do (unlink from to) (again))))
+  (def place-peg
+    (pick (hole (minus empties (borders opp)))
+      (do (put (at hole) me)
+          (put (new-peg) hole)
+          go-on-linking)))
+  ; --- after the peg
+  (def open-pegs (only (peg (stones me)) (not (null? (can-link peg)))))
+  (def go-on-linking (if (null? open-pegs) (do) (again)))
+  (def link-peg
+    (pick (to (can-link (new-peg))) (do (link (new-peg) (set to)) go-on-linking)))
+  (def link-all
+    (named :link-all
+      (require (not (null? (can-link (new-peg)))))
+      (link (new-peg) (can-link (new-peg)))))
+  (def link-elsewhere
+    (named :link-elsewhere
+      (pick (from (minus open-pegs (set (new-peg))))
+            (to (minus (can-link from) (set (new-peg))))
+        (do (link from (set to)) go-on-linking))))
+
+  ; Whoever moves second may take over the first peg, at the mirrored hole.
+  (def (mirror hole) (tuple (nth hole 1) (nth hole 0)))
+  (use (swap mirror))                      ; gives with-swap
+  (move (if (= (new-peg) none)
+            (either (with-swap place-peg) remove-link)
+            (either link-peg link-all link-elsewhere (named :done))))
+
+  ; --- the end
+  (def (first-row player) (side (if (= player Black) 0 1)))
+  (def (last-row player) (side (if (= player Black) 2 3)))
+  (def (connected? player)
+    (touches? (last-row player)
+      (close (peg (meet (first-row player) (stones player))) (links peg))))
+  ; Could this player still connect if every empty hole were a peg of theirs? Only links
+  ; of the enemy stand in the way, since players may remove their own.
+  (def (can-connect? player)
+    (let (enemy (other player))
+      (let (usable (union (stones player) (minus empties (borders enemy))))
+        (touches? (last-row player)
+          (close (hole (meet (first-row player) usable))
+            (only (next (meet (around hole) usable))
+              (not (crossed? hole next (set enemy)))))))))
+  (end (cond ((connected? me) me)
+             ((= turn me) none)
+             ((null? (minus empties (borders me))) :draw)
+             ((not (or (can-connect? me) (can-connect? opp))) :draw))))

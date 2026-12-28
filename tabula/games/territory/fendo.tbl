@@ -1,0 +1,74 @@
+; Fendo
+;
+; Move a piece in a straight line, with at most one turn, or leave it where it is, and then
+; build a fence on a side of its square. Or add a new piece within such a move of one of
+; yours. A fenced-off area must hold exactly one piece, and belongs to its owner. The
+; game ends when there is no open area any more. Most squares win.
+(game fendo
+  (def squares-across 7)
+  (def pieces-each 7)
+  (first White)
+  (board square (rect (+ (* 2 squares-across) 1) (+ (* 2 squares-across) 1)))
+  ; Posts, lines and squares are all sites: a post has two even coordinates, a square two odd
+  ; ones, and a line one of each. The IDE draws the board so because of dots.
+  (def (odd-coordinates site) (+ (mod (nth site 0) 2) (mod (nth site 1) 2)))
+  (def dots (only (site sites) (= (odd-coordinates site) 0)))
+  (def lines (only (site sites) (= (odd-coordinates site) 1)))
+  (def squares (only (site sites) (= (odd-coordinates site) 2)))
+  (def (start-square player)
+    (tuple squares-across (if (= player White) 1 (- (* 2 squares-across) 1))))
+  (state (at (site (union lines squares)))
+    (cond ((= site (start-square White)) (piece White :man))
+          ((= site (start-square Black)) (piece Black :man))
+          ((< (size (adj site)) 4) :fence)                   ; the edge of the board
+          (true empty)))
+  (state (reserve (player players)) (- pieces-each 1))
+  (state (passes) 0)
+
+  ; --- the areas
+  (def (next-square direction square)      ; none if there is a fence
+    (when (empty? (step direction square)) (walk square direction 2)))
+  (def (open-neighbours square) (for (direction orth) (next-square direction square)))
+  (use (connection open-neighbours))       ; gives flood and regions
+  (def (area-of square) (flood square squares))
+  (def (pieces-in area) (size (only (square area) (not (empty? square)))))
+  (def open-area (joined (area (regions squares)) (when (> (pieces-in area) 1) area)))
+
+  ; --- the actions
+  (def (straight-on from direction)
+    (close (square (set from))
+      (only (next (set (next-square direction square))) (empty? next))))
+  (def (across direction) (only (other-way orth) (not (in? other-way (set direction (- direction))))))
+  (def (reach from)                        ; with at most one turn
+    (joined (direction orth) (square (straight-on from direction))
+      (union (set square)
+             (if (= square from)
+                 (set)
+                 (joined (turn-way (across direction)) (straight-on square turn-way))))))
+  (def my-pieces (meet (stones me) open-area))
+  (def (loose-end? line)                   ; it meets no other fence there, so it divides nothing
+    (some (post (meet (adj line) dots))
+      (every (next (adj post)) (or (= next line) (empty? next)))))
+  (def (areas-beside line) (for (square (meet (adj line) squares)) (area-of square)))
+  (def (fair? line)                        ; both areas have a piece, and one has only one
+    (or (loose-end? line)
+        (= (size (areas-beside line)) 1)
+        (and (every (area (areas-beside line)) (> (pieces-in area) 0))
+             (some (area (areas-beside line)) (= (pieces-in area) 1)))))
+  (def move-and-fence
+    (pick (from my-pieces) (to (reach from))
+          (line (only (line (adj to)) (empty? line)))
+      (do (if (= from to) (do) (shift from to))
+          (put (at line) :fence)
+          (require (fair? line)))))
+  (def add-piece
+    (do (require (> (reserve me) 0))
+        (place (piece me :man) (meet empties (joined (from my-pieces) (reach from))))
+        (put (reserve me) (- (reserve me) 1))))
+  (move
+    (orelse (do (either move-and-fence add-piece) (put (passes) 0))
+            (named :pass (put (passes) (+ (passes) 1)))))
+
+  (def (score player)                      ; the squares of the closed areas
+    (fold (sum 0) (square (minus (stones player) open-area)) (+ sum (size (area-of square)))))
+  (end (when (or (null? open-area) (= (passes) 2)) (higher (score Black) (score White)))))

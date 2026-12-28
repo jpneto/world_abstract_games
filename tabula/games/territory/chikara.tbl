@@ -1,0 +1,111 @@
+; Chikara
+;
+; Lay sticks between points, each one touching another of yours, and reach the other side: lay
+; a stick along the enemy's first line and you win. A closed loop of sticks is a stronghold,
+; and safe. Other enemy sticks that your new stick touches are captured, with all that is
+; linked to them, but your stick is lost as well. Sticks inside a stronghold may always be
+; moved, also in the same turn after you close a new one. When your reserve is empty you may
+; move any stick. If you cannot move, you lose.
+(game chikara
+  (def points-across 13)
+  (def points-up 10)
+  (def sticks-to-set-up 10)
+  (def sticks-in-reserve 16)
+  (board square (rect (- (* 2 points-across) 1) (- (* 2 points-up) 1)))
+  ; Points, lines and squares are all sites: a point has two even coordinates, a square two odd
+  ; ones, and a line one of each. The IDE draws the board so because of the name dots.
+  (def (odd? number) (= (mod number 2) 1))
+  (def dots (only (site sites) (not (or (odd? (nth site 0)) (odd? (nth site 1))))))
+  (def squares (only (site sites) (and (odd? (nth site 0)) (odd? (nth site 1)))))
+  (def lines (minus sites (union dots squares)))
+  (def (first-row player) (side (if (= player Black) 0 2)))         ; Black is at the top
+  (def (along-first-row player) (meet lines (first-row player)))
+  (def (at-first-row player)               ; along it, or with one end on it
+    (joined (point (meet dots (first-row player))) (adj point)))
+  (def (ends line) (meet (adj line) dots))
+  (def (around line) (minus (joined (point (ends line)) (adj point)) (set line)))
+
+  (state (at (line lines)) empty)
+  (state (to-set-up (player players)) sticks-to-set-up)
+  (state (reserve (player players)) sticks-in-reserve)
+  (state (across?) false)                  ; has the last stick reached the other side?
+  (turn-state (bonus) (set))               ; sticks in a new stronghold that may still be moved
+  (turn-state (moved) (set))               ; sticks laid in this turn
+
+  ; --- areas closed off by the sticks of one player
+  (def (beyond square direction player)    ; the next square, unless there is a stick between
+    (when (!= (at (step direction square)) player) (+ square direction direction)))
+  (def (open-ways square player) (for (direction orth) (beyond square direction player)))
+  (def (closed-off player)
+    (minus squares
+      (close (square (only (square squares) (not (null? (minus (open-ways square player) squares)))))
+        (meet squares (open-ways square player)))))
+  (def (areas player)
+    (for (square (closed-off player)) (close (next (set square)) (open-ways next player))))
+  (def (sides-of line) (meet (adj line) squares))
+  (def (stronghold player)                 ; the sticks at the edge of a closed area
+    (let (areas-now (areas player))
+      (only (line (stones player))
+        (some (area areas-now)
+          (let (inner (meet (sides-of line) area)) (and (not (null? inner)) (< (size inner) 2)))))))
+  (def (inside player)                     ; the sticks with closed areas on both sides
+    (let (closed (closed-off player))
+      (only (line (stones player)) (= (size (meet (sides-of line) closed)) 2))))
+
+  ; --- one stick
+  (def (places without)                    ; where a stick touches another one of mine
+    (only (line empties)
+      (some (next (around line)) (and (mine? next) (!= next without)))))
+  (def loose (minus (stones opp) (stronghold opp)))
+  (def (captures line)                     ; the enemy sticks that a stick on this line takes
+    (close (stick (meet (around line) loose)) (meet (around stick) loose)))
+  (def my-areas (areas me))
+  (def my-stronghold (stronghold me))
+  (def (linked-at-both-ends? line)
+    (every (point (ends line)) (some (next (adj point)) (and (!= next line) (mine? next)))))
+  (def (lay from to)                       ; from is none if the stick comes from the reserve
+    (let (captured (captures to)) (areas-before my-areas)
+         (opens? (in? from my-stronghold))
+      (do (if (= from none)
+              (put (reserve me) (- (reserve me) 1))
+              (do (put (at from) empty) (put (bonus) (minus (bonus) (set from)))))
+          (put (at to) me)
+          (put (across?) (in? to (along-first-row opp)))
+          (put (moved) (union (moved) (set to)))
+          (if (null? captured)
+              (if (not (or opens? (linked-at-both-ends? to)))      ; then no area can change
+                  (do)
+                  (let (new-squares (joined (area (minus my-areas areas-before)) area))
+                    (put (bonus)
+                      (union (bonus)
+                        (minus (only (stick (inside me))
+                                 (not (null? (meet (sides-of stick) new-squares))))
+                               (moved))))))
+              (clear (union captured (set to))))
+          (if (or (across?) (null? (bonus))) (do) (again)))))
+
+  ; --- the turn
+  (def set-up
+    (pick (line (meet empties (at-first-row me)))
+      (do (put (at line) me)
+          (put (to-set-up me) (- (to-set-up me) 1))
+          (if (> (to-set-up me) 0) (again) (do)))))
+  (def movable
+    (cond ((not (null? (bonus))) (bonus))
+          ((= (reserve me) 0) (stones me))
+          (true (inside me))))
+  (def move-stick (pick (from movable) (to (places from)) (lay from to)))
+  (def new-stick
+    (pick (line (if (> (reserve me) 0) (places none) (set))) (lay none line)))
+  (move
+    (cond ((> (to-set-up me) 0) set-up)
+          ((null? (bonus)) (either new-stick move-stick))
+          (true (either move-stick (named :done)))))
+  (def (can-move? player)
+    (as player
+      (or (and (> (reserve me) 0) (not (null? (places none))))
+          (some (from movable) (not (null? (places from)))))))
+  (end (cond ((across?) me)
+             ((> (to-set-up White) 0) none)
+             ((= turn me) none)
+             ((not (can-move? opp)) me))))

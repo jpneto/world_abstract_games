@@ -1,0 +1,51 @@
+; Symple
+;
+; Either start a new group, or let every group you have grow by one stone. At the end
+; you have a point for each stone, minus a penalty for each separate group.
+(game symple
+  (def board-size 13)                      ; odd, and
+  (def penalty 6)                          ; even: then there are no ties
+  (first White)
+  (board square (rect board-size board-size))
+  (use connection)                         ; gives groups, regions and touches?
+  (state (at (point sites)) empty)
+  (turn-state (new-stones) (set))          ; placed so far while my groups grow
+  (state (grown-before) false)             ; has anyone ever grown?
+  (turn-state (extra-stone) false)         ; may Black still place a stone this time?
+
+  ; A group may grow once a turn. One stone can make several groups grow. Two new
+  ; stones may touch each other, but not a group that has already grown.
+  (def old-stones (minus (stones me) (new-stones)))
+  (def (growing-points old-groups)
+    (let (waiting                          ; stones of the groups that have not grown yet
+           (joined (group old-groups)
+             (if (some (stone group) (touches? (adj stone) (new-stones))) (set) group)))
+      (only (point (joined (stone waiting) (adj stone)))
+        (and (empty? point)
+             (null? (minus (meet (adj point) old-stones) waiting))))))
+
+  (def grow
+    (let (old-groups (regions old-stones))
+      (pick (point (growing-points old-groups))
+        (do (put (at point) me)
+            (put (new-stones) (union (new-stones) (set point)))
+            (if (null? (growing-points old-groups))
+                finish-growing
+                (again))))))               ; go on until no group can grow
+  ; To make up for moving second, Black may add a stone after growing, but only if
+  ; nobody had grown before.
+  (def finish-growing
+    (do (if (and (= me Black) (not (grown-before)))
+            (do (put (extra-stone) true) (again))
+            (do))
+        (put (grown-before) true)))
+  (def start-group
+    (place me (only (point empties)
+                (not (some (next (adj point)) (mine? next))))))
+  (move (cond ((extra-stone) (either start-group (named :done)))
+              ((null? (new-stones)) (either grow start-group))
+              (true grow)))
+
+  (def (score player)
+    (- (size (stones player)) (* penalty (size (groups player)))))
+  (end (when (null? empties) (higher (score Black) (score White)))))

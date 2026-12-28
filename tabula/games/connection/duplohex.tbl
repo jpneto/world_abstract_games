@@ -1,0 +1,49 @@
+; DuploHex
+;
+; Hex with discs and rings. A cell holds a disc, a ring, or a disc inside a ring, of any
+; colours. In a turn you use one disc and one ring, in the order that you like: put it on an empty
+; cell, or move one that is alone into a loose ring next to it, or around a loose disc. Connect
+; your two sides with discs only or with rings only. The first turn is a single piece.
+(game duplohex
+  (def board-size 7)                       ; or 6, 9, 11, 19
+  (first White)
+  (board hex (rhombus board-size))
+  (use connection)                         ; gives regions and touches?
+  (state (at (cell sites)) empty)          ; the discs
+  (state (ring (cell sites)) none)
+  (turn-state (used) none)                 ; the kind of the first action in this turn
+  (def (goals player)
+    (if (= player Black) (set (side 0) (side 2)) (set (side 1) (side 3))))
+  (def (disc? cell) (not (empty? cell)))
+  (def (ringed? cell) (!= (ring cell) none))
+  (def bare (only (cell sites) (not (or (disc? cell) (ringed? cell)))))
+  (def loose-discs (only (cell sites) (and (disc? cell) (not (ringed? cell)))))
+  (def loose-rings (only (cell sites) (and (ringed? cell) (not (disc? cell)))))
+  (def my-discs (only (cell loose-discs) (mine? cell)))
+  (def my-rings (only (cell loose-rings) (= (owner (ring cell)) me)))
+  (def (use-disc)
+    (orelse (either (place me bare)
+                    (pick (from my-discs) (to (meet (adj from) loose-rings)) (shift from to)))
+            (place me loose-rings)))       ; anywhere, if nothing else is possible
+  (def (add-ring cells) (pick (cell cells) (put (ring cell) (piece me :ring))))
+  (def (use-ring)
+    (orelse (either (add-ring bare)
+                    (pick (from my-rings) (to (meet (adj from) loose-discs))
+                      (do (put (ring to) (ring from)) (put (ring from) none))))
+            (add-ring loose-discs)))
+  (def (possible? kind)
+    (if (= kind :disc) (or (not (null? bare)) (not (null? loose-rings)))
+                       (or (not (null? bare)) (not (null? loose-discs)))))
+  (def (use-one kind) (if (= kind :disc) (use-disc) (use-ring)))
+  (def ring-cells (only (cell sites) (= (owner (ring cell)) me)))
+  (def linked?
+    (some (cells (set (stones me) ring-cells)) (chain (regions cells))
+      (every (goal (goals me)) (touches? chain goal))))
+  (move
+    (pick (kind (minus (set :disc :ring) (set (used))))
+      (let (other-kind (if (= kind :disc) :ring :disc))
+        (do (use-one kind)
+            (if (or (= ply 0) (!= (used) none) linked? (not (possible? other-kind)))
+                (do)
+                (do (put (used) kind) (again)))))))
+  (end (when linked? me)))

@@ -1,0 +1,43 @@
+; Linage
+;
+; All stones are alike and split the board into regions. Black, called Vertical, owns
+; the regions where no three empty points lie side by side in a row. White, called
+; Horizontal, owns those without three in a column. Each point of a region counts one.
+(game linage
+  (def board-size 11)
+  (def komi 4.5)                           ; for White: 3.5 on 13 and 15, 2.5 on 19
+  (board square (rect board-size board-size))
+  (use connection)                         ; gives regions
+  (state (at (point sites)) empty)
+  (state (passes) 0)
+
+  (def (has-line? region direction)        ; three empty points in this direction?
+    (some (point region)
+      (and (in? (walk point direction 1) region) (in? (walk point direction 2) region))))
+  (def (owned-by? player region)
+    (not (has-line? region (if (= player Black) east north))))
+  (def (free? region) (and (has-line? region east) (has-line? region north)))
+
+  ; Stones go into free regions, and every region must keep at least one line. A stone
+  ; can only cut off the parts beside it, and most of them have a line close by.
+  (def (on-line? point region)
+    (some (direction (set east north))
+      (some (before (range 3))
+        (let (start (walk point (- direction) before))
+          (every (index (range 3)) (in? (walk start direction index) region))))))
+  (def (keeps-lines? region point)
+    (let (others (minus region (set point)))
+      (every (next (meet (adj point) region))
+        (or (on-line? next others)
+            (let (part (flood next others))
+              (or (has-line? part east) (has-line? part north)))))))
+  (def playable
+    (joined (region (regions empties))
+      (when (free? region) (only (point region) (keeps-lines? region point)))))
+  (move (either (do (place :stone playable) (put (passes) 0))
+                (named :pass (put (passes) (+ (passes) 1)))))
+
+  (def (points-of player)
+    (size (joined (region (regions empties)) (when (owned-by? player region) region))))
+  (end (when (or (= (passes) 2) (null? playable))
+         (higher (points-of Black) (+ (points-of White) komi)))))

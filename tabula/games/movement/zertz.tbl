@@ -1,0 +1,93 @@
+; Zertz
+;
+; Both players use the same marbles: six white, eight grey and ten black. Place one on a
+; free ring and then take away a free ring from the edge. If you can capture you must: jump
+; over marbles as in checkers, for as long as the same marble can go on. Rings that are cut
+; off and full of marbles are yours. Three marbles of each colour win, or four white, five
+; grey or six black.
+(game zertz
+  (def side-length 4)
+  (def colours (set :white :grey :black))
+  (def (supply colour) (cond ((= colour :white) 6) ((= colour :grey) 8) (true 10)))
+  (def (enough colour) (cond ((= colour :white) 4) ((= colour :grey) 5) (true 6)))
+  (def enough-of-each 3)
+  (board hex (hexagon side-length))
+  (use connection)                         ; gives regions
+  (state (at (ring sites)) empty)
+  (state (ground (ring sites)) :tile)      ; empty once the ring is gone
+  (state (pool (colour colours)) (supply colour))
+  (state (captured (player players) (colour colours)) 0)
+  (turn-state (jumper) none)               ; the marble that is capturing
+  (turn-state (placed?) false)
+
+  (def rings (only (ring sites) (= (ground ring) :tile)))
+  (def vacant (only (ring rings) (empty? ring)))
+  (def marbles (minus rings vacant))
+  (def (capture-marbles where)             ; count them, and then clear them
+    (do (put (captured me colour)
+          (+ (captured me colour) (size (only (ring where) (= (at ring) colour))))
+          (colour colours))
+        (clear where)))
+
+  ; --- capturing
+  (def (landings from)
+    (for (direction orth)
+      (when (in? (step direction from) marbles)
+        (let (to (walk from direction 2)) (when (in? to vacant) to)))))
+  (def (middle a b)
+    (tuple (quot (+ (nth a 0) (nth b 0)) 2) (quot (+ (nth a 1) (nth b 1)) 2)))
+  (def jump
+    (pick (to (landings (jumper)))
+      (do (capture-marbles (set (middle (jumper) to)))
+          (shift (jumper) to)
+          (put (jumper) to))))
+  (def capture
+    (pick (from (only (ring marbles) (not (null? (landings ring)))))
+      (do (put (jumper) from) jump (exhaust jump))))
+
+  ; --- placing. A ring can slide out if two open places beside it lie next to each other.
+  (def (next-direction direction)          ; one sixth of a turn
+    (tuple (- (nth direction 1)) (+ (nth direction 0) (nth direction 1))))
+  (def (open? ring direction) (not (in? (step direction ring) rings)))
+  (def removable
+    (only (ring vacant)
+      (some (direction orth)
+        (and (open? ring direction) (open? ring (next-direction direction))))))
+  (def claim                               ; parts of the board without a vacant ring
+    (let (full (joined (part (regions rings))
+                 (if (null? (meet part vacant)) part (set))))
+      (do (capture-marbles full)
+          (put (ground ring) empty (ring full)))))
+  (def pool-empty? (every (colour colours) (= (pool colour) 0)))
+  (def (take-marble colour)                ; from the pool, or else from your own captures
+    (if pool-empty?
+        (do (require (> (captured me colour) 0))
+            (put (captured me colour) (- (captured me colour) 1)))
+        (do (require (> (pool colour) 0))
+            (put (pool colour) (- (pool colour) 1)))))
+  (def place-marble
+    (pick (to vacant) (colour colours)
+      (do (take-marble colour)
+          (put (at to) colour)
+          (if (null? removable)
+              claim
+              (do (put (placed?) true) (again))))))
+  (def remove-ring
+    (pick (ring removable) (do (put (ground ring) empty) claim)))
+
+  (move (if (placed?)
+            remove-ring
+            (orelse capture (orelse place-marble pass))))
+
+  ; --- the end
+  (def (winner? player)
+    (or (some (colour colours) (>= (captured player colour) (enough colour)))
+        (every (colour colours) (>= (captured player colour) enough-of-each))))
+  (def times-before                        ; same position, same player to move
+    (fold (count 0) (p past)
+      (if (and (= turn (under p turn)) (= at (under p at)) (= ground (under p ground))
+               (= captured (under p captured)))
+          (+ count 1)
+          count)))
+  (end (cond ((or (winner? me) (null? rings)) me)
+             ((and pool-empty? (not (placed?)) (>= times-before 2)) :draw))))

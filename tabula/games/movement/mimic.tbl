@@ -1,0 +1,48 @@
+; Mimic
+;
+; Reach the far row first. A piece that sees two or more enemies along the rows and
+; columns is frozen. If it sees one, that enemy copies its move, seen from the other
+; side: it may land on top of other pieces, or fall off the board.
+(game mimic
+  (def board-size 10)
+  (board square (rect board-size board-size))
+  (def levels (range (* 2 (- board-size 2))))                 ; room for every piece
+  (state (at (square sites) (level levels))
+    (let (column (nth square 0)) (row (nth square 1))
+      (cond ((or (> level 0) (in? column (set 0 (- board-size 1)))) empty)
+            ((= row 1) Black)
+            ((= row (- board-size 2)) White)
+            (true empty))))
+
+  ; Only the top piece of a stack can move, copy or be seen.
+  (def (height square) (size (only (level levels) (!= (at square level) empty))))
+  (def (vacant? square) (= (at square 0) empty))
+  (def (top square) (if (vacant? square) empty (at square (- (height square) 1))))
+  (def (tops player) (only (square sites) (= (top square) player)))
+  (def (gaps square direction)             ; the vacant squares before the next piece
+    (close (here (set square)) (only (next (set (step direction here))) (vacant? next))))
+  (def (seen-enemies square)
+    (joined (direction orth)
+      (only (next (for (here (gaps square direction)) (step direction here)))
+        (= (top next) opp))))
+  (def (steps-from square)
+    (only (to (for (direction (union orth diag)) (step direction square))) (vacant? to)))
+
+  (def (step-all pieces player direction)  ; one piece, or none; off the board it is gone
+    (do (put (at piece (- (height piece) 1)) empty (piece pieces))
+        (put (at to (height to)) player
+          (to (for (piece pieces) (step direction piece))))))
+  (def (goal-row player) (side (if (= player Black) 0 2)))
+  (def new-position?                       ; not the one after my own last turn
+    (or (= ply 0) (!= at (under (nth past (- ply 1)) at))))
+  (move
+    (pick (from (tops me))
+          (to (if (> (size (seen-enemies from)) 1) (set) (steps-from from)))
+      (let (copycats (seen-enemies from)) (direction (- to from))
+        (do (step-all (set from) me direction)
+            (if (in? to (goal-row me)) (do) (step-all copycats opp (- direction)))
+            (require new-position?)))))
+  (def (arrived? player) (some (square (goal-row player)) (= (top square) player)))
+  (end (cond ((arrived? me) me)
+             ((arrived? opp) opp)
+             ((stuck? opp) me))))

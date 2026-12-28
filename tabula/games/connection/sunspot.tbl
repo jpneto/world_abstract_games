@@ -1,0 +1,43 @@
+; Sunspot
+;
+; Close a loop of your stones around at least one cell. Place a stone; then you may flip
+; an enemy stone that cannot see the edge of the board, if its group has stones that
+; can. If the flip joins your own edge stones, one set of those changes sides.
+(game sunspot
+  (def side-length 7)
+  (board hex (hexagon side-length))
+  (use connection)                         ; gives groups, group, flood, rim and touches?
+  (def (same cell) cell)
+  (use (swap same))                        ; gives with-swap: a first stone changes colour
+  (state (at (cell sites)) empty)
+  (turn-state (placed?) false)             ; has this turn's stone been placed?
+
+  (def (sees-edge? cell)                   ; along a line of empty cells
+    (or (in? cell rim)
+        (some (direction orth) (touches? (slide cell direction) rim))))
+  (def (edge-stones cells) (only (cell cells) (sees-edge? cell)))
+  (def flippable
+    (joined (enemy (groups opp))
+      (let (at-edge (edge-stones enemy))
+        (if (null? at-edge) (set) (minus enemy at-edge)))))
+  (def flip                                ; then click a stone of the set to give back
+    (pick (stone flippable)
+      (do (put (at stone) me)
+          (let (at-edge (edge-stones (group stone)))
+            (if (null? at-edge)
+                (do)
+                (pick (one at-edge)
+                  (put (at given) opp (given (flood one at-edge)))))))))
+  (def place-stone
+    (do (place me empties)
+        (if (or (null? flippable) (loop? me)) (do) (do (put (placed?) true) (again)))))
+  (move (cond ((placed?) (either flip (named :done)))
+              ((null? empties) flip)
+              (true (with-swap place-stone))))
+
+  (def (loop? player)                      ; is some cell cut off from the rim?
+    (let (open (minus sites (stones player)))
+      (< (size (close (here (meet rim open)) (meet (adj here) open))) (size open))))
+  (end (cond ((loop? me) me)
+             ((loop? opp) opp)
+             ((and (null? empties) (stuck? turn)) :draw))))

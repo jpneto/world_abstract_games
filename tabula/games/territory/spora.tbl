@@ -1,0 +1,108 @@
+; Spora
+;
+; Drop one to four pieces as a stack, then you may sow another stack along a path. A
+; group needs an empty path to another group of its colour, or it dies. While sowing you
+; capture a stack if you still hold twice as many pieces. To sow, click a stack, choose
+; how many pieces, and then click the path.
+(game spora
+  (def board-size 9)                       ; or 13, 15, 19, 25
+  (def pieces-each 48)                     ;    99, 132, 211, 365
+  (def tallest 4)
+  (def komi 3.5)
+  (board square (rect board-size board-size))
+  (use connection)                         ; gives groups, regions and touches?
+  (use territory)                          ; gives area
+  (state (at (point sites)) empty)
+  (state (height (point sites)) 0)
+  (state (reserve (player players)) pieces-each)
+  (state (split (player players)) false)   ; has this player ever had two groups?
+  (state (passes) 0)
+  ; During a turn:
+  (turn-state (dropped) none)              ; where, or :nothing if no drop was possible
+  (turn-state (closed) (set))              ; points that a capture emptied in this turn
+  (turn-state (source) none)               ; the stack to sow
+  (turn-state (in-hand) 0)                 ; pieces still to be sown
+  (turn-state (hand-at) none)              ; the last point sown,
+  (turn-state (path) (set))                ; and all of them
+
+  ; --- dead groups
+  (def shores                              ; the stacks around each empty region
+    (for (region (regions empties))
+      (for (point region) (next (adj point)) (when (not (empty? next)) next))))
+  (def (living? player own-group)
+    (some (shore shores)
+      (and (touches? shore own-group)
+           (not (null? (minus (meet shore (stones player)) own-group))))))
+  (def (dead-stacks player)                ; a player's only group so far cannot be dead
+    (if (split player)
+        (joined (own-group (groups player))
+          (if (living? player own-group) (set) own-group))
+        (set)))
+  (def (remove-dead player)
+    (let (dead (dead-stacks player))
+      (do (put (closed) (union (closed) dead))
+          (put (height stack) 0 (stack dead))
+          (clear dead))))
+  (def settle
+    (do (put (split player) (or (split player) (> (size (groups player)) 1)) (player players))
+        (remove-dead opp)
+        (remove-dead me)))
+
+  ; --- dropping: click a point, then choose how many pieces
+  (def last-drops? (= (reserve opp) 0))    ; then I just drop what I have left
+  (def drop
+    (pick (point (only (point sites) (and (not (theirs? point)) (< (height point) tallest))))
+      (let (before (height point))
+        (do (put (at point) me)
+            (if (= before 0) settle (do))
+            (require (mine? point))
+            (pick (pieces (range 1 (+ (min (reserve me) (- tallest before)) 1)))
+              (do (put (height point) (+ before pieces))
+                  (put (reserve me) (- (reserve me) pieces))))
+            (if last-drops?
+                (do (put (closed) (set)) (if (= (reserve me) 0) (do) (again)))
+                (do (put (dropped) point) (again)))))))
+  (def no-drop
+    (named :no-drop
+      (if last-drops? (put (passes) 2) (do (put (dropped) :nothing) (again)))))
+
+  ; --- sowing
+  (def choose-stack
+    (pick (from (minus (stones me) (set (dropped)))) (pieces (range 1 (+ (height from) 1)))
+      (do (put (source) from) (put (in-hand) pieces) (again))))
+  (def (open? point)
+    (and (not (in? point (union (closed) (path))))
+         (or (!= point (source)) (= (size (path)) 3))         ; four pieces may go in a circle
+         (if (mine? point)
+             (< (height point) tallest)
+             (>= (in-hand) (* 2 (height point))))))
+  (def lay-piece
+    (pick (point (only (point (adj (hand-at))) (open? point)))
+      (do (require (> (in-hand) 0))
+          (put (in-hand) (- (in-hand) 1))
+          (put (hand-at) point)
+          (put (path) (union (path) (set point)))
+          (if (mine? point)
+              (put (height point) (+ (height point) 1))
+              (do (put (at point) me) (put (height point) 1) settle)))))
+  (def lift
+    (let (left (- (height (source)) (in-hand)))
+      (do (put (height (source)) left)
+          (if (= left 0) (put (at (source)) empty) (do))
+          (put (hand-at) (source)))))
+  (def sow (do lift (repeat lay-piece) (require (= (in-hand) 0))))
+
+  (def stop                                ; without a drop, this is a pass
+    (named :done
+      (put (passes) (if (= (dropped) :nothing) (+ (passes) 1) 0))))
+  (move (cond ((!= (source) none) (either (do sow (put (passes) 0)) stop))
+              ((!= (dropped) none) (either choose-stack stop))
+              (true (orelse drop no-drop))))
+
+  (def (wiped-out? player)
+    (and (null? (stones player)) (< (reserve player) pieces-each)))
+  (def score-white (+ (area White) komi))  ; stacks and surrounded points
+  (end (cond ((wiped-out? opp) me)
+             ((wiped-out? me) opp)
+             ((or (= (passes) 2) (and (= (reserve me) 0) (= (reserve opp) 0)))
+              (higher (area Black) score-white)))))

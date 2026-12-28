@@ -1,0 +1,259 @@
+; Palanquée
+;
+; Plants grow from seeds. A plant is a group with at least one seed, and it may do one thing
+; in each turn for every seed that it has: grow by a sprout or a seed on a cell next to it,
+; move or remove one of its sprouts, or take back a seed if it has more than one. A seed may
+; also be sown anywhere. Sprouts without a seed are lost.
+;
+; The top and bottom of the board are joined, and the left and right edges are walls. A line of
+; enemy pieces between two of yours, or between yours and a wall, is captured. A column
+; without two empty cells side by side is cleared.
+;
+; A sprout with six sprouts of its own around it can jump up to five steps and live on an enemy
+; plant as a parasite, which has one action of its own in each turn. A triangle of ten sprouts
+; gives an extra action in the next turn, as long as it stays whole. Whoever has nothing left
+; has lost.
+(module (tube columns rows)                ; hexagons; the top and bottom are joined
+  (def sites (for (x (range columns)) (y (range rows)) (tuple x y)))
+  (def orth (range 6))                     ; up, then clockwise by a sixth of a turn
+  (def diag (set))
+  (def (step direction site)
+    (let (x (nth site 0)) (y (nth site 1)) (up (mod (nth site 0) 2))
+      (let (to (tuple (+ x (nth (tuple 0 1 1 0 -1 -1) direction))
+                      (mod (+ y (nth (tuple 1 up (- up 1) -1 (- up 1) up) direction)) rows)))
+        (when (in? to sites) to))))
+  (def edge-count 2)
+  (def (side i) (only (site sites) (= (nth site 0) (if (= i 0) (- columns 1) 0))))
+  (def (outline site)
+    (let (x (* 0.8660254 (nth site 0))) (y (+ (nth site 1) (* 0.5 (mod (nth site 0) 2))))
+      (tuple (tuple (+ x 0.57735) y) (tuple (+ x 0.288675) (+ y 0.5))
+             (tuple (- x 0.288675) (+ y 0.5)) (tuple (- x 0.57735) y)
+             (tuple (- x 0.288675) (- y 0.5)) (tuple (+ x 0.288675) (- y 0.5))))))
+(game palanquee
+  (def columns 19)
+  (def rows 16)
+  (def sprouts-each 50)
+  (def seeds-each 3)
+  (def longest-jump 5)
+  (def quiet-start 3)                      ; so many turns each must stay apart from the enemy
+  (use (tube columns rows))
+  (use connection)                         ; gives group, groups and touches?
+  (state (at (cell sites)) empty)          ; a sprout is just the colour of its owner
+  (state (reserve (player players)) seeds-each)
+  (state (turns-played (player players)) 0)
+  (state (single-capture) none)            ; the player, the captured cell and the capturing one
+  (state (passes) 0)
+  ; What a player may still do in this turn. Every seed, parasite and triangle is a source of
+  ; one action: (name cells triangle). Often more than one source could have paid for an
+  ; action, so (spent) has all the possible sets of sources that are used up.
+  (turn-state (sources-left) none)         ; none before the first action
+  (turn-state (spent) (set (set)))
+  (turn-state (sown?) false)               ; one seed in a turn
+  (turn-state (launched) (set))            ; the sources of a plant that has sent a parasite
+
+  (def (seed? cell) (= (at cell) (piece me :seed)))
+  (def (sprout? cell) (= (at cell) me))
+  (def my-groups (groups me))
+  (def (seeds-in area) (only (cell area) (seed? cell)))
+  (def (plant? area) (not (null? (seeds-in area))))
+  (def parasites (joined (area my-groups) (if (plant? area) (set) area)))
+  (def all-parasites (union parasites (as opp parasites)))
+  (def (enemy-near? cell) (some (next (adj cell)) (theirs? next)))
+  (def (within cell steps)
+    (fold (area (set cell)) (i (range steps)) (union area (joined (next area) (adj next)))))
+
+  ; --- the sources at the start of a turn
+  (def (button? cell)                      ; a sprout with six sprouts around it
+    (and (sprout? cell) (= (size (only (next (adj cell)) (sprout? next))) 6)))
+  (def (triangle centre turned)            ; a button and three corners, or none
+    (let (corners-of-it (for (i (range 3))
+                          (let (way (+ turned (* 2 i)))
+                            (step (mod (+ way 1) 6) (step way centre)))))
+      (when (= (size (only (cell corners-of-it) (sprout? cell))) 3)
+        (union (set centre) (union (adj centre) corners-of-it)))))
+  (def (triangles area)                    ; at most two, without a common sprout
+    (fold (found (set)) (centre (only (cell area) (button? cell))) (turned (range 2))
+      (let (new (triangle centre turned))
+        (if (or (= new none) (= (size found) 2) (some (old found) (touching-sets? old new)))
+            found
+            (union found (set new))))))
+  (def (touching-sets? a b) (not (null? (meet a b))))
+  (def start-sources
+    (let (sources
+           (union (for (cell sites) (when (seed? cell) (tuple (tuple :seed cell) (set cell) (set))))
+             (joined (area my-groups)
+               (union (if (plant? area) (set) (set (tuple (tuple :parasite (min area)) area (set))))
+                      (for (leaf (triangles area))
+                        (if (plant? area)
+                            (tuple (tuple :leaf (min leaf)) (seeds-in area) leaf)
+                            (tuple (tuple :parasite-leaf (min leaf)) area leaf)))))))
+      (if (and (null? sources) (> (reserve me) 0))
+          (set (tuple (tuple :first-seed 0) (set) (set)))
+          sources)))
+  (def sources (if (= (sources-left) none) start-sources (sources-left)))
+  (def (kind-of source) (nth (nth source 0) 0))
+  (def (moves-along? source) (in? (kind-of source) (set :parasite :parasite-leaf)))
+
+  ; --- paying for an action
+  (def (payers area)                       ; the names of the sources that this group can use
+    (for (source sources)
+      (when (and (some (cell (meet (nth source 1) area)) (or (moves-along? source) (seed? cell)))
+                 (not (and (= (kind-of source) :parasite) (plant? area))))
+        (nth source 0))))
+  (def (only-seeds names) (only (name names) (in? (nth name 0) (set :seed :first-seed))))
+  (def (spent-after names)
+    (for (used (spent)) (name (minus names used)) (union used (set name))))
+  (def something-left?
+    (some (used (spent)) (source sources) (not (in? (nth source 0) used))))
+
+  ; --- what follows from a piece on a cell
+  (def (captures cell)                     ; lines of enemies closed by a piece of mine or the wall
+    (joined (way orth)
+      (let (line (close (each (meet (set (step way cell)) (stones opp)))
+                   (meet (set (step way each)) (stones opp))))
+        (if (every (each line) (or (= (step way each) none) (not (empty? (step way each)))))
+            line
+            (set)))))
+  (def (against-wall? cell taken)
+    (some (way orth) (and (= (step way cell) taken) (= (step way taken) none))))
+  (def (line-end cell way)                 ; what is behind the line of my pieces from here
+    (let (line (close (each (set cell)) (meet (set (step way each)) (stones me))))
+      (let (behind (the (for (each line)
+                          (let (next (step way each))
+                            (cond ((= next none) :wall) ((in? next line) none)
+                                  ((empty? next) :open) (true :enemy))))))
+        (if (= behind none) :open behind))))
+  (def (in-danger? cell)
+    (some (way (range 3))
+      (let (line-ends (set (line-end cell way) (line-end cell (+ way 3))))
+        (and (in? :enemy line-ends) (not (in? :open line-ends))))))
+  (def full-columns
+    (joined (x (range columns))
+      (if (some (y (range rows))
+            (and (empty? (tuple x y)) (empty? (tuple x (mod (+ y 1) rows)))))
+          (set)
+          (for (y (range rows)) (when (not (empty? (tuple x y))) (tuple x y))))))
+  (def (lost-of player guests)             ; without a seed, and not a parasite on an enemy
+    (as player
+      (joined (area my-groups)
+        (if (or (plant? area)
+                (and (touches? area guests) (some (cell area) (enemy-near? cell))))
+            (set)
+            area))))
+  (def (remove-lost guests)
+    (exhaust
+      (let (lost (union (lost-of me guests) (lost-of opp guests)))
+        (do (require (not (null? lost))) (clear lost)))))
+  (def (settle cell guests)                ; after a new piece on a cell
+    (let (taken (captures cell))
+      (do (require (not (and (= (size taken) 1) (= (single-capture) (tuple opp cell (min taken))))))
+          (if (and (= (size taken) 1) (not (against-wall? cell (min taken))))
+              (put (single-capture) (tuple me (min taken) cell))
+              (do))
+          (clear taken)
+          (clear full-columns)
+          (remove-lost guests)
+          (require (not (and (mine? cell) (in-danger? cell)))))))
+  (def (far-enough? cell)
+    (or (>= (turns-played me) quiet-start)
+        (every (near (within cell 2)) (not (theirs? near)))))
+
+  ; --- one action: names are the sources that can pay for it, a the change on the board.
+  ; A sprout may go from one cell to another, and then the cells of a parasite follow it.
+  (macro (act names from to a)
+    (let (spent-now (spent-after names)) (sources-now sources)
+      (do (require (not (null? spent-now)))
+          a
+          (let (whole (only (source sources-now) (every (cell (nth source 2)) (sprout? cell))))
+            (do (put (sources-left)
+                  (for (source whole)
+                    (if (moves-along? source)
+                        (tuple (nth source 0)
+                          (for (cell (nth source 1))
+                            (let (now (if (= cell from) to cell))
+                              (when (and (!= now none) (sprout? now)) now)))
+                          (nth source 2))
+                        source)))
+                (put (spent)
+                  (only (used spent-now)
+                    (null? (minus used (for (source whole) (nth source 0))))))))
+          (require (not (null? (spent)))))))
+  (def free-sprouts? (< (size (only (cell sites) (sprout? cell))) sprouts-each))
+  (def (names-around cell)
+    (joined (area (for (next (adj cell)) (when (mine? next) (group next)))) (payers area)))
+  (def grow
+    (pick (cell (only (cell empties) (and free-sprouts? (some (next (adj cell)) (mine? next))
+                                          (far-enough? cell))))
+      (named :sprout
+        (let (guests all-parasites)
+          (act (names-around cell) none none
+            (do (put (at cell) me) (settle cell guests)))))))
+  (def sow
+    (do (require (and (> (reserve me) 0) (not (sown?))))
+        (pick (cell (only (cell empties) (far-enough? cell)))
+          (named :seed
+            (let (guests all-parasites)
+              (act (only-seeds (for (source sources) (nth source 0))) none none
+                (do (put (at cell) (piece me :seed))
+                    (put (reserve me) (- (reserve me) 1))
+                    (put (sown?) true)
+                    (settle cell guests))))))))
+  (def my-sprouts (only (cell (stones me)) (sprout? cell)))
+  (def (new-places from)                   ; a parasite of one sprout moves along the enemy
+    (let (others (minus (group from) (set from)))
+      (if (null? others)
+          (only (cell (meet (adj from) empties)) (enemy-near? cell))
+          (meet empties (joined (cell others) (adj cell))))))
+  (def move-sprout
+    (pick (from my-sprouts) (to (only (cell (new-places from)) (far-enough? cell)))
+      (let (guests (for (cell all-parasites) (if (= cell from) to cell)))
+        (act (payers (group from)) from to
+          (do (shift from to) (settle to guests))))))
+  (def prune
+    (pick (from my-sprouts)
+      (named :remove
+        (let (guests all-parasites)
+          (act (payers (group from)) from none
+            (do (put (at from) empty) (remove-lost guests)))))))
+  (def harvest                             ; nothing may be cut off from its seed
+    (pick (from (joined (area my-groups) (if (> (size (seeds-in area)) 1) (seeds-in area) (set))))
+      (let (guests all-parasites) (rest (minus (group from) (set from)))
+        (act (only-seeds (payers (group from))) none none
+          (do (put (at from) empty)
+              (put (reserve me) (+ (reserve me) 1))
+              (require (every (area (for (cell rest) (group cell))) (plant? area)))
+              (remove-lost guests))))))
+  (def launch
+    (pick (from (only (cell my-sprouts) (button? cell)))
+          (to (only (cell (meet (within from longest-jump) empties))
+                (and (enemy-near? cell) (far-enough? cell)
+                     (every (next (adj cell)) (or (= next from) (not (mine? next)))))))
+      (let (names (payers (group from)))
+           (guests (union all-parasites (set to)))
+        (do (require (null? (meet names (launched))))
+            (act names from none (do (shift from to) (settle to guests)))
+            (put (launched) (union (launched) names))))))
+
+  ; --- the turn goes on until nothing more can be done
+  (def action
+    (do (require something-left?)
+        (either grow sow move-sprout prune harvest launch)))
+  (def end-turn
+    (do (put (turns-played me) (+ (turns-played me) 1))
+        (if (and (!= (single-capture) none) (= (nth (single-capture) 0) opp))
+            (put (single-capture) none)
+            (do))))
+  (move
+    (orelse
+      (do action
+          (put (passes) 0)
+          (if (null? (after action)) end-turn (again)))
+      (named :pass end-turn (put (passes) (+ (passes) 1)))))
+
+  (def (pieces-left player) (+ (reserve player) (size (stones player))))
+  (def (seeds-left player) (+ (reserve player) (size (pieces player :seed))))
+  (end (cond ((= (+ (pieces-left me) (pieces-left opp)) 0) :draw)
+             ((= (pieces-left opp) 0) me)
+             ((= (pieces-left me) 0) opp)
+             ((= (+ (seeds-left me) (seeds-left opp)) 0) :draw)
+             ((= (passes) 2) :draw))))

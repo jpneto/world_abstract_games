@@ -1,0 +1,59 @@
+; Church in Town
+;
+; Every building has a roof ridge that runs across or up. First drop your houses, not beside
+; your own buildings. Then slide a building along its ridge, any distance, and turn it by a
+; quarter; one that cannot slide may change places with the priest. Win when your nine
+; buildings are one group, with the tower next to the nave and neither of them on the edge.
+(game church-in-town
+  (def board-size 7)
+  (def houses-each 7)
+  (first White)
+  (board square (rect board-size board-size))
+  (use connection)                         ; gives together? and rim
+  (def last (- board-size 1))
+  (def the-priest (piece :brown :bishop))
+  (state (at (square sites))
+    (cond ((= square (tuple 0 0)) (piece White :tower))
+          ((= square (tuple last last)) (piece White :nave))
+          ((= square (tuple last 0)) (piece Black :tower))
+          ((= square (tuple 0 last)) (piece Black :nave))
+          ((= square (tuple (quot last 2) (quot last 2))) the-priest)
+          (true empty)))
+  (state (ridge (square sites))            ; the IDE draws :across and :up as a bar
+    (if (in? (at square) (set the-priest empty)) none :across))
+  (state (reserve (player players)) houses-each)
+
+  ; --- drop the houses
+  (def (drop-on squares)
+    (pick (square squares) (direction (set :across :up))
+      (do (put (at square) (piece me :house))
+          (put (ridge square) direction)
+          (put (reserve me) (- (reserve me) 1)))))
+  (def apart (only (square empties) (not (some (next (adj square)) (mine? next)))))
+  (def drop-house (drop-on (if (null? apart) empties apart)))
+
+  ; --- slide or change places
+  (def (turned direction) (if (= direction :across) :up :across))
+  (def (ways building)
+    (if (= (ridge building) :across) (set (tuple 1 0) (tuple -1 0)) (set (tuple 0 1) (tuple 0 -1))))
+  (def (slides building) (joined (way (ways building)) (slide building way)))
+  (def priest (the (only (square sites) (= (at square) the-priest))))
+  (def move-building
+    (pick (from (stones me)) (to (if (null? (slides from)) (set priest) (slides from)))
+      (let (building (at from)) (left-behind (at to)) (new-ridge (turned (ridge from)))
+        (do (put (at from) left-behind) (put (ridge from) none)
+            (put (at to) building) (put (ridge to) new-ridge)))))
+  (def dropping? (> (+ (reserve White) (reserve Black)) 0))
+  (move (if dropping? drop-house move-building))
+
+  (def (part kind) (the (pieces me kind)))
+  (def village-built?
+    (and (not dropping?)
+         (together? (stones me))
+         (in? (part :tower) (adj (part :nave)))
+         (null? (meet rim (set (part :tower) (part :nave))))))
+  (def times-before                        ; the same position with the same player to move
+    (size (only (i (range (size past)))
+      (let (p (nth past i))
+        (and (= (under p turn) turn) (= at (under p at)) (= ridge (under p ridge)))))))
+  (end (cond (village-built? me) ((>= times-before 2) :draw))))

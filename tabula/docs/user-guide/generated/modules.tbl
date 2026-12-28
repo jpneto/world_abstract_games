@@ -1,0 +1,78 @@
+; Each module takes the neighbour function it should use, so the same code
+; works for orthogonal, diagonal, knight's-move or any other adjacency.
+
+(module (connection (near adj))
+  (def (flood s A) (close (x (set s)) (meet (near x) A)))
+  (def (regions A)                       ; the parts found so far, and all their sites
+    (nth (fold (found (tuple (set) (set))) (s A)
+           (if (in? s (nth found 1))
+               found
+               (let (part (flood s A))
+                 (tuple (union (nth found 0) (set part)) (union (nth found 1) part)))))
+         0))
+  (def (group s) (flood s (stones (owner (at s)))))
+  (def (groups p) (regions (stones p)))
+  (def (groups-of v) (regions (only (s sites) (= (at s) v))))    ; v such as (piece me :red)
+  (def (together? A) (< (size (regions A)) 2))                   ; no gaps between the sites of A
+  (def (touches? A B) (not (null? (meet A B))))
+  (def (connects? p goals) (some (g (groups p)) (every (t goals) (touches? g t))))
+  (def rim (joined (e sides) e))
+  (def corners (only (s sites) (> (size (only (e sides) (in? s e))) 1)))
+  ; A group rings something if it cuts a region off from the rim, or has a solid heart.
+  (def (ring? p)
+    (some (g (groups p))
+      (or (some (r (regions (minus sites g))) (not (touches? r rim)))
+          (some (s (minus g rim)) (every (y (near s)) (in? y g)))))))
+
+(module (enclosure (near adj))
+  (use (connection near))
+  (def (liberties g) (only (y (joined (x g) (near x))) (empty? y)))
+  (def (dead p) (joined (g (groups p)) (when (null? (liberties g)) g))))
+
+(module (territory (near adj))
+  (use (connection near))
+  (def (borders r) (for (s r) (y (near s)) (owner (at y))))
+  (def (territory p) (joined (r (regions empties)) (when (= (borders r) (set p)) r)))
+  (def (area p) (+ (size (stones p)) (size (territory p)))))
+
+(module (lines (dirs (union orth diag)))
+  (def (line? p n)
+    (some (s (stones p))
+      (some (d dirs)
+        (every (i (range n)) (= (owner (at (walk s d i))) p)))))
+  (def axes (only (d dirs) (> d (- d))))   ; one of each two opposite directions
+  ; The unbroken row of p's stones through s, both ways, as if s itself were p's.
+  (def (row s d p)
+    (close (x (set s))
+      (only (y (set (step d x) (step (- d) x))) (= (owner (at y)) p)))))
+
+(module crossing                         ; for links and bridges, on boards with (x y) sites
+  (def (which-side a b s)                ; of the line from a to b: positive, negative or 0
+    (let (way (- b a)) (there (- s a))
+      (- (* (nth way 0) (nth there 1)) (* (nth way 1) (nth there 0)))))
+  (def (separates? a b s t) (< (* (which-side a b s) (which-side a b t)) 0))
+  ; Two lines cross if each has its ends on both sides of the other. Lines that only touch,
+  ; for example at a shared end, do not cross.
+  (def (crosses? a b c d) (and (separates? a b c d) (separates? c d a b))))
+
+(module repetition
+  (def repeated? (some (s past) (= at (under s at))))
+  (def earlier-times                     ; with the same player to move; for use in end
+    (fold (n 0) (p past)
+      (if (and (= turn (under p turn)) (= at (under p at))) (+ n 1) n))))
+
+(module (swap mirror)                    ; second player may take over the first stone
+  (macro (with-swap a)
+    (either a
+      (named :swap
+        (require (= ply 1))
+        (pick (s (stones opp))
+          (do (put (at s) empty) (put (at (mirror s)) me)))))))
+
+(module elimination                      ; for three or more players, when some may drop out
+  (state (out? (p players)) false)
+  (def (eliminate p) (put (out? p) true))
+  (def in-play (only (p players) (not (out? p))))
+  (def (next-in p)                       ; the next player after p who is still in play
+    (fold (q (next-player p)) (_ players) (if (out? q) (next-player q) q)))
+  (def pass-on (turn-to (next-in me))))  ; put this last in the move, after any (eliminate p)

@@ -1,0 +1,161 @@
+\chapter{Moving pieces: Breakthrough and Amazons}\label{ch:moving}
+
+In Breakthrough both players have two rows of pieces and try to bring one of them to the far side. A piece goes one step forward, straight or diagonally, and captures only diagonally.
+
+\section{A starting position}
+
+The value in a |state| clause can depend on the site. |cond| sorts the sites by row:
+
+\begin{clauses}
+(def board-size 8)
+(board square (rect board-size board-size))
+(state (at (square sites))
+  (let (row (nth square 1))
+    (cond ((< row 2) Black)                    ; the two lowest rows
+          ((>= row (- board-size 2)) White)    ; the two highest
+          (true empty))))
+\end{clauses}
+
+\board{break-start}{Breakthrough at the start.}
+
+\section{Choosing two things}
+
+A move needs a piece and a destination. |pick| can make several choices in a row, and the set for a later one may depend on an earlier one:
+
+\begin{sketch}
+(move (pick (from (stones me)) (to (targets from))
+        (shift from to)))
+\end{sketch}
+
+\ix{shift}|(shift from to)| is a definition of the prelude that puts the contents of |from| on |to| and leaves |from| empty. Whatever was on |to| is replaced, and that is all a capture is.
+
+In the IDE you click the two squares, or drag the piece. The program finds out by itself that the first choice is a square with a piece on it and that the second is where it goes.
+
+It remains to say what |targets| are. Black moves up the board and White down, so ``forward'' depends on the player:
+
+\begin{excerpt}{games/movement/breakthrough.tbl}
+  (def forward (if (= me Black) 1 -1))     ; Black moves up, White moves down
+  (def (targets from)
+    (for (sideways (set -1 0 1))
+      (let (to (step (tuple sideways forward) from))     ; none if off the board
+        (when (or (empty? to)
+                  (and (theirs? to) (!= sideways 0)))  ; capture only diagonally
+          to))))
+\end{excerpt}
+
+This is the usual shape for simple pieces: |for| goes through the possible steps, |when| drops the ones that are not allowed, and what remains is the set of targets. Steps off the board need no attention, since |none| is neither empty nor theirs.
+
+\board{break-targets}{The targets of the marked piece. The two white pieces are captured diagonally; the middle square is allowed because it is empty.}
+
+\begin{evals}[breakmid]
+(targets (tuple 3 3))
+=> {(2 4) (3 4) (4 4)}
+(targets (tuple 0 0))
+=> {}
+\end{evals}
+
+A definition without parameters, like |forward|, is not a constant. It is worked out in the position and for the player at hand, so it always means the direction of whoever is |me|.
+
+\section{Reaching the far side}
+
+\ix{side}\ix{sides}\ix{edge-count}Every board numbers its sides. On a rectangle side 0 is the top, 1 the right, 2 the bottom and 3 the left, and |(side i)| is the set of sites along it. |sides| is the set of all of them and |edge-count| says how many there are.
+
+\begin{evals}
+(side 0)
+=> {(0 2) (1 2) (2 2)}
+edge-count
+=> 4
+\end{evals}
+
+So the end of the game is:
+
+\begin{excerpt}{games/movement/breakthrough.tbl}
+  (def (far-row player) (side (if (= player Black) 0 2)))  ; the top or the bottom
+...
+  (end (when (or (some (square (far-row me)) (mine? square))
+                 (stuck? opp))          ; also covers an opponent without pieces
+         me)))
+\end{excerpt}
+
+\ix{stuck?}|(stuck? player)| asks whether that player would have no legal move. You need a line like this in every game where it can happen. \textbf{The language has no rule of its own for a player who cannot move}: some games count it as a loss, some as a draw, and in others the player passes. If the script says nothing, the match stops without a result and the IDE tells you so.
+
+Putting it together:
+
+\begin{script}
+(game breakthrough
+  (def board-size 8)               ; change this number to resize the whole game
+  (def rows-of-pieces 2)
+  (board square (rect board-size board-size))
+  (state (at (square sites))
+    (let (row (nth square 1))
+      (cond ((< row rows-of-pieces) Black)
+            ((>= row (- board-size rows-of-pieces)) White)
+            (true empty))))
+  (def forward (if (= me Black) 1 -1))
+  (def (targets from)
+    (for (sideways (set -1 0 1))
+      (let (to (step (tuple sideways forward) from))
+        (when (or (empty? to)
+                  (and (theirs? to) (!= sideways 0)))
+          to))))
+  (def (far-row player) (side (if (= player Black) 0 2)))
+  (move (pick (from (stones me)) (to (targets from))
+          (shift from to)))
+  (end (when (or (some (square (far-row me)) (mine? square))
+                 (stuck? opp))
+         me)))
+\end{script}
+
+\section{Long moves: Amazons}
+
+\ix{slide}In Amazons a piece moves like a chess queen and then shoots an arrow, also like a queen, that blocks a square for good. The prelude has |(slide site direction)| for moves of any length: the empty sites in a straight line, up to the first piece or the edge.
+
+\begin{evals}[amazons]
+(slide (tuple 2 2) east)
+=> {(3 2) (4 2)}
+(slide (tuple 2 2) (tuple 1 1))
+=> {(3 3) (4 4)}
+\end{evals}
+
+The second ray stops before the white queen in the corner. A queen can go to any of these in all eight directions:
+
+\begin{sketch}
+(def directions (union orth diag))
+(def (reach from) (joined (direction directions) (slide from direction)))
+\end{sketch}
+
+\board{amazons}{\code{(reach (tuple 2 2))} in a small game of Amazons. The crosses are arrows.}
+
+The move does one thing after another:
+
+\begin{excerpt}{games/territory/amazons.tbl}
+  (move (pick (queen (stones me)) (to (reach queen))
+          (do (shift queen to)
+              (place :arrow (reach to))))) ; now the queen has moved
+\end{excerpt}
+
+Look at the second |reach|. Inside |do| every action sees the result of those before it, so this one is worked out on the board \emph{after} the queen has moved. She can shoot back through the square she came from, as the rules allow, without a word about it in the script.
+
+\ix{:arrow}The arrow is a label, |:arrow|. Labels on the board belong to nobody: |(owner :arrow)| is |none|, so arrows are never |mine?| or |theirs?|, but the square is no longer |empty?| either.
+
+\begin{shortscript}
+(game amazons
+  (board square (rect 10 10))
+  (def directions (union orth diag))
+  (def (reach from)
+    (joined (direction directions) (slide from direction)))
+  (state (at (square sites))
+    (cond ((in? square (set (tuple 3 0) (tuple 6 0) (tuple 0 3) (tuple 9 3))) Black)
+          ((in? square (set (tuple 3 9) (tuple 6 9) (tuple 0 6) (tuple 9 6))) White)
+          (true empty)))
+  (move (pick (queen (stones me)) (to (reach queen))
+          (do (shift queen to)
+              (place :arrow (reach to)))))
+  (end (when (stuck? opp) me)))
+\end{shortscript}
+
+Black has 2,176 legal moves at the start. The program lists all of them, but on the board you only make three clicks: queen, destination, arrow.
+
+\begin{learned}
+A starting position from |cond|; |pick| with several choices; |shift|, and captures by replacement; definitions that depend on |me|; |side|, |sides| and |edge-count|; |stuck?|; |slide|; a |do| whose later steps see the earlier ones; labels as neutral pieces.
+\end{learned}

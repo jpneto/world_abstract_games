@@ -1,0 +1,77 @@
+; Focus
+;
+; Also known as Domination. Whoever has the top piece owns the pile. Move a pile, or some
+; pieces from its top, exactly as many squares as pieces that move. What exceeds five
+; comes off the bottom: enemy pieces are out, your own go to your reserve. A player who
+; cannot move loses. Click a pile and then its target: the distance says how many pieces go.
+(game focus
+  (def highest 5)
+  (def quiet-limit 100)                    ; a draw after so many moves without loss
+  (board square (cut-rect 8 8 2))
+  (def levels (range highest))             ; 0 is the bottom
+  (state (at (square sites) (level levels))
+    (let (column (nth square 0)) (row (nth square 1))
+      (cond ((or (> level 0) (< column 1) (> column 6) (< row 1) (> row 6)) empty)
+            ((= (in? column (set 3 4)) (= (mod row 2) 0)) Black)     ; pairs of one colour
+            (true White))))
+  (state (reserve (player players)) 0)
+  (state (first-move) none)                ; where Black went from and to
+  (state (quiet-moves) 0)
+
+  (def (height square) (size (only (level levels) (!= (at square level) empty))))
+  (def (top square) (at square (- (height square) 1)))
+  (def piles (only (square sites) (= (top square) me)))
+  (def (distance a b)
+    (let (way (- b a))
+      (+ (max (nth way 0) (- (nth way 0))) (max (nth way 1) (- (nth way 1))))))
+
+  ; Put the top pieces of from on the square to. From the reserve comes one piece of mine.
+  (def (put-on to from count)
+    (let (below (height to)) (staying (if (= from none) 0 (- (height from) count)))
+      (let (total (+ below count))
+           (extra (max 0 (- total highest)))
+           (pile (for (i (range total))    ; every piece with its place in the new pile
+                   (tuple i (cond ((< i below) (at to i))
+                                  ((= from none) me)
+                                  (true (at from (+ staying (- i below))))))))
+        (do (put (at to (- (nth entry 0) extra)) (nth entry 1)
+              (entry (only (entry pile) (>= (nth entry 0) extra))))
+            (put (reserve me)
+              (+ (reserve me)
+                 (size (only (entry pile)
+                         (and (< (nth entry 0) extra) (= (nth entry 1) me))))))
+            (put (quiet-moves) (if (> extra 0) 0 (+ (quiet-moves) 1)))
+            (if (= from none)
+                (put (reserve me) (- (reserve me) 1))
+                (put (at from level) empty (level (range staying (+ staying count)))))))))
+
+  (def move-pile
+    (pick (from piles)
+          (to (for (direction orth) (count (range 1 (+ (height from) 1)))
+                (walk from direction count)))
+      (do (require (not (imitates? from to)))
+          (if (= ply 0) (put (first-move) (tuple from to)) (do))
+          (put-on to from (distance from to)))))
+  (def enter-piece
+    (named :from-the-reserve
+      (require (> (reserve me) 0))
+      (pick (to sites) (put-on to none 1))))
+
+  ; In the first move White may not mirror the first move of Black in either of two ways.
+  (def (turned square) (- (tuple 7 7) square))
+  (def (flipped square) (tuple (nth square 0) (- 7 (nth square 1))))
+  (def (imitates? from to)
+    (and (= ply 1)
+         (in? (first-move) (set (tuple (turned from) (turned to))
+                                (tuple (flipped from) (flipped to))))))
+
+  (move (either move-pile enter-piece))
+  (def times-before                        ; same position, same player to move
+    (size (for (i (range (size past)))
+            (let (p (nth past i))
+              (when (and (= turn (under p turn)) (= at (under p at))
+                         (= reserve (under p reserve)))
+                i)))))
+  (end (cond ((stuck? opp) me)
+             ((>= (quiet-moves) quiet-limit) :draw)
+             ((>= times-before 2) :draw))))

@@ -1,0 +1,141 @@
+\chapter{Positions as values: Go}\label{ch:go}
+
+Go has three rules that are awkward in most languages: groups without liberties are captured, a move may not leave your own group without liberties, and a move may not bring back an earlier position. In Tabula each of them is one line.
+
+\begin{script}
+(game go-9
+  (board square (rect 9 9))
+  (use enclosure)                     ; gives dead: the stones without liberties
+  (use territory)                          ; gives area
+  (use repetition)                         ; gives repeated?
+  (def komi 7.5)                        ; White's compensation for moving second
+  (state (at (point sites)) empty)
+  (state (passes) 0)                       ; how many passes in a row
+  (move (either
+          (do (place me empties)
+              (clear (dead opp))               ; first capture enemy stones,
+              (require (null? (dead me)))      ; then forbid suicide
+              (require (not repeated?))     ; and any earlier position (superko)
+              (put (passes) 0))
+          (named :pass (put (passes) (+ (passes) 1)))))
+  (end (when (= (passes) 2)
+         (higher (area Black) (+ (area White) komi)))))
+\end{script}
+
+\section{Capturing}
+
+\ix{enclosure}\ix{liberties}\ix{dead}The module |enclosure| builds on |connection| and adds two definitions. |(liberties group)| is the set of empty neighbours of a group, and |(dead player)| the set of all stones of a player in groups that have none.
+
+\begin{evals}[go]
+(liberties (group (tuple 1 2)))
+=> {(3 2)}
+(dead White)
+=> {}
+\end{evals}
+
+\boards{go-before}{go-after}{Black plays on the marked point. The two white stones lose their last liberty and are removed.}{go}
+
+The order inside |do| is the order of the rules. First the stone is placed. Then |(clear (dead opp))| looks at the board with the new stone on it and removes enemy groups without liberties. Only then |(require (null? (dead me)))| asks whether my own stones have a liberty, so a stone that captures something is never suicide. If the rules of your club allow suicide, delete that line and write |(clear (dead me))|.
+
+\section{Looking back}
+
+\ix{past}\ix{under}|past| holds the positions at the start of every turn so far, the first one first and the present turn last. At the very beginning it has one member:
+
+\begin{evals}
+(size past)
+=> 1
+\end{evals}
+
+A position from |past| is a value like any other. |(under position value)| works out a value as if that position were on the board:
+
+\begin{evals}[go2]
+(size (stones White))
+=> 0
+(under (nth past 0) (size (stones White)))
+=> 2
+\end{evals}
+
+These are the two positions of Figure~\ref{fig:go}: now, and at the start.
+
+\ix{repetition}\ix{repeated?}\ix{earlier-times}A repetition, then, is a position in |past| that has the same contents. The module |repetition| says it in one line:
+
+\begin{excerpt}{lib/modules.tbl}
+  (def repeated? (some (s past) (= at (under s at))))
+\end{excerpt}
+
+Here |at| stands alone, without a site. The bare name of a state is \emph{all} of its contents as a single value, so |(= at (under s at))| compares two whole boards.
+
+\boards{ko-before}{ko-after}{A ko. White has captured on the marked point of the left board. On the right, Black may not take back at once, because this would repeat the position on the left.}{ko}
+
+In Figure~\ref{fig:ko} the right board has 25 points and 7 stones, so 18 points are empty. Black may not play on the marked one, and passing is always possible:
+
+\begin{evals}[ko2]
+(size empties)
+=> 18
+(in? (tuple 2 2) empties)
+=> true
+(some (p (after (do (place me (set (tuple 2 2)))
+                    (clear (dead opp))
+                    (require (not repeated?))))) true)
+=> false
+\end{evals}
+
+The rule in the script is \emph{positional superko}: no arrangement of the stones may ever return, whoever is to move. For the simple ko rule compare only with the position before the opponent's move:
+
+\begin{sketch}
+(def ko? (and (> ply 0) (= at (under (nth past (- ply 1)) at))))
+\end{sketch}
+
+Other games call a repeated position a draw. For this the module counts how often the pieces stood like this with the same player to move. This makes the third time a draw:
+
+\begin{clauses}
+(use repetition)
+(end (when (>= earlier-times 2) :draw))
+\end{clauses}
+
+Use |repeated?| in |move| and |earlier-times| in |end|.
+
+\section{Passing and counting}
+
+A player may pass at any time, so the move is an |either| with two branches, and |(passes)| counts the passes in a row. A state without indexes still needs its parentheses, |(passes)|, when you read or change its value. Every stone puts the count back to 0.
+
+\ix{territory}\ix{area}\ix{borders}After two passes the areas are compared. The module |territory| gives three definitions. |(territory player)| is the set of empty points in regions that border on stones of that player only; |(borders region)| is the set of players around a region; and |(area player)| is the number of stones plus the size of the territory.
+
+\board{territory}{Black's territory is green and White's is orange. The empty point at the lower right borders on both and counts for nobody.}
+
+\begin{evals}[territory]
+(size (territory Black))
+=> 6
+(area Black)
+=> 14
+(area White)
+=> 10
+(borders (set (tuple 4 0)))
+=> {Black White}
+\end{evals}
+
+Komi is the half point that rules out a tie, and numbers may have decimals.
+
+All three modules take a parameter for the neighbours, as |connection| does. A game of Go in which diagonal neighbours count would need no change except |(use (enclosure near))| and |(use (territory near))|, with |near| as in Section~\ref{sec:near}. And since the rules never mention squares, |(board hex (hexagon 6))| gives Go on hexagons.
+
+\section{What after and under can do}
+
+|after| and |under| belong together: |after| makes positions, and |under| looks into them. This finds how many legal moves the opponent would have after each of my moves, and |max| of it is a small measure of mobility:
+
+\begin{evals}
+(size (after (place me empties)))
+=> 6
+(for (position (after (place me empties)))
+  (under position (size empties)))
+=> {5}
+\end{evals}
+
+There are six possible positions, and every one of them has five empty squares. |under| changes the position only: |me| stays the same. Combine it with |as| to change both.
+
+\begin{note}[The cost]
+|after| really makes all those positions. |(null? (after action))| stops at the first and is cheap, but other uses inside a move multiply the work: a move that looks at all replies to all moves is slow on a large board. Section~\ref{sec:speed} has more on this.
+\end{note}
+
+\begin{learned}
+The modules |enclosure|, |territory| and |repetition|; capturing before checking; |past| and |under|; comparing whole boards with |at|; state without an index; decimal numbers; positions from |after|.
+\end{learned}

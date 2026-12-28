@@ -1,0 +1,63 @@
+; Oware
+;
+; Also called Wari. Take all the beans from one of your pits and sow them one by one in the
+; next pits, anticlockwise. If the last bean makes two or three in an enemy pit, you capture
+; them, and also the pits just before it as long as they are enemy pits with two or three.
+; Capture more than half of the beans. Black owns the lower row.
+(game oware
+  (def pits-each 6)
+  (def beans-each 4)
+  (def pit-count (* 2 pits-each))
+  (def quiet-limit 100)                    ; the game stops after so many moves without a capture
+  (board square (rect pits-each 2))
+  (use repetition)                         ; gives earlier-times
+  (state (at (pit sites)) beans-each)      ; how many beans are in each pit
+  (state (score (player players)) 0)       ; the beans captured
+  (state (quiet-moves) 0)
+
+  ; --- the pits in the order of sowing: 0 to 5 are Black's, 6 to 11 are White's
+  (def (index pit)
+    (if (= (nth pit 1) 0) (nth pit 0) (- pit-count 1 (nth pit 0))))
+  (def (pit-at index-wanted)
+    (let (i (mod index-wanted pit-count))
+      (if (< i pits-each) (tuple i 0) (tuple (- pit-count 1 i) 1))))
+  (def (row player) (side (if (= player Black) 2 0)))
+  (def (beans-in pits) (fold (sum 0) (pit pits) (+ sum (at pit))))
+
+  ; --- sowing. Nothing goes in the pit that the beans came from, not even after a full round.
+  (def (distance from to) (mod (- (index to) (index from)) pit-count))
+  (def (share beans steps)                 ; how many beans fall in the pit so many steps away
+    (quot (+ beans (- pit-count 1 steps)) (- pit-count 1)))
+  (def (sow from)
+    (let (beans (at from))
+      (do (put (at to) (+ (at to) (share beans (distance from to)))
+            (to (minus sites (set from))))
+          (put (at from) 0))))
+
+  ; --- capturing, backwards from the last pit
+  (def (last-pit from beans)
+    (pit-at (+ (index from) 1 (mod (- beans 1) (- pit-count 1)))))
+  (def (ripe? pit) (and (in? pit (row opp)) (in? (at pit) (set 2 3))))
+  (def (capture-from last)
+    (let (taken (when (ripe? last)
+                  (close (pit (set last))
+                    (only (before (set (pit-at (- (index pit) 1)))) (ripe? before)))))
+      (if (= taken none)
+          (put (quiet-moves) (+ (quiet-moves) 1))
+          (do (put (score me) (+ (score me) (beans-in taken)))
+              (put (at pit) 0 (pit taken))
+              (put (quiet-moves) 0)))))
+
+  (move
+    (pick (from (only (pit (row me)) (> (at pit) 0)))
+      (let (last (last-pit from (at from)))
+        (do (sow from)
+            (capture-from last)
+            (require (> (beans-in (row opp)) 0))))))      ; always leave the enemy a bean
+
+  ; At the end each player also gets the beans in their own row.
+  (def (total player) (+ (score player) (beans-in (row player))))
+  (def half (* pits-each beans-each))
+  (end (cond ((> (score me) half) me)
+             ((or (stuck? opp) (>= (quiet-moves) quiet-limit) (>= earlier-times 2))
+              (higher (total Black) (total White))))))

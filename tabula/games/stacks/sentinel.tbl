@@ -1,0 +1,60 @@
+; Sentinel
+;
+; Keep the centre in sight. A single stone steps forward. A stack is sown: it gets one
+; more stone, and its stones go one by one onto the next squares in a line. You lose if
+; no piece of yours sees the centre, and win if five do when your turn starts.
+(game sentinel
+  (def board-size 9)
+  (def centre (tuple (quot board-size 2) (quot board-size 2)))
+  (first White)
+  (board square (rect board-size board-size))
+  (def (start-row square)
+    (cond ((not (in? (nth square 0) (range 2 (- board-size 2)))) empty)
+          ((= (nth square 1) 0) White)
+          ((= (nth square 1) (- board-size 1)) Black)
+          (true empty)))
+  (state (at (square sites))               ; the town only marks the centre: nothing ever goes there
+    (if (= square centre) (piece :grey :town) (start-row square)))
+  (state (height (square sites)) (if (= (start-row square) empty) 0 1))
+
+  (def every-way (union orth diag))
+  (def forward
+    (let (up (if (= me White) 1 -1)) (set (tuple -1 up) (tuple 0 up) (tuple 1 up))))
+  (def (path from direction length)
+    (for (steps (range 1 (+ length 1))) (walk from direction steps)))
+  (def (room? from direction length)       ; on the board, and not over the centre
+    (let (squares (path from direction length))
+      (and (= (size squares) length) (not (in? centre squares)))))
+  (def (sowable? square)
+    (or (= (height square) 1)
+        (some (direction every-way) (room? square direction (+ (height square) 1)))))
+
+  (def (take-away square) (do (put (at square) empty) (put (height square) 0)))
+  (def (lay from squares)                  ; one stone on each square, capturing enemies
+    (do (require (not (and (= ply 2) (some (square squares) (mine? square)))))   ; for balance
+        (take-away from)
+        (put (height square) (if (mine? square) (+ (height square) 1) 1) (square squares))
+        (put (at square) me (square squares))
+        (require (every (square squares) (sowable? square)))))
+  (def (step-forward from)
+    (either (pick (to (for (direction forward) (step direction from)))
+              (do (require (!= to centre)) (lay from (set to))))
+            (named :off-the-board
+              (require (some (direction forward) (= (step direction from) none)))
+              (take-away from))))
+  (def (sow from)
+    (pick (direction every-way)
+      (let (length (+ (height from) 1))
+        (do (require (room? from direction length))
+            (lay from (path from direction length))))))
+  (move (pick (from (stones me)) (if (= (height from) 1) (step-forward from) (sow from))))
+
+  (def (first-piece direction)             ; the nearest piece on this line from the centre
+    (only (next (for (here (union (set centre) (slide centre direction))) (step direction here)))
+      (not (empty? next))))
+  (def (guards player)
+    (size (meet (stones player) (joined (direction every-way) (first-piece direction)))))
+  (end (cond ((= (guards me) 0) opp)
+             ((null? (stones opp)) me)
+             ((>= (guards opp) 5) opp)
+             ((stuck? opp) me))))

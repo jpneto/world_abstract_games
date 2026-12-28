@@ -1,0 +1,53 @@
+; Pilare
+;
+; Pick up a stack with your colour on top and sow it: its checkers go one by one, the lowest
+; first, each onto a square next to the one before, on top of whatever is there. You may
+; turn at any time, but not go straight back. A player without a stack to pick up loses.
+(game pilare
+  (def board-size 6)
+  (board square (rect board-size board-size))
+  (def (edge-colour square)                ; Black has the lower half of the edge, White the upper
+    (let (x (nth square 0)) (y (nth square 1)) (last (- board-size 1))
+      (when (or (in? x (set 0 last)) (in? y (set 0 last)))
+        (if (< (* 2 y) board-size) Black White))))
+  (def checkers (+ (* board-size board-size) (* 4 (- board-size 1))))
+  (def levels (range checkers))            ; level 0 is the bottom
+  (state (at (square sites) (level levels))
+    (cond ((= level 0) :grey)
+          ((and (= level 1) (!= (edge-colour square) none)) (edge-colour square))
+          (true empty)))
+  (state (height (square sites)) (if (= (edge-colour square) none) 1 2))
+  (turn-state (hand (level levels)) none)  ; the checkers still to be sown
+  (turn-state (next-checker) 0)
+  (turn-state (hand-at) none)
+  (turn-state (came-from) none)
+  (def (top square) (if (= (height square) 0) empty (at square (- (height square) 1))))
+  (def (stacks-of player) (only (square sites) (= (top square) player)))
+
+  (def (pick-up square)
+    (do (put (hand level) (at square level) (level (range (height square))))
+        (put (at square level) empty (level (range (height square))))
+        (put (height square) 0)
+        (put (hand-at) square)))
+  (def sow-one
+    (pick (to (minus (adj (hand-at)) (set (came-from))))
+      (let (following (+ (next-checker) 1))
+        (do (put (at to (height to)) (hand (next-checker)))
+            (put (height to) (+ (height to) 1))
+            (if (or (= following checkers) (= (hand following) none))
+                (do)
+                (do (put (came-from) (hand-at))
+                    (put (hand-at) to)
+                    (put (next-checker) following)
+                    (again)))))))
+  (move
+    (if (= (hand-at) none)
+        (pick (from (stacks-of me)) (do (pick-up from) sow-one))
+        sow-one))
+  (def times-before                        ; how often this position has come up between turns
+    (size (only (i (range (size past)))
+      (let (p (nth past i))
+        (and (= (under p turn) turn) (= (under p (hand-at)) none) (= at (under p at)))))))
+  (end (cond ((= turn me) none)            ; still sowing
+             ((null? (stacks-of opp)) me)
+             ((>= times-before 2) :draw))))

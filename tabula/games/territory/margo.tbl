@@ -1,0 +1,58 @@
+; Margo
+;
+; Go with balls. Place a ball in an empty hole, or on top of a square of four balls. A group
+; lives while a ball of it on the board has an empty hole beside it; other groups are
+; captured, except balls that carry an enemy ball. Two touching balls are cut off from each other
+; by two balls that cross over them. Without a legal move the game ends: most balls win.
+(module (pyramid n)                        ; (x y level): each level is one row smaller
+  (def sites
+    (for (level (range n)) (x (range (- n level))) (y (range (- n level))) (tuple x y level)))
+  (def (step direction site) (let (to (+ site direction)) (when (in? to sites) to)))
+  (def flat-ways (set (tuple 1 0 0) (tuple 0 1 0) (tuple -1 0 0) (tuple 0 -1 0)))
+  (def up-ways (set (tuple 0 0 1) (tuple -1 0 1) (tuple 0 -1 1) (tuple -1 -1 1)))
+  (def down-ways (for (way up-ways) (- way)))
+  (def orth (union flat-ways up-ways down-ways))
+  (def diag (set))
+  (def (beside site) (for (way flat-ways) (step way site)))
+  (def (above site) (for (way up-ways) (step way site)))       ; what can rest on it
+  (def (below site) (for (way down-ways) (step way site)))     ; the four that it rests on
+  (def ground (only (site sites) (= (nth site 2) 0)))
+  (def edge-count 4)
+  (def (side i)
+    (only (site ground)
+      (cond ((= i 0) (= (nth site 1) (- n 1))) ((= i 1) (= (nth site 0) (- n 1)))
+            ((= i 2) (= (nth site 1) 0))       (true    (= (nth site 0) 0)))))
+  (def (outline site)                      ; where the IDE draws it: over the middle of the four
+    (let (half (* 0.5 (nth site 2)))
+      (tuple (+ (nth site 0) half) (+ (nth site 1) half) (nth site 2)))))
+(game margo
+  (def board-size 6)                       ; or 7, 8, 9
+  (first White)
+  (use (pyramid board-size))
+  (state (at (hole sites)) empty)
+  (def (occupied? hole) (not (empty? hole)))
+  (def (cut? a b)                          ; by the pair that rests on both
+    (let (crossing (meet (above a) (above b)))
+      (and (= (size crossing) 2) (every (hole crossing) (occupied? hole)))))
+  (def (linked ball)
+    (only (next (adj ball))
+      (and (= (at next) (at ball)) (not (and (in? next (beside ball)) (cut? ball next))))))
+  (use (connection linked))                ; gives group and groups
+  (def playable (only (hole empties) (every (ball (below hole)) (occupied? ball))))
+  (def (free? balls)
+    (some (ball (meet balls ground)) (hole (beside ball)) (empty? hole)))
+  (def without-freedom (joined (balls (groups opp)) (when (not (free? balls)) balls)))
+  (def (carried-by ball)                   ; everything that rests on it, up to the top
+    (close (next (above ball)) (above next)))
+  (def captured                            ; not if a ball that stays rests on it
+    (only (ball without-freedom)
+      (null? (minus (carried-by ball) (union empties without-freedom)))))
+  (def before                              ; the position after my own last move
+    (fold (found none) (position past) (if (= (under position turn) opp) position found)))
+  (move
+    (pick (hole playable)
+      (do (put (at hole) me)
+          (clear captured)
+          (require (free? (group hole)))
+          (require (or (= before none) (!= at (under before at)))))))
+  (end (when (stuck? opp) (higher (size (stones Black)) (size (stones White))))))

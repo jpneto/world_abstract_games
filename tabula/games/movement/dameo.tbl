@@ -1,0 +1,73 @@
+; Dameo
+;
+; Draughts that move straight and diagonally but capture only straight. A line of men
+; moves as one: click its rear man, then the square in front of it.
+(game dameo
+  (def board-size 8)
+  (def rows-of-men 3)
+  (first White)
+  (board square (rect board-size board-size))
+  (use repetition)                         ; gives earlier-times
+  (def (in-triangle? column depth)         ; each row is two men shorter than the last
+    (and (< depth rows-of-men) (>= column depth) (< column (- board-size depth))))
+  (state (at (square sites))
+    (let (column (nth square 0)) (row (nth square 1))
+      (cond ((in-triangle? column row) (piece White :man))
+            ((in-triangle? column (- board-size 1 row)) (piece Black :man))
+            (true empty))))
+  (turn-state (mover) none)                ; the piece that is moving
+  (turn-state (jumped) (set))              ; enemies jumped so far; they leave at the end
+
+  (def forward (if (= me White) 1 -1))
+  (def far-row (side (if (= me White) 0 2)))
+  (def (king? square) (= (kind (at square)) :king))
+
+  ; --- moving. If the rear man of a line hops to the square in front of the line,
+  ; the result is the same as every man in it moving up one square.
+  (def (in-front-of-line from direction)
+    (let (line (close (here (set from))
+                 (only (next (set (step direction here))) (= (at next) (piece me :man)))))
+         (front (minus (for (man line) (step direction man)) line))
+      (only (to front) (empty? to))))
+  (def (quiet-targets from)
+    (if (king? from)
+        (joined (direction (union orth diag)) (slide from direction))
+        (joined (sideways (set -1 0 1))
+          (in-front-of-line from (tuple sideways forward)))))
+  (def quiet-move
+    (pick (from (stones me)) (to (quiet-targets from))
+      (do (shift from to) (put (mover) to))))
+
+  ; --- capturing: the enemy that can be jumped in one direction, and where to land
+  (def (victim from direction)
+    (let (approach (if (king? from) (union (set from) (slide from direction)) (set from)))
+      (only (next (for (here approach) (step direction here)))
+        (and (theirs? next) (not (in? next (jumped)))))))
+  (def (landings from direction)
+    (joined (enemy (victim from direction))
+      (if (king? from)
+          (slide enemy direction)
+          (only (to (set (step direction enemy))) (empty? to)))))
+  (def jump
+    (pick (to (joined (direction orth) (landings (mover) direction)))
+      (let (from (mover))
+           (enemy (joined (direction orth)
+                    (if (in? to (landings from direction)) (victim from direction) (set))))
+        (do (shift from to)
+            (put (mover) to)
+            (put (jumped) (union (jumped) enemy))))))
+  (def any-capture
+    (pick (from (stones me)) (do (put (mover) from) jump (exhaust jump))))
+  (def most-men                            ; the largest number that can be taken
+    (fold (most 0) (position (after any-capture))
+      (max most (under position (size (jumped))))))
+  (def capture                             ; captures must take as many as possible
+    (let (most most-men)
+      (do any-capture (require (= (size (jumped)) most)) (clear (jumped)))))
+
+  (def crown                               ; only for a man that ends on the far row
+    (if (in? (mover) far-row) (put (at (mover)) (piece me :king)) (do)))
+  (move (do (orelse capture quiet-move)
+            crown))
+  (end (cond ((stuck? opp) me)
+             ((>= earlier-times 2) :draw))))

@@ -1,0 +1,63 @@
+; Court
+;
+; Chess pieces that wait in reserve until a pawn is replaced by one of them. There are
+; no kings. Whoever has no pawns left, or cannot move, loses. To promote, click a pawn
+; and then the button with the name of the new piece.
+(game court
+  (def board-size 8)
+  (first White)
+  (board square (rect board-size board-size))
+  (use repetition)                         ; gives earlier-times
+  (state (at (square sites))
+    (let (column (nth square 0)) (row (nth square 1))
+      (cond ((in? column (set 0 (- board-size 1))) empty)    ; the outer columns
+            ((in? row (set 1 2)) (piece White :pawn))
+            ((in? row (set 5 6)) (piece Black :pawn))
+            (true empty))))
+  (def officers (set :knight :bishop :rook))
+  (state (reserve (player players) (officer officers)) 2)    ; still to enter the board
+  (state (quiet-turns) 0)                  ; turns without a capture or a promotion
+
+  ; --- where a piece can go
+  (def forward (if (= me White) 1 -1))
+  (def knight-jumps
+    (set (tuple 1 2) (tuple 2 1) (tuple 2 -1) (tuple 1 -2)
+         (tuple -1 -2) (tuple -2 -1) (tuple -2 1) (tuple -1 2)))
+  (def (is? square kind-wanted) (= (kind (at square)) kind-wanted))
+  (def (ride from directions)              ; any distance, up to and including an enemy
+    (joined (direction directions)
+      (let (free (slide from direction))
+        (union free
+               (only (next (for (here (union (set from) free)) (step direction here)))
+                 (theirs? next))))))
+  (def (hop from directions)
+    (only (to (for (direction directions) (step direction from))) (not (mine? to))))
+  (def (pawn-moves from)
+    (union (only (to (set (step (tuple 0 forward) from))) (empty? to))
+           (only (to (for (sideways (set -1 1)) (step (tuple sideways forward) from)))
+             (theirs? to))))
+  (def (targets from)
+    (cond ((is? from :pawn)   (pawn-moves from))
+          ((is? from :knight) (hop from knight-jumps))
+          ((is? from :bishop) (ride from diag))
+          (true               (ride from orth))))
+
+  ; --- the two kinds of turn
+  (def ordinary-move
+    (pick (from (stones me)) (to (targets from))
+      (do (put (quiet-turns) (if (theirs? to) 0 (+ (quiet-turns) 1)))
+          (shift from to))))
+  (def promotion                           ; takes the whole turn, on any row
+    (pick (pawn (pieces me :pawn))
+          (officer (only (officer officers) (> (reserve me officer) 0)))
+      (do (put (at pawn) (piece me officer))
+          (put (reserve me officer) (- (reserve me officer) 1))
+          (put (quiet-turns) 0))))
+  (move (either ordinary-move promotion))
+
+  (def (no-pawns? player) (null? (pieces player :pawn)))
+  (end (cond ((no-pawns? me) opp)          ; I promoted my last pawn
+             ((no-pawns? opp) me)
+             ((stuck? opp) me)
+             ((>= (quiet-turns) 50) :draw)                   ; both players counted
+             ((>= earlier-times 2) :draw))))                 ; the third time

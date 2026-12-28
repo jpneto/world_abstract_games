@@ -1,0 +1,144 @@
+; Chess
+;
+; Chess with castling, en passant, promotion, stalemate, threefold repetition and
+; the fifty-move rule. Only the draws by insufficient material are left out.
+; To castle, click the king and then the square two columns away.
+(game chess
+  (def board-size 8)
+  (def last-index (- board-size 1))
+  (first White)
+  (board square (rect board-size board-size))
+
+  ; --- the starting position
+  (def back-row
+    (tuple :rook :knight :bishop :queen :king :bishop :knight :rook))
+  (state (at (square sites))
+    (let (column (nth square 0)) (row (nth square 1))
+      (cond ((= row 0) (piece White (nth back-row column)))
+            ((= row 1) (piece White :pawn))
+            ((= row (- last-index 1)) (piece Black :pawn))
+            ((= row last-index) (piece Black (nth back-row column)))
+            (true empty))))
+  (def rook-columns (set 0 last-index))
+  (def king-column 4)
+  (state (may-castle (player players) (rook-column rook-columns)) true)
+  (state (jumped-over) none)               ; square a pawn just passed: en passant
+  (state (quiet-moves) 0)                  ; since the last capture or pawn move
+
+  ; --- directions, seen from the player to move
+  (def every-way (union orth diag))
+  (def knight-jumps
+    (set (tuple 1 2) (tuple 2 1) (tuple 2 -1) (tuple 1 -2)
+         (tuple -1 -2) (tuple -2 -1) (tuple -2 1) (tuple -1 2)))
+  (def forward (if (= me White) 1 -1))
+  (def (home-row player) (if (= player White) 0 last-index))
+  (def (is? square kind-wanted) (= (kind (at square)) kind-wanted))
+
+  ; --- where a piece can go, ignoring the safety of the king
+  (def (first-piece from direction)        ; the first piece in sight, as a set
+    (only (next (for (here (union (set from) (slide from direction)))
+                  (step direction here)))
+      (not (empty? next))))
+  (def (ride from directions)              ; any distance: rook, bishop, queen
+    (joined (direction directions)
+      (union (slide from direction)
+             (only (square (first-piece from direction)) (theirs? square)))))
+  (def (hop from directions)               ; one step: knight, king
+    (only (to (for (direction directions) (step direction from))) (not (mine? to))))
+  (def (pawn-diagonals from)
+    (for (sideways (set -1 1)) (step (tuple sideways forward) from)))
+  (def (pawn-moves from)
+    (let (ahead (tuple 0 forward))
+         (one (step ahead from))
+         (two (step ahead one))
+         (at-start? (= (nth from 1) (+ (home-row me) forward)))
+      (union (when (empty? one) (set one))
+             (when (and at-start? (empty? one) (empty? two)) (set two))
+             (only (to (pawn-diagonals from))
+               (or (theirs? to) (= to (jumped-over)))))))
+  (def (targets from)
+    (cond ((is? from :pawn)   (pawn-moves from))
+          ((is? from :knight) (hop from knight-jumps))
+          ((is? from :bishop) (ride from diag))
+          ((is? from :rook)   (ride from orth))
+          ((is? from :queen)  (ride from every-way))
+          (true               (hop from every-way))))
+
+  ; --- check: look outwards from a square for enemy pieces that could take it
+  (def (enemy-among? squares kinds)
+    (some (square squares)
+      (and (theirs? square) (in? (kind (at square)) kinds))))
+  (def (attacked? square)
+    (or (enemy-among? (hop square knight-jumps) (set :knight))
+        (enemy-among? (pawn-diagonals square) (set :pawn))
+        (enemy-among? (hop square every-way) (set :king))
+        (some (direction orth)
+          (enemy-among? (first-piece square direction) (set :rook :queen)))
+        (some (direction diag)
+          (enemy-among? (first-piece square direction) (set :bishop :queen)))))
+  (def in-check? (some (king (pieces me :king)) (attacked? king)))
+
+  ; --- ordinary moves
+  (def (lose-castling from to)             ; a king or rook moved, or a rook was taken
+    (put (may-castle player rook-column) false
+      (player players)
+      (rook-column (only (column rook-columns)
+        (not (null? (meet (set from to)
+                          (set (tuple column (home-row player))
+                               (tuple king-column (home-row player))))))))))
+  (def (promote to)
+    (pick (new-kind (set :queen :rook :bishop :knight))
+      (put (at to) (piece me new-kind))))
+  (def ordinary-move
+    (pick (from (stones me)) (to (targets from))
+      (let (pawn? (is? from :pawn))
+           (en-passant? (and pawn? (= to (jumped-over))))
+           (behind (tuple (nth to 0) (- (nth to 1) forward)))
+           (double-step? (and pawn? (= (step (tuple 0 (* 2 forward)) from) to)))
+        (do (if (or pawn? (theirs? to))
+                (put (quiet-moves) 0)
+                (put (quiet-moves) (+ (quiet-moves) 1)))
+            (if en-passant? (put (at behind) empty) (do))
+            (put (jumped-over) (if double-step? behind none))
+            (lose-castling from to)
+            (shift from to)
+            (if (and pawn? (= (nth to 1) (home-row opp))) (promote to) (do))))))
+
+  ; --- castling
+  (def (between rook-column)               ; columns that must be empty
+    (if (= rook-column 0) (range 1 king-column) (range (+ king-column 1) last-index)))
+  (def (toward rook-column) (if (= rook-column 0) -1 1))
+  (def castling-targets                    ; two columns left or right of the king
+    (for (rook-column rook-columns)
+      (let (row (home-row me)) (side-step (toward rook-column))
+        (when (and (may-castle me rook-column)
+                   (every (column (between rook-column)) (empty? (tuple column row)))
+                   (not in-check?)
+                   (not (attacked? (tuple (+ king-column side-step) row))))
+          (tuple (+ king-column (* 2 side-step)) row)))))
+  (def castle
+    (pick (king (pieces me :king)) (to castling-targets)
+      (let (row (home-row me))
+           (rook-column (if (< (nth to 0) king-column) 0 last-index))
+           (rook-target (- (nth to 0) (toward rook-column)))
+        (do (shift king to)
+            (shift (tuple rook-column row) (tuple rook-target row))
+            (lose-castling king to)
+            (put (jumped-over) none)
+            (put (quiet-moves) (+ (quiet-moves) 1))))))
+
+  (move (do (either ordinary-move castle)
+            (require (not in-check?))))    ; never leave your own king in check
+
+  ; --- the end
+  (def earlier-times                       ; how often this position was seen before
+    (fold (count 0) (index (range (size past)))
+      (if (and (= (mod index 2) (mod (size past) 2))         ; same player to move
+               (= at (under (nth past index) at))
+               (= may-castle (under (nth past index) may-castle))
+               (= (jumped-over) (under (nth past index) (jumped-over))))
+          (+ count 1)
+          count)))
+  (end (cond ((stuck? opp) (if (as opp in-check?) me :draw)) ; checkmate or stalemate
+             ((>= (quiet-moves) 100) :draw)                  ; fifty moves by each side
+             ((>= earlier-times 2) :draw))))

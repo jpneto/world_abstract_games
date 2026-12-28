@@ -1,0 +1,45 @@
+; Irensei
+;
+; Seven in a row on a Go board, with captures as in Go. The two outer lines do not count
+; for a row. Black may not make more than seven in a row, but for White that wins too.
+(game irensei
+  (def board-size 19)
+  (def goal 7)
+  (def margin 2)                           ; the outer lines that do not count
+  (board square (rect board-size board-size))
+  (use enclosure)                          ; gives group and liberties
+  (use lines)                              ; gives row and axes
+  (state (at (point sites)) empty)
+  (def (inside? coordinate)
+    (and (>= coordinate margin) (< coordinate (- board-size margin))))
+  (def inner-points
+    (only (point sites) (and (inside? (nth point 0)) (inside? (nth point 1)))))
+
+  (def (row-length point direction)        ; of the row of mine through point
+    (size (meet (row point direction me) inner-points)))
+  (def (longest-row point)
+    (fold (most 0) (direction axes) (max most (row-length point direction))))
+
+  (def capture                             ; enemy groups without liberties, as in Go
+    (fold (gone (set)) (neighbour (only (next (adj (last-stone))) (theirs? next)))
+      (if (in? neighbour gone)
+          gone
+          (let (stones (group neighbour))
+            (if (null? (liberties stones)) (union gone stones) gone)))))
+  (state (last-stone) none)
+  (def wins? (if (= me White)
+                 (>= (longest-row (last-stone)) goal)
+                 (= (longest-row (last-stone)) goal)))
+  (def ko?                                 ; the position before the enemy's move is back
+    (and (> ply 0) (= at (under (nth past (- ply 1)) at))))
+  (move
+    (pick (point empties)
+      (do (put (at point) me)
+          (put (last-stone) point)
+          (require (or (= me White) (<= (longest-row point) goal)))
+          (let (won? wins?)                ; before anything is captured
+            (do (clear capture)
+                (require (or won?
+                             (and (not (null? (liberties (group point)))) (not ko?)))))))))
+  (end (cond (wins? me)
+             ((stuck? opp) :draw))))

@@ -1,0 +1,62 @@
+; Thrall
+;
+; The hexagons touch at their corners, and at each corner two triangles meet. Slide your
+; stone in a straight line through the corners, then put a wall on any triangle. A corner is
+; closed when both of its triangles have walls. If your stone cannot move, you lose.
+(module (hexagons-and-triangles n)
+  (use (hexagon n) :as whole)
+  (def hexagons whole/shape)
+  (def (corners triangle)                  ; the three hexagons around it; some may be off the board
+    (let (x (nth triangle 0)) (y (nth triangle 1))
+      (meet hexagons
+        (union (set (tuple (+ x 1) y) (tuple x (+ y 1)))
+               (set (if (= (nth triangle 2) 0) (tuple x y) (tuple (+ x 1) (+ y 1))))))))
+  (def triangles
+    (for (x (range (- n) n)) (y (range (- n) n)) (k (range 2))
+      (when (> (size (corners (tuple x y k))) 1) (tuple x y k))))
+  (def sites (union hexagons triangles))
+  (def edge-count 6)
+  (def (side i) (whole/edge i))
+  (def orth (set (tuple 1 0) (tuple 0 1) (tuple -1 1) (tuple -1 0) (tuple 0 -1) (tuple 1 -1)))
+  (def diag (set))
+  (def (step direction site)               ; from one hexagon to the next, through a corner
+    (when (in? site hexagons)
+      (let (to (+ site direction)) (when (in? to hexagons) to))))
+  (def (gate a b)                          ; the two triangles at the corner between them
+    (only (triangle triangles) (null? (minus (set a b) (corners triangle)))))
+  ; Where the IDE draws a site: the corners of its outline.
+  (def (centre-x x y) (+ (* 2 x) y))
+  (def (centre-y y) (* 1.7320508 y))
+  (def (outline site)
+    (if (in? site hexagons)
+        (let (x (centre-x (nth site 0) (nth site 1))) (y (centre-y (nth site 1)))
+          (tuple (tuple (+ x 1) y) (tuple (+ x 0.5) (+ y 0.8660254))
+                 (tuple (- x 0.5) (+ y 0.8660254)) (tuple (- x 1) y)
+                 (tuple (- x 0.5) (- y 0.8660254)) (tuple (+ x 0.5) (- y 0.8660254))))
+        (let (x (centre-x (nth site 0) (nth site 1))) (y (centre-y (nth site 1)))
+          (if (= (nth site 2) 0)
+              (tuple (tuple (+ x 1) y) (tuple (+ x 1.5) (+ y 0.8660254))
+                     (tuple (+ x 0.5) (+ y 0.8660254)))
+              (tuple (tuple (+ x 1.5) (+ y 0.8660254)) (tuple (+ x 2.5) (+ y 0.8660254))
+                     (tuple (+ x 2) (+ y 1.7320508))))))))
+(game thrall
+  (use (hexagons-and-triangles 4))
+  (state (at (site sites)) empty)
+  (def free-triangles (meet triangles empties))
+  (def (stone-of player) (the (stones player)))
+  (def (open? here direction)
+    (let (next (step direction here))
+      (and (empty? next) (not (null? (meet (gate here next) free-triangles))))))
+  (def (path from direction)
+    (minus (close (here (set from)) (if (open? here direction) (set (step direction here)) (set)))
+           (set from)))
+  (def (targets player)
+    (if (= (stone-of player) none)
+        (meet hexagons empties)
+        (joined (direction orth) (path (stone-of player) direction))))
+  (move
+    (pick (to (targets me))
+      (do (clear (stones me))
+          (put (at to) me)
+          (if (null? free-triangles) (do) (place :tile free-triangles)))))
+  (end (when (null? (targets opp)) me)))

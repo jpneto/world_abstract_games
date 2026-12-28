@@ -1,0 +1,60 @@
+; Boom & Zoom
+;
+; A stack moves in any straight line, at most as far as its height. Instead of capturing it
+; shoots: an enemy stack that it could reach loses one piece. A stack that gets past the
+; far row leaves the board and scores its height. When a player has no pieces left, the
+; higher score wins.
+(game boom-and-zoom
+  (def board-size 8)
+  (def start-height 3)
+  (first White)
+  (board square (rect board-size board-size))
+  (def (start-owner square)
+    (cond ((not (in? (nth square 0) (range 2 (- board-size 2)))) empty)
+          ((= (nth square 1) 0) White)
+          ((= (nth square 1) (- board-size 1)) Black)
+          (true empty)))
+  (state (at (square sites)) (start-owner square))
+  (state (height (square sites)) (if (= (start-owner square) empty) 0 start-height))
+  (state (score (player players)) 0)
+  (def every-way (union orth diag))
+  (def (open-path from direction)          ; empty squares, not farther than the height
+    (only (to (slide from direction))
+      (<= (max (* (- (nth to 0) (nth from 0)) (nth direction 0))
+               (* (- (nth to 1) (nth from 1)) (nth direction 1)))
+          (height from))))
+  (def (prey from direction)               ; the enemy at the end of the path, if it is in range
+    (let (path (open-path from direction))
+      (only (to (set (walk from direction (+ (size path) 1))))
+        (and (theirs? to) (< (size path) (height from))))))
+  (def (take-off square) (do (put (at square) empty) (put (height square) 0)))
+  (def (zoom from to)
+    (do (put (height to) (height from)) (put (at to) me) (take-off from)))
+  (def (boom to)
+    (if (= (height to) 1) (take-off to) (put (height to) (- (height to) 1))))
+
+  (def last-row (if (= me White) (- board-size 1) 0))
+  (def up (if (= me White) 1 -1))
+  (def (can-leave? from)                   ; also through the corners beyond the last row
+    (some (direction every-way)
+      (and (= (nth direction 1) up)
+           (let (path (union (set from) (open-path from direction)))
+             (and (<= (size path) (height from))
+                  (some (square path) (= (nth square 1) last-row)))))))
+  (move
+    (pick (from (stones me))
+      (either (pick (to (joined (direction every-way)
+                          (union (open-path from direction) (prey from direction))))
+                (if (empty? to) (zoom from to) (boom to)))
+              (named :leave
+                (require (can-leave? from))
+                (put (score me) (+ (score me) (height from)))
+                (take-off from)))))
+  (def times-before                        ; how often this position has come up
+    (size (only (i (range (size past)))
+      (let (p (nth past i))
+        (and (= (at-turn p) turn) (= at (under p at)) (= height (under p height)))))))
+  (def (at-turn position) (under position turn))
+  (end (when (or (null? (stones Black)) (null? (stones White))
+                 (>= times-before 2))      ; the third time; not in the original rules
+         (higher (score Black) (score White)))))

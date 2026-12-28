@@ -1,0 +1,86 @@
+; Ponte del Diavolo
+;
+; Place two tiles, or build one bridge between two of your tiles. Four tiles together are
+; an island, and it may not touch your other tiles, not even at a corner. Islands that are
+; linked by bridges score more: 1, 3, 6, 10 points and so on. After the first two tiles of
+; White, Black may take them over. To build a bridge, click its two ends.
+(game ponte-del-diavolo
+  (def board-size 10)
+  (def island-size 4)
+  (first White)
+  (board square (rect board-size board-size))
+  (use connection)                         ; gives group, groups, flood and touches?
+  (use crossing)                           ; gives crosses?
+  (state (at (square sites)) empty)
+  (state (bridge (square sites)) none)     ; the tile at the other end of the bridge
+  (state (end-called?) false)
+  (turn-state (second-tile?) false)
+
+  ; --- bridges
+  (def (halves n)                          ; half of n, rounded down and rounded up
+    (set (quot n 2) (quot (+ n 1) 2)))
+  (def (squares-under from to)             ; one square, or two under a knight's move
+    (let (way (- to from))
+      (for (x (halves (nth way 0))) (y (halves (nth way 1))) (+ from (tuple x y)))))
+  (def bridge-ends (only (tile sites) (!= (bridge tile) none)))
+  (def under-bridges (joined (tile bridge-ends) (squares-under tile (bridge tile))))
+  (def (crosses-bridge? from to)
+    (some (tile bridge-ends) (crosses? from to tile (bridge tile))))
+  (def spans                               ; straight, diagonal and knight's moves
+    (for (x (range -2 3)) (y (range -2 3))
+      (when (= (max (max x (- x)) (max y (- y))) 2) (tuple x y))))
+  (def bare-tiles (minus (stones me) bridge-ends))     ; a tile carries only one bridge
+  (def (other-ends from)
+    (only (to (meet bare-tiles (for (span spans) (+ from span))))
+      (and (every (square (squares-under from to)) (empty? square))
+           (not (crosses-bridge? from to)))))
+  (def build-bridge
+    (pick (from bare-tiles) (to (other-ends from))
+      (do (put (bridge from) to) (put (bridge to) from))))
+
+  ; --- tiles
+  (def (tiles-touching tiles)              ; my other tiles, also at the corners
+    (minus (meet (for (tile tiles) (direction (union orth diag)) (step direction tile))
+                 (stones me))
+           tiles))
+  (def (fits? square)
+    (let (tiles (flood square (union (stones me) (set square))))
+      (and (<= (size tiles) island-size)
+           (every (tile (tiles-touching tiles))
+             (and (< (size tiles) island-size) (< (size (group tile)) island-size))))))
+  (def open-water (minus empties under-bridges))
+  (def another-fits? (some (square open-water) (fits? square)))
+  (def place-first
+    (pick (square (only (square open-water) (fits? square)))
+      (do (put (at square) (piece me :tile))
+          (require another-fits?)
+          (put (second-tile?) true)
+          (again))))
+  (def place-second
+    (place (piece me :tile) (only (square open-water) (fits? square))))
+
+  (def take-over (named :swap (put (at tile) (piece me :tile) (tile (stones opp)))))
+  (def call-end (named :end-the-game (put (end-called?) true)))
+  (move (if (second-tile?)
+            place-second
+            (either (orelse place-first call-end)
+                    build-bridge
+                    ; Black's first turn
+                    (do (require (= turn-number 1)) take-over))))
+
+  ; --- the score. A network is all that can be reached over tiles and bridges.
+  (def (network tile)
+    (close (here (set tile))
+      (union (meet (adj here) (group here)) (set (bridge here)))))
+  (def (score player)
+    (let (islands (only (group (groups player)) (= (size group) island-size)))
+         (networks (for (tile (stones player)) (network tile)))
+         (bridges (quot (size (meet bridge-ends (stones player))) 2))
+      (let (points
+             (fold (sum 0) (one networks)
+               (let (linked (size (only (island islands) (touches? island one))))
+                 (+ sum (quot (* linked (+ linked 1)) 2)))))
+        ; Ties are decided by more islands, and then by more bridges.
+        (tuple points (size islands) bridges))))
+  ; Both players have the same number of turns, so the game ends before a turn of White.
+  (end (when (and (end-called?) (= turn White)) (higher (score Black) (score White)))))
