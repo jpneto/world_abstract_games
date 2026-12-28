@@ -1,0 +1,213 @@
+ZRF = {
+    JUMP:          0,
+    IF:            1,
+    FORK:          2,
+    FUNCTION:      3,
+    IN_ZONE:       4,
+    FLAG:          5,
+    SET_FLAG:      6,
+    POS_FLAG:      7,
+    SET_POS_FLAG:  8,
+    ATTR:          9,
+    SET_ATTR:      10,
+    PROMOTE:       11,
+    MODE:          12,
+    ON_BOARD_DIR:  13,
+    ON_BOARD_POS:  14,
+    PARAM:         15,
+    LITERAL:       16,
+    VERIFY:        20
+};
+
+Dagaz.Model.BuildDesign = function(design) {
+    design.checkVersion("z2j", "2");
+    design.checkVersion("animate-drops", "false");
+    design.checkVersion("animate-captures", "false");
+    design.checkVersion("smart-moves", "false");
+    design.checkVersion("show-blink", "false");
+    design.checkVersion("show-hints", "false");
+    design.checkVersion("show-drops", "true");		//	'all' as an option requested by C.
+    design.checkVersion("pass-turn", "forced");
+    design.checkVersion("othello-extension", "true");
+
+    design.addDirection("w");
+    design.addDirection("e");
+    design.addDirection("s");
+    design.addDirection("ne");
+    design.addDirection("n");
+    design.addDirection("se");
+    design.addDirection("sw");
+    design.addDirection("nw");
+
+    design.addPlayer("Black", [1, 0, 4, 6, 2, 7, 3, 5]);
+    design.addPlayer("White", [0, 1, 2, 3, 4, 5, 6, 7]);
+//    design.addTurn(1);
+//    design.addTurn(2);
+
+
+    design.addPosition("a8", [0, 1, 8, 0, 0, 9, 0, 0]);
+    design.addPosition("b8", [-1, 1, 8, 0, 0, 9, 7, 0]);
+    design.addPosition("c8", [-1, 1, 8, 0, 0, 9, 7, 0]);
+    design.addPosition("d8", [-1, 1, 8, 0, 0, 9, 7, 0]);
+    design.addPosition("e8", [-1, 1, 8, 0, 0, 9, 7, 0]);
+    design.addPosition("f8", [-1, 1, 8, 0, 0, 9, 7, 0]);
+    design.addPosition("g8", [-1, 1, 8, 0, 0, 9, 7, 0]);
+    design.addPosition("h8", [-1, 0, 8, 0, 0, 0, 7, 0]);
+    design.addPosition("a7", [0, 1, 8, -7, -8, 9, 0, 0]);
+    design.addPosition("b7", [-1, 1, 8, -7, -8, 9, 7, -9]);
+    design.addPosition("c7", [-1, 1, 8, -7, -8, 9, 7, -9]);
+    design.addPosition("d7", [-1, 1, 8, -7, -8, 9, 7, -9]);
+    design.addPosition("e7", [-1, 1, 8, -7, -8, 9, 7, -9]);
+    design.addPosition("f7", [-1, 1, 8, -7, -8, 9, 7, -9]);
+    design.addPosition("g7", [-1, 1, 8, -7, -8, 9, 7, -9]);
+    design.addPosition("h7", [-1, 0, 8, 0, -8, 0, 7, -9]);
+    design.addPosition("a6", [0, 1, 8, -7, -8, 9, 0, 0]);
+    design.addPosition("b6", [-1, 1, 8, -7, -8, 9, 7, -9]);
+    design.addPosition("c6", [-1, 1, 8, -7, -8, 9, 7, -9]);
+    design.addPosition("d6", [-1, 1, 8, -7, -8, 9, 7, -9]);
+    design.addPosition("e6", [-1, 1, 8, -7, -8, 9, 7, -9]);
+    design.addPosition("f6", [-1, 1, 8, -7, -8, 9, 7, -9]);
+    design.addPosition("g6", [-1, 1, 8, -7, -8, 9, 7, -9]);
+    design.addPosition("h6", [-1, 0, 8, 0, -8, 0, 7, -9]);
+    design.addPosition("a5", [0, 1, 8, -7, -8, 9, 0, 0]);
+    design.addPosition("b5", [-1, 1, 8, -7, -8, 9, 7, -9]);
+    design.addPosition("c5", [-1, 1, 8, -7, -8, 9, 7, -9]);
+    design.addPosition("d5", [-1, 1, 8, -7, -8, 9, 7, -9]);
+    design.addPosition("e5", [-1, 1, 8, -7, -8, 9, 7, -9]);
+    design.addPosition("f5", [-1, 1, 8, -7, -8, 9, 7, -9]);
+    design.addPosition("g5", [-1, 1, 8, -7, -8, 9, 7, -9]);
+    design.addPosition("h5", [-1, 0, 8, 0, -8, 0, 7, -9]);
+    design.addPosition("a4", [0, 1, 8, -7, -8, 9, 0, 0]);
+    design.addPosition("b4", [-1, 1, 8, -7, -8, 9, 7, -9]);
+    design.addPosition("c4", [-1, 1, 8, -7, -8, 9, 7, -9]);
+    design.addPosition("d4", [-1, 1, 8, -7, -8, 9, 7, -9]);
+    design.addPosition("e4", [-1, 1, 8, -7, -8, 9, 7, -9]);
+    design.addPosition("f4", [-1, 1, 8, -7, -8, 9, 7, -9]);
+    design.addPosition("g4", [-1, 1, 8, -7, -8, 9, 7, -9]);
+    design.addPosition("h4", [-1, 0, 8, 0, -8, 0, 7, -9]);
+    design.addPosition("a3", [0, 1, 8, -7, -8, 9, 0, 0]);
+    design.addPosition("b3", [-1, 1, 8, -7, -8, 9, 7, -9]);
+    design.addPosition("c3", [-1, 1, 8, -7, -8, 9, 7, -9]);
+    design.addPosition("d3", [-1, 1, 8, -7, -8, 9, 7, -9]);
+    design.addPosition("e3", [-1, 1, 8, -7, -8, 9, 7, -9]);
+    design.addPosition("f3", [-1, 1, 8, -7, -8, 9, 7, -9]);
+    design.addPosition("g3", [-1, 1, 8, -7, -8, 9, 7, -9]);
+    design.addPosition("h3", [-1, 0, 8, 0, -8, 0, 7, -9]);
+    design.addPosition("a2", [0, 1, 8, -7, -8, 9, 0, 0]);
+    design.addPosition("b2", [-1, 1, 8, -7, -8, 9, 7, -9]);
+    design.addPosition("c2", [-1, 1, 8, -7, -8, 9, 7, -9]);
+    design.addPosition("d2", [-1, 1, 8, -7, -8, 9, 7, -9]);
+    design.addPosition("e2", [-1, 1, 8, -7, -8, 9, 7, -9]);
+    design.addPosition("f2", [-1, 1, 8, -7, -8, 9, 7, -9]);
+    design.addPosition("g2", [-1, 1, 8, -7, -8, 9, 7, -9]);
+    design.addPosition("h2", [-1, 0, 8, 0, -8, 0, 7, -9]);
+    design.addPosition("a1", [0, 1, 0, -7, -8, 0, 0, 0]);
+    design.addPosition("b1", [-1, 1, 0, -7, -8, 0, 0, -9]);
+    design.addPosition("c1", [-1, 1, 0, -7, -8, 0, 0, -9]);
+    design.addPosition("d1", [-1, 1, 0, -7, -8, 0, 0, -9]);
+    design.addPosition("e1", [-1, 1, 0, -7, -8, 0, 0, -9]);
+    design.addPosition("f1", [-1, 1, 0, -7, -8, 0, 0, -9]);
+    design.addPosition("g1", [-1, 1, 0, -7, -8, 0, 0, -9]);
+    design.addPosition("h1", [-1, 0, 0, 0, -8, 0, 0, -9]);
+
+    design.addZone("strong", 2, [56, 0, 63, 7]);
+    design.addZone("strong", 1, [56, 0, 63, 7]);
+    design.addZone("weak", 2, [49, 9, 54, 14]);
+    design.addZone("weak", 1, [49, 9, 54, 14]);
+    design.addZone("center-zone", 2, [35, 27, 36, 28]);
+    design.addZone("center-zone", 1, [35, 27, 36, 28]);
+
+    design.addCommand(0, ZRF.FUNCTION,	1);	// empty?
+    design.addCommand(0, ZRF.FUNCTION,	20);	// verify
+    design.addCommand(0, ZRF.FUNCTION,	25);	// to
+    design.addCommand(0, ZRF.FUNCTION,	28);	// end
+
+    design.addCommand(1, ZRF.IN_ZONE,	2);	// center-zone
+    design.addCommand(1, ZRF.FUNCTION,	20);	// verify
+    design.addCommand(1, ZRF.FUNCTION,	1);	// empty?
+    design.addCommand(1, ZRF.FUNCTION,	20);	// verify
+    design.addCommand(1, ZRF.FUNCTION,	25);	// to
+    design.addCommand(1, ZRF.FUNCTION,	28);	// end
+
+    design.addPriority(0);			// center-type
+    design.addPriority(1);			// normal-type
+
+    design.addPiece("Stone", 0);
+    design.addDrop(0, 0, [], 1);
+    design.addDrop(0, 1, [], 0);
+
+//    design.reserve("White", "Stone", 81);
+//    design.reserve("Black", "Stone", 81);
+
+}
+
+Dagaz.View.configure = function(view) {
+    view.defBoard("Board");
+    view.defPiece("WhiteStone", "White Stone");
+    view.defPiece("BlackStone", "Black Stone");
+ 
+    view.defPosition("a8", 20, 12, 50, 50);
+    view.defPosition("b8", 70, 12, 50, 50);
+    view.defPosition("c8", 120, 12, 50, 50);
+    view.defPosition("d8", 170, 12, 50, 50);
+    view.defPosition("e8", 220, 12, 50, 50);
+    view.defPosition("f8", 270, 12, 50, 50);
+    view.defPosition("g8", 320, 12, 50, 50);
+    view.defPosition("h8", 370, 12, 50, 50);
+    view.defPosition("a7", 20, 62, 50, 50);
+    view.defPosition("b7", 70, 62, 50, 50);
+    view.defPosition("c7", 120, 62, 50, 50);
+    view.defPosition("d7", 170, 62, 50, 50);
+    view.defPosition("e7", 220, 62, 50, 50);
+    view.defPosition("f7", 270, 62, 50, 50);
+    view.defPosition("g7", 320, 62, 50, 50);
+    view.defPosition("h7", 370, 62, 50, 50);
+    view.defPosition("a6", 20, 112, 50, 50);
+    view.defPosition("b6", 70, 112, 50, 50);
+    view.defPosition("c6", 120, 112, 50, 50);
+    view.defPosition("d6", 170, 112, 50, 50);
+    view.defPosition("e6", 220, 112, 50, 50);
+    view.defPosition("f6", 270, 112, 50, 50);
+    view.defPosition("g6", 320, 112, 50, 50);
+    view.defPosition("h6", 370, 112, 50, 50);
+    view.defPosition("a5", 20, 162, 50, 50);
+    view.defPosition("b5", 70, 162, 50, 50);
+    view.defPosition("c5", 120, 162, 50, 50);
+    view.defPosition("d5", 170, 162, 50, 50);
+    view.defPosition("e5", 220, 162, 50, 50);
+    view.defPosition("f5", 270, 162, 50, 50);
+    view.defPosition("g5", 320, 162, 50, 50);
+    view.defPosition("h5", 370, 162, 50, 50);
+    view.defPosition("a4", 20, 212, 50, 50);
+    view.defPosition("b4", 70, 212, 50, 50);
+    view.defPosition("c4", 120, 212, 50, 50);
+    view.defPosition("d4", 170, 212, 50, 50);
+    view.defPosition("e4", 220, 212, 50, 50);
+    view.defPosition("f4", 270, 212, 50, 50);
+    view.defPosition("g4", 320, 212, 50, 50);
+    view.defPosition("h4", 370, 212, 50, 50);
+    view.defPosition("a3", 20, 262, 50, 50);
+    view.defPosition("b3", 70, 262, 50, 50);
+    view.defPosition("c3", 120, 262, 50, 50);
+    view.defPosition("d3", 170, 262, 50, 50);
+    view.defPosition("e3", 220, 262, 50, 50);
+    view.defPosition("f3", 270, 262, 50, 50);
+    view.defPosition("g3", 320, 262, 50, 50);
+    view.defPosition("h3", 370, 262, 50, 50);
+    view.defPosition("a2", 20, 312, 50, 50);
+    view.defPosition("b2", 70, 312, 50, 50);
+    view.defPosition("c2", 120, 312, 50, 50);
+    view.defPosition("d2", 170, 312, 50, 50);
+    view.defPosition("e2", 220, 312, 50, 50);
+    view.defPosition("f2", 270, 312, 50, 50);
+    view.defPosition("g2", 320, 312, 50, 50);
+    view.defPosition("h2", 370, 312, 50, 50);
+    view.defPosition("a1", 20, 362, 50, 50);
+    view.defPosition("b1", 70, 362, 50, 50);
+    view.defPosition("c1", 120, 362, 50, 50);
+    view.defPosition("d1", 170, 362, 50, 50);
+    view.defPosition("e1", 220, 362, 50, 50);
+    view.defPosition("f1", 270, 362, 50, 50);
+    view.defPosition("g1", 320, 362, 50, 50);
+    view.defPosition("h1", 370, 362, 50, 50);
+}
