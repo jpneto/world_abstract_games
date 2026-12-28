@@ -19,8 +19,12 @@ function getJavaScript( url)
 	//	Note that you should split the closing script tag into two parts.
 }	//	getJavaScript
 
-getJavaScript( '/javascripts/AjaxConnexion.js');
-getJavaScript( '/javascripts/ICC-Divination.js');
+//	local copy: folder that holds 'javascripts/', wherever the site is placed
+var localRoot = document.currentScript.src.replace( /javascripts\/[^\/]*$/, '');
+
+getJavaScript( localRoot + 'javascripts/AjaxConnexion.js');
+getJavaScript( localRoot + 'javascripts/connexions-hex.js');	//	saved solutions, replacing the server script
+getJavaScript( localRoot + 'javascripts/ICC-Divination.js');
 
 
 /*	The cells of the grid will be staggered.

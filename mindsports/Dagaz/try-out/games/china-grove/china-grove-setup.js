@@ -223,6 +223,12 @@ Dagaz.Model.GenerateLabyrinthSetup = function( design) {
 	
 		if (document.URL.startsWith( "file://"))  ajaxConnexionURL = "http://imac.local" + ajaxConnexionURL;	//	testing from local file - requires "Disable Local File Restrictions"
 	
+		if (Dagaz.Model.labyrinthSetups) {
+			//	local copy: use a saved labyrinth instead of asking the server
+			setupLabyrinth( _.sample( Dagaz.Model.labyrinthSetups));
+			return;
+		}
+
 		loadUrl( ajaxConnexionURL);
 	}
 }

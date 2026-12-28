@@ -2,7 +2,7 @@
 
 */
 
-var Joomla_root = '/';
+var Joomla_root = document.currentScript.src.replace( /javascripts\/[^\/]*$/, '');	//	local copy: was '/'
 
 var ICC_Hexagrams_imgroot = Joomla_root + 'images/icc-generator/hexagrams/';
 

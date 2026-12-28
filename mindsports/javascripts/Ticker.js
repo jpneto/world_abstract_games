@@ -5,7 +5,7 @@
 
 
 //	get the style sheet
-document.write('<link rel="stylesheet" href="/javascripts/Ticker.css" type="text/css" />');
+document.write('<link rel="stylesheet" href="' + document.currentScript.src.replace( /js$/, 'css') + '" type="text/css" />');
 
 
 //	*** Ticker object ***

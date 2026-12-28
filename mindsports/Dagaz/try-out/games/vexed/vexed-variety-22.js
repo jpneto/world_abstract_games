@@ -1083,9 +1083,8 @@ Dagaz.Model.BuildDesign = function(design) {
     design.setup("You", "P6", 51, 14);
     design.setup("You", "P7", 48, 14);
     design.setup("You", "P7", 57, 14);
-    design.solution( South Bass Isle
-(;Y[i4h4];Y[];Y[];Y[];Y[i3h3];Y[];Y[];Y[];Y[];Y[i3h3];Y[];Y[];Y[g6f6];Y[];Y[f6e6];Y[];Y[];Y[e2d2];Y[];Y[b2c2];Y[];Y[];Y[];Y[g3f3];Y[];Y[];Y[f2e2];Y[];Y[e2d2];Y[])(;Y[b2c2];Y[];Y[])"", 14);
-    design.setupTitle( "", 14);
+    design.solution( "(;Y[i4h4];Y[];Y[];Y[];Y[i3h3];Y[];Y[];Y[];Y[];Y[i3h3];Y[];Y[];Y[g6f6];Y[];Y[f6e6];Y[];Y[];Y[e2d2];Y[];Y[b2c2];Y[];Y[];Y[];Y[g3f3];Y[];Y[];Y[f2e2];Y[];Y[e2d2];Y[])(;Y[b2c2];Y[];Y[])", 14);
+    design.setupTitle( "South Bass Isle", 14);
 
     design.setup("You", "No0b-under", 80, 15);
     design.setup("You", "No0b-under", 81, 15);

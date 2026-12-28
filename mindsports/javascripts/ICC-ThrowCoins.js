@@ -9,12 +9,12 @@ if (typeof isMobile == "undefined") isMobile = false;
 if (!isMobile)
 {	//	Mootools, previously part of Joomla 3 distribution; now added here for Joomja 4
 	//	only do so if not already done (window.addEvent is created by Mootools)
-	if (!window.addEvent) document.write('<script type="text/javascript" src="' + '/javascripts/mootools-core.js' + '"></scr'+'ipt>');
+	if (!window.addEvent) document.write('<script type="text/javascript" src="' + Joomla_root + 'javascripts/mootools-core.js' + '"></scr'+'ipt>');
 
 	//	Asset from mootools: include MUX.Dialog stuff
 	//Asset.javascript( '/javascripts/MUX.Dialog/MUX.Dialog.js');
 	//	IE(6) doesn't like the Asset use in this case, so do it the poor-man's way:
-	document.write('<script type="text/javascript" src="' + '/javascripts/MUX.Dialog/MUX.Dialog.js' + '"></scr'+'ipt>');
+	document.write('<script type="text/javascript" src="' + Joomla_root + 'javascripts/MUX.Dialog/MUX.Dialog.js' + '"></scr'+'ipt>');
 //	Asset.css( '/javascripts/MUX.Dialog/MUX.Dialog.css');		//	done is MUX.Dialog.js
 }
 
@@ -204,7 +204,7 @@ function ButtonNewDivination()
 {
 	MUX_Dialog = new MUX.Dialog({
 		title: 'New Divination',
-		content: '/javascripts/ICC-ThrowCoins.html',
+		content: Joomla_root + 'javascripts/ICC-ThrowCoins.html',
 		size: { x: 320, y: 360},
 		
 //	can't manipulate (like disable) these MUX buttons, so we stick to our own

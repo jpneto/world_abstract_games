@@ -1,5 +1,8 @@
 //	JavaScript & CSS support for incorporating the old Arena Broker with Joomla
 
+//	local copy: folder that holds 'javascripts/', wherever the site is placed
+var localRoot = document.currentScript.src.replace( /javascripts\/[^\/]*$/, '');
+
 function getStyleSheet( url)
 {
 	document.write('<link rel="stylesheet" href="' + url + '" type="text/css" />	');
@@ -21,15 +24,15 @@ if (window != top)	// inside a frame - assume Joomla
 //	getStyleSheet( '/cms/Joomla15/templates/siteground-j15-22/css/template.css');
 //	getStyleSheet( '/cms/Joomla15/templates/siteground-j15-22/css/grey.css');
 	//	SiteGround's nr 1 for Joomla 1.6 / 3.2
-	getStyleSheet( '/cms/Joomla43/templates/siteground-j16-1/css/template.css');
+	getStyleSheet( localRoot + 'templates/siteground-j16-1/css/template.css');
 	
 	//	define some appropriate custom styles
-	getStyleSheet( '/javascripts/JoomlaOn.css');
+	getStyleSheet( localRoot + 'javascripts/JoomlaOn.css');
 }
 else
 {	//	old style
 	//	define some appropriate custom styles
-	getStyleSheet( '/javascripts/JoomlaOff.css');
+	getStyleSheet( localRoot + 'javascripts/JoomlaOff.css');
 }
 
 
@@ -65,7 +68,7 @@ function DispatchFromJoomla()
 		else if (win2check.location.href.indexOf( "/players-section/Broker/") > 0)		//	Broker pages, like About and FAQ
 		{	var subpage = win2check.location.href.substring( win2check.location.href.indexOf("/Broker/"));
 			if (subpage.length > "/Broker/".length) {		//	truly a sub (primary broker index.html is set in Joomla's iframe definition)
-				newloc = "/Arena" + subpage;
+				newloc = localRoot + "Arena" + subpage;
 			}
 		}
 		
@@ -77,10 +80,10 @@ function DispatchFromJoomla()
 				)
 			{	newloc = "/cgi-bin/Arena/" + win2check.location.hash.substring(1);	//	trim first character ('?') from query string
 			}
-			else if (win2check.location.href.indexOf( "/players-section#Broker/") > 0)		//	Broker pages, like About and FAQ
+			else if (/\/players-section(\/about)?(\.html)?#Broker\//.test( win2check.location.href))		//	Broker pages, like About and FAQ
 			{	var subpage = win2check.location.href.substring( win2check.location.href.indexOf("#Broker/"));
 				if (subpage.length > "#Broker/".length) {		//	truly a sub (primary broker index.html is set in Joomla's iframe definition)			
-					newloc = "/Arena/" + win2check.location.hash.substring(1);	//	trim first character ('#') from hash string;
+					newloc = localRoot + "Arena/" + win2check.location.hash.substring(1);	//	trim first character ('#') from hash string;
 				}
 			}
 		}
@@ -113,7 +116,7 @@ function DispatchFromJoomla()
 	{	//	/Arena/Broker/index.html _not_ inside a frame
 		if (top.location.href.indexOf( "/Arena/Broker/") > 0)		//	doesn't fix Safari's bug :( but can't hurt
 		{	//	nothing fancy
-			top.location.replace( "/index.php/players-section/");		//	Joomla wrapper
+			top.location.replace( localRoot + "index.php/players-section.html");		//	Joomla wrapper
 		}
 	}
 
@@ -134,13 +137,13 @@ function DispatchFromOldBroker()
 
 		//	Joomla 4 method only, with separator token '#' (instead of '/')
 		if (top.location.href.indexOf( "/Arena/Broker/") > 0)		//	Broker pages, like About and FAQ
-		{	newloc = "/index.php/players-section#" + top.location.href.substring( top.location.href.indexOf("Broker/"));
+		{	newloc = localRoot + "index.php/players-section.html#" + top.location.href.substring( top.location.href.indexOf("Broker/"));
 		}
 		else if (top.location.href.indexOf( "/cgi-bin/Arena/") > 0		//	Broker script(s), like Serve, ListGames and ListScores
 				&& document.referrer.indexOf( "/cgi-bin/Arena/sec/") < 0	//	but not when called from a Manager script
 				&& document.referrer.indexOf( "/Arena/Broker/Manager/") < 0	//		nor when called from a Manager page
 				)
-		{	newloc = "/index.php/players-section#" + top.location.href.substring( top.location.href.indexOf("/Arena/") + "/Arena/".length);
+		{	newloc = localRoot + "index.php/players-section.html#" + top.location.href.substring( top.location.href.indexOf("/Arena/") + "/Arena/".length);
 		}
 		
 		if (newloc != null)

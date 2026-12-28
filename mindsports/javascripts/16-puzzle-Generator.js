@@ -20,7 +20,11 @@ function getJavaScript( url)
 	//	Note that you should split the closing script tag into two parts.
 }	//	getJavaScript
 
-getJavaScript( '/javascripts/AjaxConnexion.js');
+//	local copy: folder that holds 'javascripts/', wherever the site is placed
+var localRoot = document.currentScript.src.replace( /javascripts\/[^\/]*$/, '');
+
+getJavaScript( localRoot + 'javascripts/AjaxConnexion.js');
+getJavaScript( localRoot + 'javascripts/connexions-ortho.js');	//	saved solutions, replacing the server script
 
 /*	The cells of the grid will be staggered.
 	The size of the orthoGrid is assumed to be controlled
@@ -35,7 +39,7 @@ var sepCoord = ',';
 var tileCount = 16;
 var freeRow = 'x';
 
-var orthograms_imgroot = '/cms/Joomla43/images/icc-generator/orthograms/backslide/';
+var orthograms_imgroot = localRoot + 'cms/Joomla43/images/icc-generator/orthograms/backslide/';
 
 var init_img = orthograms_imgroot + 'blanc.gif';
 // init_img = '';
