@@ -134,6 +134,7 @@ details.sec[open]>summary{margin-bottom:4px}
    State: {b: Uint8Array NC (0 empty, 1 Teal, 2 Coral), turn: 0 Teal / 1 Coral, ply: turns played, passes: consecutive passes,
            G: groups of b, mx/cnt/ss: per player largest group, stone count, sum of squared group sizes,
            fa: per player, fa[p][k] = first ply at which p had a group of size >= k (-1 never),
+           h: hash of b, rep: how many times this position (same stones, same player to move) has occurred, prev: previous state,
            end: game over, w: winner 0/1, 2 = draw, -1 = none, lm: last move}.
    Moves: {t:"s", cells:[...], d}  slide the group made of cells one step in direction d;  {t:"r", c} remove the stone on c;  {t:"p"} pass. */
 var $=function(i){return document.getElementById(i)};
@@ -165,7 +166,7 @@ var GAME={
     "Slide one of your groups, as a whole, one step in one of the six directions. Every stone of the group moves one cell the same way, and every destination cell must be empty (or vacated by the group itself). After the slide the group may join other stones of yours.",
     "Remove "+remRule()+".",
     "Pass."]},
-  {h:"End",items:["The game ends when both players pass in a row.",
+  {h:"End",items:["The game ends when both players pass in a row, or when the same position (same stones, same player to move) occurs for the third time.",
     "The winner is the player with the largest connected group. If the largest groups are the same size, the player who first had a group of that size wins.",
     "Implementation notes: Teal moves first. You may only slide your own groups. The computer passes once the groups have not changed for 20 turns. Both players start with groups of size 1, so if the game ends with both largest groups at size 1 (or no stones at all), it is a draw."]}]},
   describe:function(s){var l=s.lm,who,k,mine;if(!l)return"";
@@ -195,10 +196,16 @@ function legalDirs(s,c){var G=s.G,k=G.gid[c],r=[],d;for(d=0;d<6;d++)if(slideOK(s
 function track(st,fa){var i,j;for(i=0;i<2;i++)for(j=0;j<=st.mx[i];j++)if(fa[i][j]<0)fa[i][j]=st.ply}
 // winner if the game ended now: larger group, else whoever reached that size first
 function winner(s){var a=s.mx[0],c=s.mx[1],x,y;if(a!==c)return a>c?0:1;x=s.fa[0][a];y=s.fa[1][a];return x<y?0:y<x?1:2}
+function hashOf(b){var h=17,c;for(c=0;c<NC;c++)h=Math.imul(h,31)+b[c]|0;return h}
+// how many times the position of s has occurred in the game so far (positions before a removal can never come back)
+function repeats(s){var n=1,e,c;
+  for(e=s.prev;e&&e.cnt[0]===s.cnt[0]&&e.cnt[1]===s.cnt[1];e=e.prev){if(e.h!==s.h||e.turn!==s.turn)continue;
+    for(c=0;c<NC&&e.b[c]===s.b[c];c++);if(c===NC)n++}
+  return n}
 function sig(s){return s.mx.join()+"/"+s.cnt.join()+"/"+s.ss.join()}
-function mkState(b,turn,ply,passes,fa,lm,prev){var G=groups(b),s={b:b,turn:turn,ply:ply,passes:passes,G:G,mx:G.mx,cnt:G.cnt,ss:G.ss,fa:fa,end:false,w:-1,lm:lm,since:ply};
+function mkState(b,turn,ply,passes,fa,lm,prev){var G=groups(b),s={b:b,turn:turn,ply:ply,passes:passes,G:G,mx:G.mx,cnt:G.cnt,ss:G.ss,fa:fa,end:false,w:-1,lm:lm,since:ply,h:hashOf(b),rep:1,prev:prev||null};
   if(prev&&sig(prev)===sig(s))s.since=prev.since;   // since: last ply at which the group structure changed
-  track(s,fa);if(passes>=2){s.end=true;s.w=winner(s)}return s}
+  track(s,fa);s.rep=repeats(s);if(passes>=2||s.rep>=3){s.end=true;s.w=winner(s)}return s}
 function newGame(){var b=new Uint8Array(NC),r,j,ch,c=0,fa=[new Int32Array(NC+1).fill(-1),new Int32Array(NC+1).fill(-1)];
   for(r=0;r<SETUP.length;r++)for(j=0;j<SETUP[r].length;j++,c++){ch=SETUP[r][j];if(ch==="x")b[c]=1;else if(ch==="o")b[c]=2}
   return mkState(b,0,0,0,fa,null)}
@@ -350,12 +357,13 @@ function render0(){
     $("n"+i).textContent=pname(i)+" – "+NAMES[i]+": largest group "+s.mx[i];
     $("s"+i).textContent=s.cnt[i]+" stone"+(s.cnt[i]===1?"":"s")+" in "+ng+" group"+(ng===1?"":"s")+
       (s.mx[i]?"; size "+s.mx[i]+" first reached "+(s.fa[i][s.mx[i]]?"on turn "+s.fa[i][s.mx[i]]:"at the start"):"")}
-  if(over){stt="Both passed. Largest groups: Teal "+s.mx[0]+", Coral "+s.mx[1]+". "+(s.w===2?"It's a draw.":"Game over: "+pname(s.w)+(isAI()?" ("+NAMES[s.w]+")":"")+" "+pverb(s.w,"wins","win")+(s.mx[0]===s.mx[1]?", having reached size "+s.mx[0]+" first.":"."))}
+  if(over){stt=(s.passes>=2?"Both passed.":"The same position occurred for the third time.")+" Largest groups: Teal "+s.mx[0]+", Coral "+s.mx[1]+". "+(s.w===2?"It's a draw.":"Game over: "+pname(s.w)+(isAI()?" ("+NAMES[s.w]+")":"")+" "+pverb(s.w,"wins","win")+(s.mx[0]===s.mx[1]?", having reached size "+s.mx[0]+" first.":"."))}
   else{
     stt=isHuman(s)?(isAI()?"Your turn ("+NAMES[s.turn]+").":NAMES[s.turn]+" to move."):"The computer is thinking…";
     if(hu){
       if(sg>=0)stt+=" Group of "+G.sz[sg]+" selected: "+(dirs.length?"click an arrow to slide it":"it can't slide")+(canRemove(p,p)?", or press Remove selected stone":"")+". Click the stone again to deselect.";
       else stt+=hint();
+      if(s.rep===2)stt+=" This position has now occurred twice: a third time ends the game.";
       if(s.passes===1){w=winner(s);stt+=" "+pname(1-s.turn)+" passed: passing now ends the game – "+(w===2?"a draw.":pname(w)+" "+pverb(w,"wins.","win."))}}}
   if(note)stt+=" "+note;
   $("status").textContent=stt;
@@ -420,7 +428,7 @@ document.addEventListener("click",function(e){if(view===null||!e.target.closest)
   if(t.closest("#board,svg,button,[data-i],[data-a]")){e.stopPropagation();e.preventDefault()}},true);
 setN(5);/* ---- match record: resign, move list, link export and import, board picture, keys ---- */
 var GAMEFILE="accumulation.html";   // exported links point at the game page itself: accumulation.html#v1-...
-var UX={vsel:"size",onV:function(){setN(+$("size").value)},extra:[],hl:"showHL",skip:{pr:1,ev:1,mv:1,key:1,v:1,r:1,prev:1,par:1,pa:1,_ms:1,an:1,ml:1,K:1,evt:1},kids:function(s){return gen(s).map(function(m){return apply(s,m)})},resign:function(s,R){var n=uxResign(s,R);n.end=true;return n}};
+var UX={vsel:"size",onV:function(){setN(+$("size").value)},extra:[],hl:"showHL",skip:{pr:1,ev:1,mv:1,key:1,v:1,r:1,prev:1,par:1,pa:1,_ms:1,an:1,ml:1,K:1,evt:1},kids:function(s){return s.end?[]:gen(s).map(function(m){return apply(s,m)})},resign:function(s,R){var n=uxResign(s,R);n.end=true;return n}};
 var uxBr=function(){return view!==null},uxLine=function(){return hist.concat(redo.slice().reverse())};
 function uxNm(i){if(UX.nm)return UX.nm(i);var S=typeof GAME!=="undefined"&&GAME.sides;return S&&S[i]?S[i].name:typeof NAMES!=="undefined"&&NAMES[i]?NAMES[i]:"Player "+(i+1)}
 function uxResign(s,R){var n=Object.assign({},s);n.w=1-R;n.rsg=R;n.ev=uxNm(R)+" resigned: "+uxNm(1-R)+" wins.";return n}

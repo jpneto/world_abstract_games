@@ -136,7 +136,8 @@ function hardMs(){return hardSecs()*1000-300}   // 0.3 s kept back for drawing t
    Board cells hold the signed height of what stands there: +h Blue, -h Red, 0 empty (h=1 is a single stone).
    A move is a sowing {f: origin square, p: [path squares], d: [pieces dropped on each], c: capture index or -1}.
    A state is {b: Int8Array(49), turn (0 Blue, 1 Red), n: moves made, w: winner (0, 1), 2 for a draw, or -1,
-               why, lm: last move info, passed: side that passed after the last move or -1, prev: previous state}.
+               why ("passes" or "limit"), lm: last move info, passed: side that passed after the last move or -1,
+               q: turns in a row without a capture (both players, passes included), prev: previous state}.
    Square index = rank*7+file (rank 0 = rank 1, Blue's side).
    ===================================================================== */
 var $=function(i){return document.getElementById(i)};
@@ -163,8 +164,8 @@ var GAME={
     "Single stones never move or capture.",
     "A player with no legal sowing must pass (done automatically here)."]},
   {h:"End of the game",items:[
-    "When both players pass in a row, the game ends.",
-    "The player with more stones on the board wins; equal counts are a draw."]}],
+    "When both players pass in a row, the game ends. The player with more stones on the board wins; equal counts are a draw.",
+    "The game also ends after 50 moves by each player in a row without a capture (a pass counts as a move). The player with more single stones (squares holding exactly one piece) then wins; equal counts are a draw."]}],
   describe:function(s){var l=s.lm,nm=GAME.sides;if(!l)return"";
     var t=nm[l.p].name+" sowed "+l.k+" from "+sq(l.f)+": "+l.p2.map(function(q,j){return sq(q)+" +"+l.d[j]}).join(", ");
     if(l.cap)t+=", capturing "+(l.cap===1?"a single stone":"a stack of "+l.cap)+" on "+sq(l.capAt);
@@ -172,6 +173,7 @@ var GAME={
     if(s.passed>=0)t+=" "+nm[s.passed].name+" had no legal sowing and passed.";
     return t}
 };
+var QMAX=100;   // turns without a capture that end the game: 50 by each player
 var N=7,NN=49,FX=[],FY=[],NB=[];
 (function(){for(var i=0;i<NN;i++){FX[i]=i%N;FY[i]=(i/N)|0;NB[i]=[];
   if(FX[i]>0)NB[i].push(i-1);if(FX[i]<N-1)NB[i].push(i+1);if(FY[i]>0)NB[i].push(i-N);if(FY[i]<N-1)NB[i].push(i+N)}})();
@@ -179,8 +181,9 @@ function sq(i){return"abcdefg"[FX[i]]+(FY[i]+1)}
 function sum(a,from){var s=0;for(var j=from||0;j<a.length;j++)s+=a[j];return s}
 function newState(){var b=new Int8Array(NN);
   [0,2,4,6].forEach(function(x){b[x]=5;b[42+x]=-5});[1,3,5].forEach(function(x){b[7+x]=3;b[35+x]=-3});
-  return{b:b,turn:0,n:0,w:-1,why:"",lm:null,passed:-1,prev:null}}
+  return{b:b,turn:0,n:0,w:-1,why:"",lm:null,passed:-1,q:0,prev:null}}
 function stones(b,t){var sg=t?-1:1,n=0;for(var i=0;i<NN;i++)if(b[i]*sg>0)n+=b[i]*sg;return n}
+function singles(b,t){var v=t?-1:1,n=0;for(var i=0;i<NN;i++)if(b[i]===v)n++;return n}
 // can side t make any sowing at all?
 function hasMove(b,t){var sg=t?-1:1,i,j,h,v;
   for(i=0;i<NN;i++){h=b[i]*sg;if(h<2)continue;
@@ -245,10 +248,11 @@ function doSow(b,t,m){var sg=t?-1:1,k=sum(m.d),cap=0,at=-1,j,q;
   return[cap,at]}
 function legal(s){return s.w>=0?[]:gen(s.b,s.turn,5)}
 function apply(s,m){var b=s.b.slice(),t=s.turn,o=1-t,r=doSow(b,t,m);
-  var ns={b:b,turn:o,n:s.n+1,w:-1,why:"",passed:-1,prev:s,
+  var ns={b:b,turn:o,n:s.n+1,w:-1,why:"",passed:-1,q:r[0]?0:s.q+1,prev:s,
     lm:{p:t,f:m.f,p2:m.p.slice(),d:m.d.slice(),k:sum(m.d),cap:r[0],capAt:r[1]}};
-  if(!hasMove(b,o)){ns.passed=o;ns.turn=t;
+  if(!hasMove(b,o)){ns.passed=o;ns.turn=t;ns.q++;
     if(!hasMove(b,t)){var a=stones(b,0),c=stones(b,1);ns.w=a>c?0:c>a?1:2;ns.why="passes"}}
+  if(ns.w<0&&ns.q>=QMAX){var x=singles(b,0),y=singles(b,1);ns.w=x>y?0:y>x?1:2;ns.why="limit"}
   return ns}
 function posKey(b,t){return b.join(",")+"/"+t}
 
@@ -257,31 +261,34 @@ function posKey(b,t){return b.join(",")+"/"+t}
    opponent could capture next turn, plus the largest it could capture itself, plus a little for owning
    stacks (only stacks can move). Easy looks at stone difference only with lots of randomness; Medium uses
    the full score; Hard takes Medium's 12 best moves and checks every opponent reply to each.
-   Repeating a recent position is penalised so games keep moving. */
+   Repeating a recent position is penalised so games keep moving. As the limit of turns without a capture gets
+   near, single stones count more and more, because they decide the game there. */
 var simulating=false,WIN=1e6,INF=1e9;
 function rn(n){return Math.floor(Math.random()*n)}
 function mat(b,t){var s=0,sg=t?-1:1;for(var i=0;i<NN;i++)s+=b[i]*sg;return s}
-function evalFor(b,t){var sg=t?-1:1,m=0,st=0,i,v,o=1-t;
+// q: turns in a row without a capture
+function evalFor(b,t,q){var sg=t?-1:1,m=0,st=0,i,v,o=1-t,sd;
   for(i=0;i<NN;i++){v=b[i];if(!v)continue;m+=v*sg;if(v>=2||v<=-2)st+=v*sg>0?1:-1}
   var mo=hasMove(b,t),oo=hasMove(b,o);
   if(!mo&&!oo)return m>0?WIN+m:m<0?-WIN+m:0;
+  if(q>QMAX-40){sd=singles(b,t)-singles(b,o);if(q>=QMAX)return sd>0?WIN+sd:sd<0?-WIN+sd:0;st+=sd*(q-QMAX+40)/2}
   if(!oo)return 100*m+85*capScan(b,t,false)+4*st;
   return 100*m-85*capScan(b,o,false)+20*capScan(b,t,false)+4*st}
 function aiMove(s){
   var t0h=Date.now(),lv=+$("level").value,t=s.turn,b=s.b,ms=gen(b,t,5),recent=new Set(),p=s,k;
   for(k=0;k<8&&p;k++){recent.add(posKey(p.b,p.turn));p=p.prev}
-  var sc=ms.map(function(m){var b1=b.slice(),v;doSow(b1,t,m);
-    v=lv===1?100*mat(b1,t)+Math.random()*150:evalFor(b1,t)+Math.random()*(lv===2?8:2);
+  var sc=ms.map(function(m){var b1=b.slice(),v,q=doSow(b1,t,m)[0]?0:s.q+1;if(!hasMove(b1,1-t))q++;
+    v=lv===1?100*mat(b1,t)+Math.random()*150:evalFor(b1,t,q)+Math.random()*(lv===2?8:2);
     if(recent.has(posKey(b1,1-t)))v-=30;
-    return{m:m,v:v,b:b1}});
+    return{m:m,v:v,b:b1,q:q}});
   sc.sort(function(a,c){return c.v-a.v});
   if(lv<3)return apply(s,sc[0].m);
   var best=-INF,bm=sc[0].m;
   sc.slice(0,simulating?12:Math.max(12,Math.round(12*hardSecs()/5))).forEach(function(x,ix){var b1=x.b,o=1-t,v,j;   // more time: more moves checked
     if(!simulating&&ix>=3&&Date.now()-t0h>hardMs())return;   // out of time for the "Hard time (s)" box
-    if(!hasMove(b1,o))v=evalFor(b1,t);
+    if(x.q>=QMAX||!hasMove(b1,o))v=evalFor(b1,t,x.q);
     else{var rs=gen(b1,o,3),bo=-INF;
-      for(j=0;j<rs.length;j++){var b2=b1.slice();doSow(b2,o,rs[j]);var w=evalFor(b2,o);if(w>bo)bo=w}
+      for(j=0;j<rs.length;j++){var b2=b1.slice(),q2=doSow(b2,o,rs[j])[0]?0:x.q+1;if(!hasMove(b2,t))q2++;var w=evalFor(b2,o,q2);if(w>bo)bo=w}
       v=-bo}
     if(recent.has(posKey(b1,1-t)))v-=30;
     v+=Math.random()*2;
@@ -291,7 +298,7 @@ function aiMove(s){
 var sim=null;
 function runSim(){   // computer vs computer, to look for first/second-player advantage
   if(sim){sim.stop=true;return}
-  var CAP=300,me=sim={stop:false},TOTAL=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
+  var CAP=6000,me=sim={stop:false},TOTAL=Math.max(10,Math.min(1000,+$("simN").value||10)),RND=Math.max(0,Math.min(20,isNaN(+$("simR").value)?4:+$("simR").value)),
       done=0,w=[0,0,0],un=0,g=newState(),plies=0,lvName=$("level").options[$("level").selectedIndex].text,nm=GAME.sides.map(function(x){return x.name}),ids=["mode","side","level","hardT","new","undo","redo","simN","simR"];
   ids.forEach(function(i){$(i).disabled=true});simulating=true;sow=null;render();
   $("sim").textContent="Stop simulation";
@@ -399,9 +406,9 @@ function render(){
       "<small>Stones on board: <b>"+n+"</b></small>"+
       "<small>"+stk+" stack"+(stk===1?"":"s")+(stk?" (tallest "+top+")":"")+", "+sgl+" single stone"+(sgl===1?"":"s")+"</small>"}
   var must=!over&&capScan(b,P,false)>0;
-  if(over){var c0=stones(b,0),c1=stones(b,1);
-    st="Game over: both players passed. "+names[0]+" "+c0+", "+names[1]+" "+c1+" — "+(s.w===2?"a draw.":names[s.w]+(ai?(humanColor()===s.w?" (you)":" (computer)"):"")+" wins.")}
-  else st=names[P]+" to move"+(humanTurn()?"":" (computer thinking…)")+(must?" — a capture is available and must be made":"")+".";
+  if(over){var lim=s.why==="limit",c0=lim?singles(b,0):stones(b,0),c1=lim?singles(b,1):stones(b,1);
+    st="Game over: "+(lim?"50 moves each without a capture. Single stones: ":"both players passed. ")+names[0]+" "+c0+", "+names[1]+" "+c1+" — "+(s.w===2?"a draw.":names[s.w]+(ai?(humanColor()===s.w?" (you)":" (computer)"):"")+" wins.")}
+  else st=names[P]+" to move"+(humanTurn()?"":" (computer thinking…)")+(must?" — a capture is available and must be made":"")+"."+(s.q>=40?" Moves without a capture: "+(s.q>>1)+" of 50 each.":"");
   $("status").textContent=st;
   $("last").textContent=(GAME.describe(s)+" "+note).trim();
   if(hu&&sow){var hh=b[sow.f]*sg,pl=sum(sow.d),err=sow.p.length?checkMove(b,P,sow):"";
@@ -496,7 +503,13 @@ function uxAuto(s){
   for(var i=0;i<UXC.length;i++){try{var L=eval(UXC[i]);
     if(Array.isArray(L)&&L.length&&L.every(function(x){return x&&typeof x==="object"&&x!==s&&("turn" in x||"b" in x)})){window.__uxPick=i;return L}}catch(e){}}
   window.__uxPick=-1;return[]}
-var UX={vsel:"",extra:[],coAuto:1,hl:"showHL",skip:{ms:1,pr:1,ev:1,mv:1,key:1,v:1,r:1,prev:1,par:1,pa:1,_ms:1,an:1,ml:1,K:1,evt:1},kids:function(s){return uxAuto(s)}};
+var STEPS=[-1,1,-N,N];   // left, right, down, up
+var UX={vsel:"",extra:[],coAuto:1,hl:"showHL",skip:{ms:1,pr:1,ev:1,mv:1,key:1,v:1,r:1,prev:1,par:1,pa:1,_ms:1,an:1,ml:1,K:1,evt:1},kids:function(s){return legal(s).map(function(m){return apply(s,m)})},
+  // a sowing as numbers: its stack, then one number per path square, direction (0-3) + 4 x (pieces dropped - 1). Any legal sowing fits, listed by gen or not
+  enc:function(p,s){var l=s.lm,c=l.f;return[l.f].concat(l.p2.map(function(q,j){var k=STEPS.indexOf(q-c);c=q;return k+4*(l.d[j]-1)}))},
+  dec:function(s,a){var m={f:a[0],p:[],d:[],c:-1},c=a[0],j;if(!(c>=0&&c<NN))return null;
+    for(j=1;j<a.length;j++){if(!(a[j]>=0))return null;c+=STEPS[a[j]%4];m.p.push(c);m.d.push((a[j]>>2)+1)}
+    return checkMove(s.b,s.turn,m)?null:apply(s,m)}};
 var uxBr=function(){return view!==null},uxLine=function(){return hist.concat(redo.slice().reverse())};
 function uxOver(s){return UX.over?UX.over(s):s.w>=0}
 function uxNm(i){if(UX.nm)return UX.nm(i);var S=typeof GAME!=="undefined"&&GAME.sides;return S&&S[i]?S[i].name:typeof NAMES!=="undefined"&&NAMES[i]?NAMES[i]:"Player "+(i+1)}
@@ -621,7 +634,7 @@ function matchCode(){
     if(s.rsg!==undefined){seq.push(L.length+s.rsg);mx=Math.max(mx,L.length+s.rsg+1);break}
     i=uxFind(L,s);if(i<0)break;seq.push(i);mx=Math.max(mx,L.length)}
   var w=Math.max(1,(mx-1).toString(36).length);
-  return{code:c+"-"+uxExtra()+w+seq.map(function(x){
+  return{code:c+"-"+uxExtra()+(UX.enc?"y":"")+w+seq.map(function(x){
     if(!UX.enc)return uxB36(x,w);
     if(x[0]==="r")return"0"+x[1];
     return(x.length+1).toString(36)+x.map(function(y){return uxB36(y,w)}).join("")}).join(""),n:seq.length};
@@ -643,9 +656,10 @@ function loadMatch(code){
   start();if(body&&UX.twoP)UX.twoP();if(body.length<=ex)return true;
   if(body[ex]==="z"){try{uxSnapLoad(body.slice(ex+1))}catch(e){start();note="The match in the link could not be read."}
     redo=[];view=null;if(UX.after)UX.after();render();uxList();if(UX.cont)UX.cont();return true}
+  var nf=body[ex]==="y";if(nf)ex++;   // "y": moves written with UX.enc; older links hold each move's index in the list of legal moves
   var w=parseInt(body[ex],36),mv=body.slice(ex+1);
   if(!(w>0)){note="The match in the link could not be read.";render();return true}
-  if(UX.enc){k=0;var n=0;
+  if(nf){k=0;var n=0;
     while(k<mv.length){var s=cur(),ln=parseInt(mv[k++],36),arr=[],ns=null;
       if(ln===0){hist.push((UX.resign||uxResign)(s,+mv[k]));break}
       for(var j=0;j<ln-1;j++){arr.push(parseInt(mv.substr(k,w),36));k+=w}
