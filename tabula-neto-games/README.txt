@@ -32,6 +32,7 @@ untrained player of the same game. The exceptions:
 - Xana: no difference seen (141 to 140, at 5 ms a move).
 - Pippinzip (57 to 41), Sheepdogs (29 to 24) and Progressive Orthodox Chess
   (8 to 6, 9 draws): only a little better, if at all.
-- Accumulation and Unstack: no match came to an end. The page has no rule
-  against repetition in these games, so neither has the script, and a player
-  can avoid the end for ever.
+
+Accumulation (18 to 0) and Unstack (13 to 0) were trained again after their end
+rules changed on the page in December 2026. Test games between two trained
+players lasted up to 737 moves in Accumulation and 395 clicks in Unstack.
