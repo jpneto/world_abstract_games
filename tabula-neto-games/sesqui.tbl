@@ -1,0 +1,69 @@
+; Sesqui
+;
+; João Pedro Neto and Bill Taylor, 2007. Drop a stone next to one of yours, then move
+; another of your stones like a chess queen. Black joins top and bottom, White left and
+; right, and diagonal steps count. Two black and two white stones may never stand crosswise
+; in a 2×2 square.
+; Opening: Black places two black stones and a white one. Then White says :white-moves or
+; takes the black side. In that case the board is mirrored and recoloured, so that Black
+; still joins top and bottom, and Black has the next move.
+(game sesqui
+  (def board-size 15)                      ; or 9, 13, 19, 23
+  (board square (rect board-size board-size))
+  (def all-ways (union orth diag))
+  (def (around point) (for (direction all-ways) (step direction point)))
+  (use (connection around))                ; gives connects?
+  (state (at (point sites)) empty)
+  (state (opened?) false)
+  (turn-state (dropped) none)              ; the stone of this turn
+  (def (goals player)
+    (if (= player Black) (set (side 0) (side 2)) (set (side 1) (side 3))))
+  (def (joined? player) (connects? player (goals player)))
+
+  (def (crosswise? point player)           ; with a stone of player at point
+    (let (enemy (other player))
+      (some (corner diag)
+        (and (= (at (step corner point)) player)
+             (= (at (step (tuple (nth corner 0) 0) point)) enemy)
+             (= (at (step (tuple 0 (nth corner 1)) point)) enemy)))))
+
+  ; --- the opening
+  (def place-opening
+    (if (< ply 2)
+        (do (place Black empties) (again))
+        (place White empties)))
+  (def change-sides
+    (put (at (tuple (nth point 1) (nth point 0)))
+         (cond ((= (at point) Black) White) ((= (at point) White) Black) (true empty))
+      (point sites)))
+  (def choose-side
+    (do (put (opened?) true)
+        (either (named :white-moves (again))
+                (named :take-black change-sides))))
+
+  ; --- a turn
+  (def (targets from)                      ; where a stone may go, once it is lifted
+    (only (to (joined (direction all-ways) (slide from direction))) (not (crosswise? to me))))
+  (def (can-move? stone)
+    (let (lifted (the (after (put (at stone) empty))))
+      (under lifted (not (null? (targets stone))))))
+  (def drop
+    (pick (point (only (p (joined (stone (stones me)) (adj stone)))
+                   (and (empty? p) (not (crosswise? p me)))))
+      (do (put (at point) me)
+          (put (dropped) point)
+          (if (joined? me)
+              (do)                         ; this wins at once
+              (do (require (some (stone (minus (stones me) (set point))) (can-move? stone)))
+                  (again))))))
+  (def fly
+    (pick (from (minus (stones me) (set (dropped))))
+      (do (put (at from) empty)
+          (pick (to (targets from)) (put (at to) me)))))
+  (move (cond ((< ply 3) place-opening)
+              ((not (opened?)) choose-side)
+              ((= (dropped) none) drop)
+              (true fly)))
+  (end (when (opened?)
+         (cond ((joined? me) me)
+               ((stuck? turn) (other turn))))))

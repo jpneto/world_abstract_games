@@ -1,0 +1,77 @@
+; HexSprawl
+;
+; João Pedro Neto, 2027 (a draft). Stacks of one to six pieces, shown as a number. Two stacks
+; of yours support each other if they lie in line with only empty cells, at least one, between
+; them. In a turn, place a single piece where it is supported, or add a piece to one of your
+; stacks, which must then sprawl, or pass.
+; A stack that sprawls has N pieces, with the new one. They go in N different directions,
+; exactly N cells far. They can fly over stacks smaller than N-1 and land on an empty cell,
+; on an enemy stack smaller than N-1, which is captured, or on a stack of yours, which grows.
+; To sprawl, click the stack and then the N cells where the pieces land. At the end of your
+; turn, your stacks that are not supported and not next to a supported one are removed.
+; After two passes in a row, count your pieces and the empty cells between your stacks that
+; are not also between enemy stacks.
+(game hexsprawl
+  (def highest 6)
+  (board hex (hexagon 7))
+  (state (at (cell sites))
+    (cond ((= cell (tuple 0 0)) :hole)
+          ((in? cell (set (tuple -3 0) (tuple -3 3) (tuple 0 -3))) (piece Black 1))
+          ((in? cell (set (tuple 3 0) (tuple 3 -3) (tuple 0 3))) (piece White 1))
+          (true empty)))
+  (state (passes) 0)
+  (turn-state (source) none)               ; the cell of the stack that is sprawling
+  (turn-state (force) 0)                   ; its size, with the new piece
+  (turn-state (landed) (set))              ; where its pieces have landed
+
+  (def (height cell) (if (= (owner (at cell)) none) 0 (kind (at cell))))
+  (def (path from direction player)        ; the empty cells up to the next stack, if it is
+    (let (free (slide from direction))     ; one of this player
+      (if (= (owner (at (walk from direction (+ (size free) 1)))) player) free (set))))
+  (def (supported? cell player)
+    (some (direction orth) (not (null? (path cell direction player)))))
+  (def (paths player)
+    (joined (cell (stones player)) (direction orth) (path cell direction player)))
+  (def finish
+    (let (safe (only (cell (stones me)) (supported? cell me)))
+      (clear (minus (stones me) (union safe (joined (cell safe) (adj cell)))))))
+
+  (def (landing from direction size-now)   ; none if the way or the last cell is blocked
+    (let (last (walk from direction size-now))
+      (when (and (!= last none)
+                 (not (= (at last) :hole))
+                 (every (i (range 1 size-now))
+                   (let (passed (walk from direction i))
+                     (and (< (height passed) (- size-now 1)) (not (= (at passed) :hole)))))
+                 (if (mine? last)
+                     (< (height last) highest)
+                     (< (height last) (max 1 (- size-now 1)))))
+        last)))
+  (def (landings from size-now) (for (direction orth) (landing from direction size-now)))
+
+  (def new-stack
+    (do (place (piece me 1) (only (cell empties) (supported? cell me))) (put (passes) 0) finish))
+  (def start-sprawl
+    (pick (cell (only (c (stones me)) (< (height c) highest)))
+      (let (size-now (+ (height cell) 1))
+        (do (require (>= (size (landings cell size-now)) size-now))
+            (put (source) cell)
+            (put (force) size-now)
+            (put (at cell) empty)
+            (put (passes) 0)
+            (again)))))
+  (def land-piece
+    (pick (cell (minus (landings (source) (force)) (landed)))
+      (do (put (at cell) (piece me (if (mine? cell) (+ (height cell) 1) 1)))
+          (put (landed) (union (landed) (set cell)))
+          (if (= (size (landed)) (force)) finish (again)))))
+  (move
+    (if (= (source) none)
+        (either new-stack start-sprawl
+                (named :pass (put (passes) (+ (passes) 1)) finish))
+        land-piece))
+
+  (def (score player)
+    (fold (total (size (minus (paths player) (paths (other player))))) (cell (stones player))
+      (+ total (height cell))))
+  (end (when (= (passes) 2) (higher (score Black) (score White)))))

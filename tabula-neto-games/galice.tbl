@@ -1,0 +1,87 @@
+; Galice
+;
+; João Pedro Neto, 2002. Go on two boards of 7×7. In a turn, swap one of your stones to the
+; same point of the other board, which must be empty, and then drop a new stone on any empty
+; point if you like, or say :done. If you cannot swap, drop a stone. You may always pass. Stones
+; without liberties are captured after each step, and suicide is not allowed. You may not swap
+; the same stone in two of your turns running, nor bring back the position before the last
+; turn of the opponent, nor leave a position in which no stone at all can be swapped.
+; After two passes in a row, stones and surrounded points count.
+; Opening: Black places three black stones and two white ones. White chooses a side, and
+; the side with two stones moves next. After :take-black the stones change their colours.
+(module (two-boards n)                     ; with an empty column between them
+  (def shape (for (x (range (+ (* 2 n) 1))) (y (range n)) (when (!= x n) (tuple x y))))
+  (def edge-count 1)
+  (def (edge i) shape))
+(game galice
+  (def board-size 7)
+  (board square (two-boards board-size))
+  (use enclosure)                          ; gives dead, group and liberties
+  (use territory)                          ; gives area
+  (state (at (point sites)) empty)
+  (state (stage) 0)                        ; opening stones placed; 5 before the choice, then 6
+  (state (passes) 0)
+  (state (last-swapped (player players)) none)       ; where that stone is now
+  (state (turn-began (player players)) none)         ; the number of that position
+  (turn-state (swapped?) false)
+
+  (def (partner point)                     ; the same point on the other board
+    (let (far (+ board-size 1))
+      (+ point (tuple (if (< (nth point 0) board-size) far (- far)) 0))))
+  (def (can-stand? point player)           ; is a stone of player here no suicide?
+    (some (next (adj point))
+      (cond ((empty? next) true)
+            ((= (at next) player) (> (size (liberties (group next))) 1))
+            (true (= (size (liberties (group next))) 1)))))
+  (def (can-swap? stone)
+    (and (empty? (partner stone)) (can-stand? (partner stone) (at stone))))
+  (def (swaps player)
+    (only (stone (stones player))
+      (and (!= stone (last-swapped player)) (can-swap? stone))))
+
+  (def ko?                                 ; the position before the opponent's turn is back
+    (and (!= (turn-began opp) none)
+         (= at (under (nth past (turn-began opp)) at))))
+  (def fine?                               ; may a turn end like this?
+    (and (not ko?) (some (stone (minus sites empties)) (can-swap? stone))))
+
+  (def begin-turn (do (put (turn-began me) ply) (put (passes) 0)))
+  (def drop
+    (pick (point (only (p empties) (can-stand? p me)))
+      (do (put (at point) me)
+          (clear (dead opp))
+          (require fine?))))
+  (def swap
+    (pick (stone (swaps me))
+      (do (shift stone (partner stone))
+          (clear (dead opp))
+          (put (last-swapped me) (partner stone))
+          (put (swapped?) true)
+          begin-turn
+          (require (or fine? (not (null? (after drop)))))
+          (again))))
+  (def main-turn
+    (if (swapped?)
+        (either drop (named :done (require fine?)))
+        (either
+          (if (null? (swaps me)) (do drop begin-turn (put (last-swapped me) none)) swap)
+          (named :pass
+            (put (turn-began me) ply)
+            (put (last-swapped me) none)
+            (put (passes) (+ (passes) 1))))))
+
+  (def place-opening
+    (do (place (if (< (stage) 3) Black White) empties)
+        (put (stage) (+ (stage) 1))
+        (if (= (stage) 5)
+            (require (some (stone (minus sites empties)) (can-swap? stone)))
+            (again))))
+  (def choose-side
+    (do (put (stage) 6)
+        (either (named :stay-white (again))
+                (named :take-black
+                  (put (at stone) (other (at stone)) (stone (minus sites empties)))))))
+  (move (cond ((< (stage) 5) place-opening)
+              ((= (stage) 5) choose-side)
+              (true main-turn)))
+  (end (when (= (passes) 2) (higher (area Black) (area White)))))

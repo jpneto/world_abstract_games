@@ -1,0 +1,92 @@
+; Unstack
+;
+; João Pedro Neto, 2001. Sow a stack: lay some of its pieces, or all, along a path of squares
+; next to each other, at least one on each. The path may not visit a square twice or come
+; back to the stack. Pieces on your own squares make them higher. An enemy is captured if you
+; still hold at least as many pieces when you arrive. Only one capture is possible in a
+; turn, and it is mandatory if there is any. A single piece cannot move. If nobody can move,
+; the player with more pieces wins.
+; Click the stack and then the squares, one for each piece. Click the last square again to
+; lay another piece there, and :done to keep the rest where it is.
+(game unstack
+  (def board-size 7)
+  (board square (rect board-size board-size))
+  (def (start-height column from-edge)     ; stacks of five and three in turn
+    (cond ((= from-edge (mod column 2)) (if (= from-edge 0) 5 3)) (true 0)))
+  (def (lower row) (min row (- board-size 1 row)))
+  (state (at (square sites))
+    (let (column (nth square 0)) (row (nth square 1))
+      (cond ((= (start-height column (lower row)) 0) empty)
+            ((< row 2) Black)
+            (true White))))
+  (state (height (square sites)) (start-height (nth square 0) (lower (nth square 1))))
+  ; During a turn:
+  (turn-state (source) none)               ; the stack that is being sown,
+  (turn-state (left) 0)                    ; what is left of it,
+  (turn-state (path) (set))                ; the squares so far,
+  (turn-state (last-square) none)          ; the last of them,
+  (turn-state (must-capture?) false)       ; still to be done in this turn,
+  (turn-state (captured?) false)           ; and whether it is done
+  (turn-state (owed) 0)                    ; pieces still to lay from the captured square on
+
+  ; Can a hand of pieces that goes on from this square still capture something?
+  (def (can-capture? from hand visited)
+    (nth (fold (found (tuple (set from) false)) (laid (range hand))
+           (if (nth found 1)
+               found
+               (let (ahead (minus (joined (square (nth found 0)) (adj square)) visited))
+                 (tuple (union (nth found 0) (only (square ahead) (not (theirs? square))))
+                        (some (square ahead)
+                          (and (theirs? square) (<= (height square) (- hand laid))))))))
+         1))
+  (def stacks (only (square (stones me)) (> (height square) 1)))
+  (def capture-possible?
+    (some (stack stacks) (can-capture? stack (height stack) (set stack))))
+  (def (can-sow? player)
+    (as player
+      (some (stack stacks) (next (adj stack))
+        (or (not (theirs? next)) (<= (height next) (height stack))))))
+
+  (def (lay square)                        ; one piece; the square is a legal next one
+    (let (enemy? (theirs? square)) (size-there (height square))
+      (do (put (height square) (if enemy? 1 (+ size-there 1)))
+          (put (at square) me)
+          (put (left) (- (left) 1))
+          (put (height (source)) (left))
+          (put (at (source)) (if (= (left) 0) empty me))
+          (put (path) (union (path) (set square)))
+          (put (last-square) square)
+          (if enemy?
+              (do (put (must-capture?) false)
+                  (put (captured?) true)
+                  (put (owed) (- size-there 1)))
+              (put (owed) (max 0 (- (owed) 1))))
+          (if (= (left) 0) (do) (again)))))
+  (def (open? square)                      ; can the next piece go here?
+    (if (theirs? square)
+        (and (must-capture?) (<= (height square) (left)))
+        (or (not (must-capture?))
+            (can-capture? square (- (left) 1) (union (path) (set square (source)))))))
+  (def (next-squares from)
+    (only (square (minus (adj from) (union (path) (set (source))))) (open? square)))
+
+  (def start
+    (do (put (must-capture?) capture-possible?)
+        (pick (stack stacks)
+          (do (put (source) stack)
+              (put (left) (height stack))
+              (pick (to (next-squares stack)) (lay to))))))
+  (def go-on
+    (either (pick (to (union (next-squares (last-square))
+                             (only (same (set (last-square))) (open? same))))
+              (lay to))
+            (do (require (and (= (owed) 0) (not (must-capture?)))) (named :done))))
+  (move (cond ((!= (source) none) go-on)
+              ((can-sow? me) start)
+              (true pass)))
+
+  (def (score player)
+    (fold (total 0) (square (stones player)) (+ total (height square))))
+  (end (cond ((and (!= (source) none) (= turn me)) none)     ; the turn goes on
+             ((not (or (can-sow? Black) (can-sow? White)))
+              (higher (score Black) (score White))))))

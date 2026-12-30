@@ -1,0 +1,184 @@
+; Balanced Swap Chess
+;
+; João Pedro Neto, 1998. Every turn is a chess move and then a swap: one of your pieces trades
+; places with a piece, yours or the opponent's, on a square where it could move if the
+; square were empty, or capture. White's first turn has no swap. Neither the move nor the swap
+; may leave your king in check. Whoever cannot make both loses, so stalemate is a loss too.
+; A pawn that a swap brings to its last row is promoted at once, by the player who swapped.
+; A pawn on its first or second row may go two steps. A king or rook that was swapped cannot
+; castle any more. To castle, click the king and then the square two columns away.
+(game balanced-swap-chess
+  (def last-index 7)
+  (first White)
+  (board square (rect 8 8))
+  (def back-row
+    (tuple :rook :knight :bishop :queen :king :bishop :knight :rook))
+  (state (at (square sites))
+    (let (column (nth square 0)) (row (nth square 1))
+      (cond ((= row 0) (piece White (nth back-row column)))
+            ((= row 1) (piece White :pawn))
+            ((= row 6) (piece Black :pawn))
+            ((= row 7) (piece Black (nth back-row column)))
+            (true empty))))
+  (def rook-columns (set 0 last-index))
+  (def king-column 4)
+  (state (may-castle (player players) (rook-column rook-columns)) true)
+  (state (jumped-over) none)               ; square a pawn just passed: en passant
+  (state (quiet-moves) 0)                  ; since the last capture or pawn move
+
+  ; --- where a piece can go
+  (def every-way (union orth diag))
+  (def knight-jumps
+    (set (tuple 1 2) (tuple 2 1) (tuple 2 -1) (tuple 1 -2)
+         (tuple -1 -2) (tuple -2 -1) (tuple -2 1) (tuple -1 2)))
+  (def forward (if (= me White) 1 -1))
+  (def (home-row player) (if (= player White) 0 last-index))
+  (def (is? square kind-wanted) (= (kind (at square)) kind-wanted))
+  (turn-state (moved?) false)              ; the chess move is done, the swap comes next
+
+  (def (beyond from direction)             ; the first square that is not empty, or none
+    (walk from direction (+ (size (slide from direction)) 1)))
+  (def (ride from directions)
+    (joined (direction directions)
+      (union (slide from direction)
+             (only (square (set (beyond from direction))) (theirs? square)))))
+  (def (hop from directions)
+    (only (to (for (direction directions) (step direction from))) (not (mine? to))))
+  (def (pawn-diagonals from)
+    (for (sideways (set -1 1)) (step (tuple sideways forward) from)))
+  (def (pawn-moves from)
+    (let (ahead (tuple 0 forward))
+         (one (step ahead from))
+         (two (step ahead one))
+         (may-jump? (in? (nth from 1) (set (home-row me) (+ (home-row me) forward))))
+      (union (when (empty? one) (set one))
+             (when (and may-jump? (empty? one) (empty? two)) (set two))
+             (only (to (pawn-diagonals from))
+               (or (theirs? to) (and (= to (jumped-over)) (empty? to)))))))
+  (def (targets from)
+    (cond ((is? from :pawn)   (pawn-moves from))
+          ((is? from :knight) (hop from knight-jumps))
+          ((is? from :bishop) (ride from diag))
+          ((is? from :rook)   (ride from orth))
+          ((is? from :queen)  (ride from every-way))
+          (true               (hop from every-way))))
+
+  ; --- check: look outwards from a square for enemy pieces that could take it
+  (def (enemy-among? squares kinds)
+    (some (square squares)
+      (and (theirs? square) (in? (kind (at square)) kinds))))
+  (def (attacked? square)
+    (or (enemy-among? (hop square knight-jumps) (set :knight))
+        (enemy-among? (pawn-diagonals square) (set :pawn))
+        (enemy-among? (hop square every-way) (set :king))
+        (some (direction orth)
+          (enemy-among? (set (beyond square direction)) (set :rook :queen)))
+        (some (direction diag)
+          (enemy-among? (set (beyond square direction)) (set :bishop :queen)))))
+  (def in-check? (some (king (pieces me :king)) (attacked? king)))
+
+  ; --- the chess move
+  (def (lose-castling squares)             ; something moved from, to or between these
+    (put (may-castle player rook-column) false
+      (player players)
+      (rook-column (only (column rook-columns)
+        (not (null? (meet squares
+                          (set (tuple column (home-row player))
+                               (tuple king-column (home-row player))))))))))
+  (def (promote square owner-of)
+    (pick (new-kind (set :queen :rook :bishop :knight))
+      (put (at square) (piece owner-of new-kind))))
+  (def ordinary-move
+    (pick (from (stones me)) (to (targets from))
+      (let (pawn? (is? from :pawn))
+           (en-passant? (and pawn? (= to (jumped-over)) (empty? to)))
+           (behind (tuple (nth to 0) (- (nth to 1) forward)))
+           (double-step? (and pawn? (= (step (tuple 0 (* 2 forward)) from) to)))
+        (do (put (quiet-moves) (if (or pawn? (theirs? to)) 0 (+ (quiet-moves) 1)))
+            (if en-passant? (put (at behind) empty) (do))
+            (put (jumped-over) (if double-step? behind none))
+            (lose-castling (set from to))
+            (shift from to)
+            (if (and pawn? (= (nth to 1) (home-row opp))) (promote to me) (do))))))
+  (def (between rook-column)               ; columns that must be empty
+    (if (= rook-column 0) (range 1 king-column) (range (+ king-column 1) last-index)))
+  (def (toward rook-column) (if (= rook-column 0) -1 1))
+  (def castling-targets                    ; two columns left or right of the king
+    (for (rook-column rook-columns)
+      (let (row (home-row me)) (side-step (toward rook-column))
+        (when (and (may-castle me rook-column)
+                   (every (column (between rook-column)) (empty? (tuple column row)))
+                   (not in-check?)
+                   (not (attacked? (tuple (+ king-column side-step) row))))
+          (tuple (+ king-column (* 2 side-step)) row)))))
+  (def castle
+    (pick (king (pieces me :king)) (to castling-targets)
+      (let (row (home-row me))
+           (rook-column (if (< (nth to 0) king-column) 0 last-index))
+           (rook-target (- (nth to 0) (toward rook-column)))
+        (do (shift king to)
+            (shift (tuple rook-column row) (tuple rook-target row))
+            (lose-castling (set king))
+            (put (jumped-over) none)
+            (put (quiet-moves) (+ (quiet-moves) 1))))))
+  (def chess-move
+    (do (either ordinary-move castle) (require (not in-check?))))
+
+  ; --- the swap
+  (def (occupied squares) (only (square squares) (not (empty? square))))
+  (def (swap-targets from)                 ; the pieces that a piece of mine can swap with
+    (cond ((is? from :pawn)
+           (let (one (step (tuple 0 forward) from))
+                (two (step (tuple 0 (* 2 forward)) from))
+                (may-jump? (in? (nth from 1) (set (home-row me) (+ (home-row me) forward))))
+             (occupied (union (set one (when (and may-jump? (empty? one)) two))
+                              (pawn-diagonals from)))))
+          ((is? from :knight) (occupied (for (jump knight-jumps) (step jump from))))
+          ((is? from :king)   (occupied (for (way every-way) (step way from))))
+          (true
+           (for (way (cond ((is? from :bishop) diag) ((is? from :rook) orth) (true every-way)))
+             (beyond from way)))))
+  (def (last-row-pawn? square)
+    (and (is? square :pawn)
+         (= (nth square 1) (home-row (other (owner (at square)))))))
+  (def (promote-at square)
+    (if (last-row-pawn? square) (promote square (owner (at square))) (do)))
+  (def swap
+    (pick (from (stones me)) (to (swap-targets from))
+      (let (mover (at from)) (partner (at to))
+        (do (put (at from) partner)
+            (put (at to) mover)
+            (if (and (!= mover partner)
+                     (or (= (kind mover) :pawn) (= (kind partner) :pawn)))
+                (put (quiet-moves) 0)
+                (do))
+            (if (and (!= (jumped-over) none)          ; the pawn that jumped was swapped
+                     (in? (+ (jumped-over) (tuple 0 forward)) (set from to)))
+                (put (jumped-over) none)
+                (do))
+            (lose-castling (set from to))
+            (promote-at from)
+            (promote-at to)
+            (require (not in-check?))))))
+
+  (move
+    (cond ((moved?) swap)
+          ((= ply 0) chess-move)
+          (true (do chess-move
+                    (require (not (null? (after swap))))
+                    (put (moved?) true)
+                    (again)))))
+
+  (def earlier-times                       ; how often this position was seen before
+    (fold (count 0) (before past)
+      (if (and (= turn (under before turn))
+               (not (under before (moved?)))
+               (= at (under before at))
+               (= may-castle (under before may-castle))
+               (= (jumped-over) (under before (jumped-over))))
+          (+ count 1)
+          count)))
+  (end (cond ((moved?) none)               ; the turn goes on with the swap
+             ((stuck? opp) me)
+             ((>= (quiet-moves) 100) :draw)                  ; fifty moves by each side
+             ((>= earlier-times 2) :draw))))

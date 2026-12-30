@@ -1,0 +1,54 @@
+; Dispatch
+;
+; João Pedro Neto, 2002. Send a stone in a straight line from one of your stones, over empty
+; points and as far as you like. Where it stops it grows into a shape of two to five
+; connected stones. The first shape of the game has exactly three. Then groups without
+; liberties are captured, first those of the enemy. After two passes in a row, your stones
+; count and the empty points where the opponent could not put a stone. Click the point where
+; the stone stops, then the other points of the shape one by one, and :done.
+(game dispatch
+  (def board-size 15)                      ; or 19, 23
+  (def middle (quot board-size 2))
+  (def star-lines (set 3 middle (- board-size 4)))
+  (board square (rect board-size board-size))
+  (use enclosure)                          ; gives dead
+  (state (at (point sites))
+    (let (column (nth point 0)) (row (nth point 1))
+      (cond ((not (and (in? column star-lines) (in? row star-lines))) empty)
+            ((and (= column middle) (= row middle)) empty)
+            ((or (= column middle) (= row middle)) Black)
+            (true White))))
+  (state (passes) 0)
+  (state (first-shape?) true)
+  (turn-state (grown) (set))               ; the stones of this turn
+
+  (def (room? point) (some (next (adj point)) (empty? next)))
+  (def (stops player)
+    (only (point (joined (stone (stones player)) (direction orth) (slide stone direction)))
+      (room? point)))
+  (def finish
+    (do (clear (dead opp))
+        (clear (dead me))
+        (put (first-shape?) false)
+        (put (passes) 0)))
+  (def (add-stone points)
+    (pick (point points)
+      (do (put (at point) me)
+          (put (grown) (union (grown) (set point)))
+          (if (= (size (grown)) (if (first-shape?) 3 5)) finish (again)))))
+  (def grow
+    (add-stone (only (point (joined (stone (grown)) (adj stone))) (empty? point))))
+  (move
+    (if (null? (grown))
+        (either (add-stone (stops me))
+                (named :pass (put (passes) (+ (passes) 1))))
+        (either grow
+                (do (require (and (> (size (grown)) 1) (not (first-shape?))))
+                    (named :done finish)))))
+
+  (def (reach player)                      ; every empty point that a shape could cover
+    (fold (points (stops player)) (i (range 4))
+      (union points (only (next (joined (point points) (adj point))) (empty? next)))))
+  (def (score player)
+    (+ (size (stones player)) (size (minus empties (reach (other player))))))
+  (end (when (= (passes) 2) (higher (score Black) (score White)))))

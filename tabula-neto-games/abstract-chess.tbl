@@ -1,0 +1,58 @@
+; Abstract Chess
+;
+; João Pedro Neto, 2003. The pieces are stacks of one to six stones, shown as a number. The
+; size says how a stack moves: 1 is a pawn, 2 a knight, 3 a bishop, 4 or 5 a rook, 6 a queen.
+; Instead of moving, a stack can give one stone to a friendly stack next to it: click the
+; stack and then its neighbour. The royal stone moves like a king, and whoever captures it
+; wins. There is no check, no castling, no double step and no promotion.
+(game abstract-chess
+  (first White)
+  (board square (rect 8 8))
+  (def back-row (tuple 4 2 3 6 :king 3 2 4))
+  (state (at (square sites))
+    (let (column (nth square 0)) (row (nth square 1))
+      (cond ((= row 0) (piece White (nth back-row column)))
+            ((= row 1) (piece White 1))
+            ((= row 6) (piece Black 1))
+            ((= row 7) (piece Black (nth back-row column)))
+            (true empty))))
+  (def every-way (union orth diag))
+  (def forward (if (= me White) 1 -1))
+  (def knight-jumps
+    (set (tuple 1 2) (tuple 2 1) (tuple 2 -1) (tuple 1 -2)
+         (tuple -1 -2) (tuple -2 -1) (tuple -2 1) (tuple -1 2)))
+
+  (def (hop from directions)
+    (only (to (for (direction directions) (step direction from))) (not (mine? to))))
+  (def (ride from directions)              ; any distance, up to and including an enemy
+    (joined (direction directions)
+      (let (free (slide from direction))
+        (union free
+               (only (next (for (here (union (set from) free)) (step direction here)))
+                 (theirs? next))))))
+  (def (pawn-moves from)
+    (union (only (to (set (step (tuple 0 forward) from))) (empty? to))
+           (only (to (for (sideways (set -1 1)) (step (tuple sideways forward) from)))
+             (theirs? to))))
+  (def (targets from)
+    (let (height (kind (at from)))
+      (cond ((= height :king) (hop from every-way))
+            ((= height 1) (pawn-moves from))
+            ((= height 2) (hop from knight-jumps))
+            ((= height 3) (ride from diag))
+            ((= height 6) (ride from every-way))
+            (true (ride from orth)))))
+  (def (receivers from)                    ; friendly stacks next to it that have room
+    (if (= (at from) (piece me :king))
+        (set)
+        (only (to (for (direction every-way) (step direction from)))
+          (and (mine? to) (not (in? (kind (at to)) (set :king 6)))))))
+
+  (def (give from to)
+    (let (left (- (kind (at from)) 1))
+      (do (put (at to) (piece me (+ (kind (at to)) 1)))
+          (put (at from) (if (= left 0) empty (piece me left))))))
+  (move
+    (pick (from (stones me)) (to (union (targets from) (receivers from)))
+      (if (mine? to) (give from to) (shift from to))))
+  (end (when (or (null? (pieces opp :king)) (stuck? opp)) me)))

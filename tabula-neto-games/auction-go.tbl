@@ -1,0 +1,56 @@
+; Auction Go
+;
+; João Pedro Neto and Bill Taylor, 2015. Go on a tiny board, where the right to make each
+; move is sold. The opener names a price. The other player accepts, or names a higher price
+; and gets the move. Whoever gets it pays the opponent and then places a stone or passes. After
+; a pass the opponent may place a stone for nothing, or pass too, which ends the game.
+; Black opens the first auction, with a price that ends in one half. Then the player with
+; the positive credit opens. At the end, stones, surrounded points and credit count.
+(game auction-go
+  (def columns 5)
+  (def rows 3)                             ; or 4×4, 5×4, 5×5, 6×5, 6×6
+  (board square (rect columns rows))
+  (use enclosure)                          ; gives dead
+  (use territory)                          ; gives area
+  (state (at (point sites)) empty)
+  (state (credit) 0)                       ; what White has paid Black, minus the opposite
+  (state (stage) :open)                    ; :open, :answer, :play, :free-stone or :over
+  (state (price) 0)
+  (state (first-auction?) true)
+
+  (def highest (* columns rows))
+  (def prices
+    (if (first-auction?)
+        (for (whole (range highest)) (+ whole 0.5))
+        (range (+ highest 1))))
+  (def (pay amount buyer)
+    (do (put (credit) (if (= buyer Black) (- (credit) amount) (+ (credit) amount)))
+        (put (first-auction?) false)
+        (put (price) 0)
+        (put (stage) :play)
+        (turn-to buyer)))
+  (def name-price
+    (pick (offer prices) (do (put (price) offer) (put (stage) :answer))))
+  (def answer
+    (either (named :accept (pay (price) opp))
+            (pick (offer (only (p prices) (> p (price)))) (pay offer me))))
+
+  (def seen-before?                        ; the same stones with the same credit
+    (some (before past)
+      (and (= at (under before at)) (= (credit) (under before (credit))))))
+  (def place-stone
+    (do (place me empties)
+        (clear (dead opp))
+        (require (null? (dead me)))
+        (require (not seen-before?))
+        (put (stage) :open)
+        (turn-to (if (> (credit) 0) Black White))))
+  (def give-up
+    (named :pass (put (stage) (if (= (stage) :play) :free-stone :over))))
+  (move (cond ((= (stage) :open) name-price)
+              ((= (stage) :answer) answer)
+              (true (either place-stone give-up))))
+
+  (def (score player)
+    (+ (area player) (max 0 (if (= player Black) (credit) (- (credit))))))
+  (end (when (= (stage) :over) (higher (score Black) (score White)))))

@@ -1,0 +1,54 @@
+; Plurality
+;
+; João Pedro Neto, 2026. Drop three connected stones, straight or bent: one of the opponent
+; and two of your own. No 2×2 square may ever be full of stones. After two passes in a row,
+; each empty area goes to the player with more stones around it, and counts its points.
+; White gets half a point more. Click the point for the enemy stone, then a point next to it,
+; and then a point next to one of these two.
+(game plurality
+  (def board-size 13)                      ; or 9, 15, 19, 23
+  (def komi 0.5)
+  (board square (rect board-size board-size))
+  (use connection)                         ; gives regions
+  (state (at (point sites)) empty)
+  (state (passes) 0)
+  (turn-state (dropped) (set))             ; the stones of this turn
+
+  ; Would a stone here complete a 2×2 square, if there were stones on the points extra too?
+  (def (fills-square? point extra)
+    (let (stone? (minus (for (way (union orth diag)) (step way point)) (minus empties extra)))
+      (some (corner diag)
+        (and (in? (+ point corner) stone?)
+             (in? (+ point (tuple (nth corner 0) 0)) stone?)
+             (in? (+ point (tuple 0 (nth corner 1))) stone?)))))
+  (def (next-points stones-so-far)         ; where the next stone of the three can go
+    (only (point (minus (meet (joined (stone stones-so-far) (adj stone)) empties) stones-so-far))
+      (not (fills-square? point stones-so-far))))
+  (def (room? point)                       ; can the other two stones follow?
+    (some (second (next-points (set point)))
+      (not (null? (next-points (set point second))))))
+
+  (def (drop stone points)
+    (pick (point points)
+      (do (put (at point) stone)
+          (put (dropped) (union (dropped) (set point)))
+          (put (passes) 0))))
+  (move
+    (cond ((null? (dropped))
+           (either (do (drop opp (only (point empties)
+                                   (and (not (fills-square? point (set))) (room? point))))
+                       (again))
+                   (named :pass (put (passes) (+ (passes) 1)))))
+          ((= (size (dropped)) 1)
+           (do (drop me (only (point (next-points (dropped)))
+                          (not (null? (next-points (union (dropped) (set point)))))))
+               (again)))
+          (true (drop me (next-points (dropped))))))
+
+  (def (majority area)                     ; whose stones are more around this area
+    (let (shore (joined (point area) (minus (adj point) empties)))
+      (higher (size (meet shore (stones Black))) (size (meet shore (stones White))))))
+  (def (score player)
+    (fold (total (if (= player White) komi 0)) (area (regions empties))
+      (if (= (majority area) player) (+ total (size area)) total)))
+  (end (when (= (passes) 2) (higher (score Black) (score White)))))

@@ -1,0 +1,77 @@
+; Relay
+;
+; João Pedro Neto, 2027 (a draft). Hand a chain of pieces from your base to the opposite
+; side, the terminal. Black goes from the bottom row to the top row, White from the left column to the right
+; one. A piece is supported if it is in its base, next to a supported piece, or if one empty
+; cell lies between it and a supported piece, and no enemy is next to this cell. At the end
+; of your turn, your pieces without support disappear. In a turn, either
+; - place a piece in your base; or
+; - move a supported piece to an empty cell next to it. As long as it is supported it can go
+;   on, now only over cells without an enemy next to them; :stop ends this; or
+; - press :remove, then click two supported pieces of yours outside the base and one enemy:
+;   all three are gone.
+; Whoever has a supported piece of any colour in their terminal wins.
+(game relay
+  (def board-size 15)
+  (board hex (rhombus board-size))
+  (def (base player) (side (if (= player Black) 2 3)))
+  (def (terminal player) (side (if (= player Black) 0 1)))
+  (def base-middle (range 5 10))
+  (state (at (cell sites))
+    (cond ((and (= (nth cell 1) 0) (in? (nth cell 0) base-middle)) Black)
+          ((and (= (nth cell 0) 0) (in? (nth cell 1) base-middle)) White)
+          (true empty)))
+  (turn-state (runner) none)               ; the piece that is moving
+  (turn-state (visited) (set))             ; the cells where it was in this turn
+  (turn-state (given-up) none)             ; the first of the two own pieces to remove
+
+  (def (quiet-cells player)                ; empty, and no enemy next to them
+    (minus empties (joined (enemy (stones (other player))) (adj enemy))))
+  (def (supported player)
+    (let (pieces-there (stones player)) (quiet (quiet-cells player))
+      (close (piece-at (meet (base player) pieces-there))
+        (meet pieces-there
+              (union (adj piece-at)
+                     (joined (gap (meet (adj piece-at) quiet)) (adj gap)))))))
+  (def (way player)                        ; how far the pieces of player have come, up to 14
+    (fold (far 0) (cell (supported player))
+      (max far (nth cell (if (= player Black) 1 0)))))
+  (def (arrived? player)                   ; also with a piece of the opponent
+    (or (>= (way player) (- board-size 1))
+        (not (null? (meet (terminal player) (supported (other player)))))))
+  (def finish (clear (minus (stones me) (supported me))))
+
+  (def enter (do (place me (meet (base me) empties)) finish))
+  (def next-steps (minus (meet (adj (runner)) (quiet-cells me)) (visited)))
+  (def (step-to to)
+    (do (put (at to) me)
+        (put (visited) (union (visited) (set to)))
+        (put (runner) to)
+        (if (and (in? to (supported me)) (not (arrived? me)) (not (arrived? opp))
+                 (not (null? next-steps)))
+            (again)
+            finish)))
+  (def start-moving
+    (pick (from (supported me)) (to (meet (adj from) empties))
+      (do (put (at from) empty)
+          (put (visited) (set from))
+          (step-to to))))
+  (def go-on
+    (either (pick (to next-steps) (do (put (at (runner)) empty) (step-to to)))
+            (named :stop finish)))
+
+  (def removable (minus (supported me) (base me)))
+  (def start-removing
+    (named :remove
+      (require (and (> (size removable) 1) (not (null? (stones opp)))))
+      (pick (first removable) (do (put (given-up) first) (again)))))
+  (def remove-three
+    (pick (second (minus removable (set (given-up)))) (enemy (stones opp))
+      (do (clear (set (given-up) second enemy)) finish)))
+
+  (move (cond ((!= (runner) none) go-on)
+              ((!= (given-up) none) remove-three)
+              (true (either enter start-moving start-removing))))
+  (end (cond ((= turn me) none)            ; the turn goes on
+             ((arrived? me) me)
+             ((arrived? opp) opp))))

@@ -1,0 +1,94 @@
+; Xana
+;
+; João Pedro Neto, 2005. Drop stacks and move them, and wall off space. A cell is accessible
+; to you if it is empty and empty cells link it to one of your stones. In a turn, either
+; - drop any number of your stones in reserve on an accessible cell or on a stack of yours: click
+;   it and then the number; or
+; - move a stack, or some pieces from its top, over empty cells, at most as far as the stack
+;   is high: click the stack, then the target, then the number; or
+; - pass.
+; After a drop or a move you may drop up to two neutral walls on accessible cells. Stacks
+; without an empty cell next to them are captured at once, first those of the enemy.
+; After two passes in a row, accessible cells and captured stones count, and the player with
+; the half point gets that too. As a first move White may take over the side of Black.
+(game xana
+  (def side-length 8)
+  (def pieces-each 16)
+  (board hex (hexagon side-length))
+  (use connection)                         ; gives flood
+  (state (at (cell sites)) empty)
+  (state (height (cell sites)) 0)
+  (state (reserve (player players)) pieces-each)
+  (state (taken (player players)) 0)       ; enemy stones captured by this player
+  (state (half-point) Black)               ; who gets it
+  (state (passes) 0)
+  (state (first-turns) 0)                  ; 0, 1, and then 2
+  (turn-state (chosen) none)               ; the cell clicked first
+  (turn-state (walls-left) none)           ; a number after the drop or the move
+
+  (def (accessible player)
+    (close (cell (meet (joined (stone (stones player)) (adj stone)) empties))
+      (meet (adj cell) empties)))
+  (def drop-cells
+    (cond ((= (reserve me) 0) (set)) ((null? (stones me)) empties) (true (accessible me))))
+  (def (circle from)                       ; the empty cells that a stack can reach
+    (fold (cells (set)) (i (range (height from)))
+      (union cells
+        (meet (joined (cell (union cells (set from))) (adj cell)) empties))))
+
+  (def (capture player)
+    (let (lost (only (stack (stones player)) (null? (meet (adj stack) empties))))
+      (do (put (taken (other player))
+            (fold (total (taken (other player))) (stack lost) (+ total (height stack))))
+          (put (height stack) 0 (stack lost))
+          (clear lost))))
+  (def end-turn
+    (put (first-turns) (min 2 (+ (first-turns) 1))))
+  (def after-action
+    (do (capture opp) (capture me)))
+
+  (def choose-cell
+    (pick (cell (union drop-cells (stones me))) (do (put (chosen) cell) (again))))
+  (def to-walls (do after-action (put (passes) 0) (put (walls-left) 2) (again)))
+  (def drop
+    (do (require (> (reserve me) 0))
+        (pick (number (range 1 (+ (reserve me) 1)))
+          (do (put (at (chosen)) me)
+              (put (height (chosen)) (+ (height (chosen)) number))
+              (put (reserve me) (- (reserve me) number))
+              to-walls))))
+  (def move-stack
+    (let (from (chosen)) (tall (height (chosen)))
+      (pick (to (circle from)) (number (range 1 (+ tall 1)))
+        (do (put (at to) me)
+            (put (height to) number)
+            (put (height from) (- tall number))
+            (if (= number tall) (put (at from) empty) (do))
+            to-walls))))
+  (def drop-wall
+    (either (do (place :wall (accessible me))
+                after-action
+                (put (walls-left) (- (walls-left) 1))
+                (if (= (walls-left) 0) end-turn (again)))
+            (named :done end-turn)))
+
+  (def change-sides                        ; the stones on the board and in reserve
+    (named :swap
+      (require (= (first-turns) 1))
+      (put (at stack) (other (at stack)) (stack (union (stones me) (stones opp))))
+      (put (reserve player) (reserve (other player)) (player players))
+      (put (half-point) me)
+      (put (passes) 0)
+      end-turn))
+  (move
+    (cond ((!= (walls-left) none) drop-wall)
+          ((= (chosen) none)
+           (either choose-cell
+                   (named :pass (put (passes) (+ (passes) 1)) end-turn)
+                   change-sides))
+          ((empty? (chosen)) drop)
+          (true (either drop move-stack))))
+
+  (def (score player)
+    (+ (size (accessible player)) (taken player) (if (= player (half-point)) 0.5 0)))
+  (end (when (= (passes) 2) (higher (score Black) (score White)))))

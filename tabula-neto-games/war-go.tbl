@@ -1,0 +1,138 @@
+; War Go
+;
+; João Pedro Neto, 2000. Go with an army of seven special stones for each player. In a turn,
+; drop a stone, move a stone, or pass. To drop a special stone, press its button first.
+; - Ambassador: a stone next to one cannot capture, and its group cannot be captured.
+; - Bomb: explodes when you drop it, if you like, and always when it is captured or hit by
+;   another bomb. All stones next to it are gone.
+; - Chameleon: ordinary stones next to it change their colour. Then it is an ordinary stone.
+; - Dragon: is never captured, even if its group is. Only a bomb removes it.
+; - Pillar: belongs to nobody and stays for ever. It takes away a liberty.
+; - Samurai: may move to an empty point next to it, if its group has three liberties or more.
+; - Tao: your stones at most two columns and two rows from it, and itself, may move like that.
+; Nobody may move a stone in two turns running. Two passes end the game. Then stones and
+; surrounded points count, where pillars do not matter.
+(game war-go
+  (def board-size 13)                      ; or 17, 19, 23
+  (def komi 0.5)
+  (board square (rect board-size board-size))
+  (use enclosure)                          ; gives group, liberties and regions
+  (use repetition)                         ; gives repeated?
+  (state (at (point sites)) empty)
+  (def army (set :ambassador :bomb :chameleon :dragon :pillar :samurai :tao))
+  (state (waiting (player players) (special army)) true)     ; not yet on the board
+  (state (just-moved? (player players)) false)     ; did they move a stone in their last turn?
+  (state (passes) 0)
+  (turn-state (chosen) none)               ; the special stone that comes next
+
+  (def pillar (piece :grey :tower))
+  (def (stone? point) (in? (owner (at point)) players))
+  (def (is? point special) (= (kind (at point)) special))
+  (def (by-ambassador? point) (some (next (adj point)) (is? next :ambassador)))
+  (def (without-hope? stones-there)        ; no liberties, and no ambassador protects them
+    (and (null? (liberties stones-there))
+         (not (some (stone stones-there)
+                (and (not (is? stone :ambassador)) (by-ambassador? stone))))))
+
+  ; --- explosions and captures
+  (def (blast bombs)                       ; all stones that these bombs destroy, in a chain
+    (joined (bomb (close (one bombs) (only (next (adj one)) (is? next :bomb))))
+      (only (next (adj bomb)) (stone? next))))
+  (def (capture-at point player)
+    (if (= (owner (at point)) player)
+        (let (stones-there (group point))
+          (if (without-hope? stones-there)
+              (clear (union (only (stone stones-there) (not (is? stone :dragon)))
+                            (blast (only (stone stones-there) (is? stone :bomb)))))
+              (do)))
+        (do)))
+  (def (capture-around point player)       ; one after another
+    (do (capture-at (step west point) player)
+        (capture-at (step east point) player)
+        (capture-at (step south point) player)
+        (capture-at (step north point) player)))
+  (def (hopeless-mine? point)              ; a group of mine without liberties, not all dragons
+    (and (mine? point)
+         (without-hope? (group point))
+         (some (stone (group point)) (not (is? stone :dragon)))))
+  (def (settle point)                      ; after a stone arrived here
+    (do (if (by-ambassador? point) (do) (capture-around point opp))
+        (require (not (some (near (if (= (at point) pillar) (adj point) (set point)))
+                        (hopeless-mine? near))))
+        (require (not repeated?))))
+
+  ; --- the chameleon
+  (def (capture-if-turned point turned player)
+    (if (in? point turned)
+        (do (capture-at point player) (capture-around point player))
+        (do)))
+  (def (capture-region point turned player)
+    (do (capture-at point player)
+        (capture-if-turned (step west point) turned player)
+        (capture-if-turned (step east point) turned player)
+        (capture-if-turned (step south point) turned player)
+        (capture-if-turned (step north point) turned player)
+        (capture-around point player)))
+  (def (drop-chameleon point)
+    (let (turned (only (next (adj point)) (in? (at next) players)))    ; ordinary stones
+      (do (put (at stone) (other (at stone)) (stone turned))
+          (put (at point) me)
+          (if (by-ambassador? point)
+              (do)
+              (do (capture-region point turned opp) (capture-region point turned me)))
+          (require (not (hopeless-mine? point)))
+          (require (not repeated?)))))
+
+  ; --- the three kinds of turn
+  (def (drop-bomb point)
+    (either (named :keep (put (at point) (piece me :bomb)) (settle point))
+            (named :explode
+              (clear (blast (set point)))
+              (require (not repeated?)))))
+  (def (drop-special special)
+    (do (put (waiting me special) false)
+        (pick (point empties)
+          (cond ((= special :bomb) (drop-bomb point))
+                ((= special :chameleon) (drop-chameleon point))
+                (true
+                 (do (put (at point) (if (= special :pillar) pillar (piece me special)))
+                     (settle point)))))))
+  (def drop
+    (pick (point empties) (do (put (at point) me) (settle point))))
+  (def choose-special
+    (pick (special (only (s army) (waiting me s)))
+      (do (require (not (null? (after (drop-special special)))))
+          (put (chosen) special)
+          (again))))
+
+  (def (near-tao? point)
+    (some (tao (pieces me :tao))
+      (let (way (- point tao))
+        (and (in? (nth way 0) (range -2 3)) (in? (nth way 1) (range -2 3))))))
+  (def movable
+    (only (stone (stones me))
+      (or (near-tao? stone)
+          (and (is? stone :samurai) (> (size (liberties (group stone))) 2)))))
+  (def move-stone
+    (pick (from (if (just-moved? me) (set) movable))
+          (to (only (next (adj from)) (empty? next)))
+      (do (shift from to) (settle to))))
+
+  (move
+    (if (= (chosen) none)
+        (either (do drop (put (just-moved? me) false) (put (passes) 0))
+                (do move-stone (put (just-moved? me) true) (put (passes) 0))
+                choose-special
+                (named :pass
+                  (put (just-moved? me) false)
+                  (put (passes) (+ (passes) 1))))
+        (do (drop-special (chosen)) (put (just-moved? me) false) (put (passes) 0))))
+
+  (def (surrounded player)
+    (joined (area (regions empties))
+      (when (= (meet (for (point area) (next (adj point)) (owner (at next))) players)
+               (set player))
+        area)))
+  (def (score player)
+    (+ (size (stones player)) (size (surrounded player)) (if (= player White) komi 0)))
+  (end (when (= (passes) 2) (higher (score Black) (score White)))))

@@ -1,0 +1,128 @@
+; Magnetic Chess
+;
+; João Pedro Neto, 1996. Chess in which every move pushes and pulls. After a move, look from
+; the moved piece along its row and its column. The nearest piece in each of the four
+; directions slides away as far as it can if it has the same colour, and up to the moved
+; piece if it has the other colour. Kings neither pull nor push, do not slide, and shield what
+; is behind them. There is no check: whoever captures the king wins, and a player who
+; cannot move loses. There is no en passant, a pawn on its first or second row may go two
+; steps, and castling only needs empty squares between king and rook.
+; To castle, click the king and then the square two columns away.
+(game magnetic-chess
+  (def last-index 7)
+  (first White)
+  (board square (rect 8 8))
+  (def back-row
+    (tuple :rook :knight :bishop :queen :king :bishop :knight :rook))
+  (state (at (square sites))
+    (let (column (nth square 0)) (row (nth square 1))
+      (cond ((= row 0) (piece White (nth back-row column)))
+            ((= row 1) (piece White :pawn))
+            ((= row 6) (piece Black :pawn))
+            ((= row 7) (piece Black (nth back-row column)))
+            (true empty))))
+  (def rook-columns (set 0 last-index))
+  (def king-column 4)
+  (state (may-castle (player players) (rook-column rook-columns)) true)
+  (state (quiet-moves) 0)                  ; since the last capture or pawn move
+
+  ; --- where a piece can go
+  (def every-way (union orth diag))
+  (def knight-jumps
+    (set (tuple 1 2) (tuple 2 1) (tuple 2 -1) (tuple 1 -2)
+         (tuple -1 -2) (tuple -2 -1) (tuple -2 1) (tuple -1 2)))
+  (def forward (if (= me White) 1 -1))
+  (def (home-row player) (if (= player White) 0 last-index))
+  (def (is? square kind-wanted) (= (kind (at square)) kind-wanted))
+  (def (beyond from direction)             ; the first square that is not empty, or none
+    (walk from direction (+ (size (slide from direction)) 1)))
+  (def (ride from directions)
+    (joined (direction directions)
+      (union (slide from direction)
+             (only (square (set (beyond from direction))) (theirs? square)))))
+  (def (hop from directions)
+    (only (to (for (direction directions) (step direction from))) (not (mine? to))))
+  (def (pawn-moves from)
+    (let (ahead (tuple 0 forward))
+         (one (step ahead from))
+         (two (step ahead one))
+         (may-jump? (in? (nth from 1) (set (home-row me) (+ (home-row me) forward))))
+      (union (when (empty? one) (set one))
+             (when (and may-jump? (empty? one) (empty? two)) (set two))
+             (only (to (for (sideways (set -1 1)) (step (tuple sideways forward) from)))
+               (theirs? to)))))
+  (def (targets from)
+    (cond ((is? from :pawn)   (pawn-moves from))
+          ((is? from :knight) (hop from knight-jumps))
+          ((is? from :bishop) (ride from diag))
+          ((is? from :rook)   (ride from orth))
+          ((is? from :queen)  (ride from every-way))
+          (true               (hop from every-way))))
+
+  ; --- magnetism
+  (def (slides-to centre direction)        ; where the nearest piece in this direction goes
+    (let (near (beyond centre direction))
+      (cond ((or (= near none) (is? near :king)) none)
+            ((theirs? near) (step direction centre))
+            (true (walk near direction (size (slide near direction)))))))
+  (def (pull-and-push centre)
+    (let (moves (for (direction orth)      ; pairs of squares, from and to
+                  (let (near (beyond centre direction)) (to (slides-to centre direction))
+                    (when (and (!= to none) (!= to near)) (tuple near to)))))
+         (pushed-pawns (only (pair moves)  ; mine, onto the last row
+                         (and (= (at (nth pair 0)) (piece me :pawn))
+                              (= (nth (nth pair 1) 1) (home-row opp)))))
+      (do (put (at (nth pair 1)) (at (nth pair 0)) (pair moves))
+          (clear (for (pair moves) (nth pair 0)))
+          (if (null? pushed-pawns) (do) (promote (nth (the pushed-pawns) 1))))))
+  (def (promote square)
+    (pick (new-kind (set :queen :rook :bishop :knight))
+      (put (at square) (piece me new-kind))))
+  (def note-castling                       ; the right is gone once the rook left its corner
+    (put (may-castle player rook-column) false
+      (player players)
+      (rook-column (only (column rook-columns)
+        (!= (at (tuple column (home-row player))) (piece player :rook))))))
+
+  ; --- the two kinds of moves
+  (def ordinary-move
+    (pick (from (stones me)) (to (targets from))
+      (let (pawn? (is? from :pawn)) (king? (is? from :king)) (taken (at to))
+        (do (put (quiet-moves) (if (or pawn? (theirs? to)) 0 (+ (quiet-moves) 1)))
+            (shift from to)
+            (if (and pawn? (= (nth to 1) (home-row opp))) (promote to) (do))
+            (if king?
+                (put (may-castle me rook-column) false (rook-column rook-columns))
+                (if (= taken (piece opp :king)) (do) (pull-and-push to)))
+            note-castling))))
+  (def (between rook-column)
+    (if (= rook-column 0) (range 1 king-column) (range (+ king-column 1) last-index)))
+  (def castle
+    (pick (king (only (k (pieces me :king)) (= k (tuple king-column (home-row me)))))
+          (to (for (rook-column rook-columns)
+                (when (and (may-castle me rook-column)
+                           (every (column (between rook-column))
+                             (empty? (tuple column (home-row me)))))
+                  (tuple (if (= rook-column 0) 2 6) (home-row me)))))
+      (let (row (home-row me))
+           (left? (= (nth to 0) 2))
+           (rook-target (tuple (if left? 3 5) row))
+        (do (shift king to)
+            (shift (tuple (if left? 0 last-index) row) rook-target)
+            (put (may-castle me rook-column) false (rook-column rook-columns))
+            (put (quiet-moves) (+ (quiet-moves) 1))
+            (pull-and-push rook-target)
+            note-castling))))
+  (move (either ordinary-move castle))
+
+  (def earlier-times                       ; how often this position was seen before
+    (fold (count 0) (before past)
+      (if (and (= turn (under before turn))
+               (= at (under before at))
+               (= may-castle (under before may-castle)))
+          (+ count 1)
+          count)))
+  (end (cond ((null? (pieces opp :king)) me)
+             ((stuck? opp) me)
+             ((>= (quiet-moves) 100) :draw)                  ; fifty moves by each side
+             ((>= earlier-times 2) :draw))))

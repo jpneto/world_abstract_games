@@ -1,0 +1,82 @@
+; Khan
+;
+; João Pedro Neto, 2002. Take a soldier to the last row, or capture all enemy soldiers.
+; Every piece steps to an adjacent empty cell. A khan (with the crown) may also
+; - jump over adjacent pieces of any colour, as many times as it likes;
+; - push a line of two or more of your soldiers by one cell: click the khan and then the
+;   soldier next to it. An enemy at the far end is captured;
+; - capture enemies: every one that stands between the khan and another khan of yours after
+;   any of these actions;
+; - help a soldier: a soldier next to a khan can go to any empty cell next to this khan, and
+;   from there to one next to another khan, and so on.
+(game khan
+  (def board-size 10)
+  (first White)
+  (board square (rect board-size board-size))
+  (def khan-columns (set 0 2 4 5 7 9))
+  (def (lineup player row)                 ; row 0 is the first row of the player
+    (cond ((in? row (set 0 2)) player)
+          (true (piece player :king))))
+  (state (at (square sites))
+    (let (column (nth square 0)) (row (nth square 1)) (back (- board-size 1 row))
+      (cond ((or (in? row (set 0 2)) (and (= row 1) (in? column khan-columns)))
+             (lineup White row))
+            ((or (in? back (set 0 2)) (and (= back 1) (in? column khan-columns)))
+             (lineup Black back))
+            (true empty))))
+  (def every-way (union orth diag))
+  (def (around square) (for (direction every-way) (step direction square)))
+  (def (free-around square) (only (next (around square)) (empty? next)))
+  (def my-khan (piece me :king))
+  (def (khan? square) (= (at square) my-khan))
+  (def (soldiers player) (only (square sites) (= (at square) player)))
+
+  ; --- where a soldier can go
+  (def (help-targets from)
+    (minus (close (here (set from))
+             (joined (khan (only (next (around here)) (khan? next))) (free-around khan)))
+           (set from)))
+
+  ; --- where a khan can go
+  (def (jump-targets from)
+    (minus (close (here (set from))
+             (for (direction every-way)
+               (let (over (step direction here)) (landing (step direction over))
+                 (when (and (!= landing none) (!= over from) (not (empty? over))
+                            (or (empty? landing) (= landing from)))
+                   landing))))
+           (set from)))
+  (def (phalanx from direction)            ; the unbroken line of my soldiers
+    (close (here (only (first (set (step direction from))) (= (at first) me)))
+      (only (next (set (step direction here))) (= (at next) me))))
+  (def (front from direction) (walk from direction (+ (size (phalanx from direction)) 1)))
+  (def (push-targets from)
+    (for (direction every-way)
+      (let (beyond (front from direction))
+        (when (and (> (size (phalanx from direction)) 1)
+                   (!= beyond none) (not (mine? beyond)))
+          (step direction from)))))
+
+  (def (capture-around khan)
+    (clear (for (direction every-way)
+             (let (enemy (step direction khan))
+               (when (and (theirs? enemy) (khan? (step direction enemy))) enemy)))))
+  (def (push from to)
+    (let (beyond (front from (- to from)))
+      (do (put (at beyond) me)
+          (shift from to)
+          (capture-around to))))
+  (move
+    (either
+      (pick (from (soldiers me)) (to (union (free-around from) (help-targets from)))
+        (shift from to))
+      (pick (from (pieces me :king))
+            (to (union (free-around from) (jump-targets from) (push-targets from)))
+        (if (mine? to)
+            (push from to)
+            (do (shift from to) (capture-around to))))))
+  (def (last-row player) (side (if (= player White) 0 2)))
+  (end (when (or (not (null? (meet (soldiers me) (last-row me))))
+                 (null? (soldiers opp))
+                 (stuck? opp))
+         me)))

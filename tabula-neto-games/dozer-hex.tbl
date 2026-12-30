@@ -1,0 +1,51 @@
+; Dozer Hex
+;
+; João Pedro Neto and Bill Taylor, 2008. Hex, but instead of placing a stone you may push a
+; line of your stones forwards: into empty space by its own length, or against a shorter
+; enemy line by the difference. Stones pushed over the edge are gone. To push, click the
+; last stone of the line and then the neighbour in the direction of the push. Everything in
+; front of the stone that you click goes along.
+(game dozer-hex
+  (def board-size 11)                      ; or 9, 13, 15, 19
+  (board hex (rhombus board-size))
+  (use connection)                         ; gives connects?
+  (state (at (cell sites)) empty)
+  (def (goals player)                      ; Black joins top and bottom, White the others
+    (if (= player Black) (set (side 0) (side 2)) (set (side 1) (side 3))))
+
+  (def (line-of player from direction)     ; the unbroken line from this cell on
+    (close (cell (only (first (set from)) (= (at first) player)))
+      (only (next (set (step direction cell))) (= (at next) player))))
+  (def (open? cell) (or (= cell none) (empty? cell)))
+  (def push
+    (pick (from (stones me)) (direction (only (d orth) (!= (step d from) none)))
+      (let (line (line-of me from direction))
+           (length (size line))
+           (ahead (walk from direction length))
+           (enemies (line-of opp ahead direction))
+           (enemy-length (size enemies))
+           (wanted (- length enemy-length))
+           (free                           ; how far it can go
+             (if (= enemy-length 0)
+                 (size (meet (union (set (when (empty? ahead) ahead)) (slide ahead direction))
+                             (for (i (range length)) (walk ahead direction i))))
+                 ; the enemies may leave the board, my stones may not
+                 (fold (far 0) (i (range wanted))
+                   (if (and (= far i)
+                            (!= (walk ahead direction i) none)
+                            (open? (walk ahead direction (+ enemy-length i))))
+                       (+ far 1)
+                       far))))
+        (do (require (and (!= ahead none) (> wanted 0) (> free 0)))
+            (clear (union line enemies))
+            (put (at (walk stone direction free)) me (stone line))
+            (put (at landing) opp
+              (landing (for (stone enemies) (walk stone direction free))))))))
+
+  ; White may take over the first stone, which moves to its mirror cell.
+  (def (mirror cell) (tuple (nth cell 1) (nth cell 0)))
+  (use (swap mirror))
+  (move (with-swap (either (place me empties) push)))
+  (end (cond ((connects? me (goals me)) me)
+             ((connects? opp (goals opp)) opp)
+             ((stuck? opp) me))))

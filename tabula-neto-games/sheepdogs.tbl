@@ -1,0 +1,58 @@
+; Sheepdogs
+;
+; João Pedro Neto, 2027 (a draft). Black dogs step to the right, straight or diagonally, and
+; White dogs step up. A dog pushes everything that stands in line in front of it. A sheep
+; that falls off the right edge is a point for Black, and off the top edge a point for White.
+; In the top right corner a diagonal push gives the point to the player who moved. The first
+; to lose all dogs gets half a point. No move may bring back the board before the last move
+; of the opponent. The game ends if a player cannot move.
+(game sheepdogs
+  (def board-size 9)
+  (def last-index (- board-size 1))
+  (board square (rect board-size board-size))
+  (def sheep :stone)
+  (def the-middle (range 2 (- board-size 2)))
+  (state (at (square sites))
+    (let (column (nth square 0)) (row (nth square 1))
+      (cond ((and (in? column the-middle) (in? row the-middle)) sheep)
+            ((and (= column 0) (in? row the-middle)) Black)
+            ((and (= row 0) (in? column the-middle)) White)
+            (true empty))))
+  (state (score (player players)) 0)
+  (state (half-point-given?) false)
+
+  (def ways
+    (if (= me Black)
+        (set (tuple 1 1) (tuple 1 0) (tuple 1 -1))
+        (set (tuple -1 1) (tuple 0 1) (tuple 1 1))))
+  (def (line-from dog direction)
+    (close (here (set dog))
+      (only (next (set (step direction here))) (not (empty? next)))))
+  (def (shepherd square direction)         ; who gets the point for a sheep that falls here
+    (cond ((and (= square (tuple last-index last-index)) (= direction (tuple 1 1))) me)
+          ((and (= (nth square 0) last-index) (= (nth direction 0) 1)) Black)
+          ((and (= (nth square 1) last-index) (= (nth direction 1) 1)) White)))
+  (def give-half-point
+    (let (out (cond ((null? (stones me)) me) ((null? (stones opp)) opp)))
+      (if (or (half-point-given?) (= out none))
+          (do)
+          (do (put (half-point-given?) true)
+              (put (score out) (+ (score out) 0.5))))))
+  (def ko?                                 ; the board before the opponent's move is back
+    (and (> ply 0) (= at (under (nth past (- ply 1)) at))))
+  (move
+    (pick (dog (stones me)) (direction ways)
+      (let (line (line-from dog direction))
+           (falling (the (only (square line) (= (step direction square) none))))
+        (do (if (= (at falling) sheep)
+                (let (player (shepherd falling direction))
+                  (if (= player none)      ; it fell off the left or the bottom edge
+                      (do)
+                      (put (score player) (+ (score player) 1))))
+                (do))
+            (put (at (step direction square)) (at square)
+              (square (minus line (set falling))))
+            (put (at dog) empty)           ; a dog at the edge may step off too
+            (require (not ko?))
+            give-half-point))))
+  (end (when (stuck? opp) (higher (score Black) (score White)))))

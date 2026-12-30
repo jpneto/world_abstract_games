@@ -1,0 +1,59 @@
+; Stiletto
+;
+; João Pedro Neto and Bill Taylor, 2003. Five in a row on 19×19, but one player owns a
+; dagger, which allows two stones in one turn. After that it belongs to the opponent.
+; White starts with it. The two stones may not make a five or an open four. To use the
+; dagger press its button and click a point, then click another one.
+(game stiletto
+  (def board-size 19)
+  (def goal 5)
+  (board square (rect board-size board-size))
+  (use lines)                              ; gives row and axes
+  (state (at (point sites)) empty)
+  (state (dagger) White)                   ; who owns it
+  (state (just-used? (player players)) false)      ; by that player, in the last turn of theirs
+  (state (last-stone) none)
+
+  (def (five-through? point player)        ; as if player had a stone there
+    (some (direction axes) (>= (size (row point direction player)) goal)))
+  (def (open-four? point)                  ; four of mine with both ends empty
+    (some (direction axes)
+      (let (four (row point direction me))
+        (and (= (size four) 4)
+             (= (size (only (end (for (stone four) (way (set direction (- direction)))
+                                   (step way stone)))
+                        (empty? end)))
+                2)))))
+  (def in-danger? (some (point empties) (five-through? point opp)))
+  (def may-use-dagger?                     ; twice running only against an immediate loss
+    (and (= (dagger) me) (or (not (just-used? me)) in-danger?)))
+
+  (turn-state (stabbed?) false)            ; one of the two stones is there
+  (def (harmless? point)                   ; the dagger may not make a five or an open four
+    (not (or (five-through? point me) (open-four? point))))
+  (def (harmless-next? point)              ; the same before the stone is there
+    (let (then (the (after (put (at point) me))))
+      (under then (harmless? point))))
+  (def stab
+    (pick (point empties)
+      (do (put (at point) me)
+          (put (last-stone) point)
+          (require (harmless? point)))))
+  (move
+    (if (stabbed?)
+        stab
+        (either
+          (pick (point empties)
+            (do (put (at point) me)
+                (put (last-stone) point)
+                (put (just-used? me) false)))
+          (named :dagger
+            (require may-use-dagger?)
+            stab
+            (require (some (point empties) (harmless-next? point)))
+            (put (stabbed?) true)
+            (put (dagger) opp)
+            (put (just-used? me) true)
+            (again)))))
+  (end (cond ((five-through? (last-stone) me) me)
+             ((null? empties) :draw))))

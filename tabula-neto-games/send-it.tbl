@@ -1,0 +1,60 @@
+; Send It
+;
+; João Pedro Neto, 2004. Drop up to four stones in a turn, one after another, each on a cell
+; that one of your stones sees along a line of empty cells. No two stones of a turn may end
+; up in the same group. Groups without liberties are captured at once, first those of the
+; enemy. The first turn has one stone and the second turn three. After two passes in a row,
+; stones and empty cells that the opponent does not see count.
+(game send-it
+  (def side-length 8)                      ; or 6, 7, 9, 10
+  (def ring (- side-length 3))             ; where the six stones stand at the start
+  (board hex (hexagon side-length))
+  (use enclosure)                          ; gives group and liberties
+  (state (at (cell sites))
+    (cond ((in? cell (set (tuple ring 0) (tuple 0 (- ring)) (tuple (- ring) ring))) Black)
+          ((in? cell (set (tuple ring (- ring)) (tuple (- ring) 0) (tuple 0 ring))) White)
+          (true empty)))
+  (state (opening-turn) 1)                 ; 1, 2, and then 0
+  (state (passes) 0)
+  (turn-state (drops) 0)
+  (turn-state (dropped) (set))             ; the stones of this turn
+  (def most-drops
+    (cond ((= (opening-turn) 1) 1) ((= (opening-turn) 2) 3) (true 4)))
+
+  (def (seen-by player)
+    (joined (stone (stones player)) (direction orth) (slide stone direction)))
+  (def (joins-dropped? cell)
+    (some (next (adj cell))
+      (and (mine? next) (not (null? (meet (group next) (dropped)))))))
+  (def drop-cells
+    (if (null? (dropped))
+        (seen-by me)
+        (only (cell (seen-by me)) (not (joins-dropped? cell)))))
+
+  (def (captured cell player)              ; groups without liberties at or next to the cell
+    (joined (near (union (set cell) (adj cell)))
+      (when (= (at near) player)
+        (let (stones-there (group near))
+          (when (null? (liberties stones-there)) stones-there)))))
+  (def next-turn
+    (put (opening-turn) (if (= (opening-turn) 1) 2 0)))
+  (def drop
+    (pick (cell drop-cells)
+      (do (put (at cell) me)
+          (clear (captured cell opp))
+          (clear (captured cell me))
+          (put (dropped) (only (stone (union (dropped) (set cell))) (mine? stone)))
+          (put (drops) (+ (drops) 1))
+          (put (passes) 0)
+          (if (= (drops) most-drops) next-turn (again)))))
+  (def stop
+    (do (require (or (= (opening-turn) 0) (null? drop-cells)))
+        (if (= (drops) 0)
+            (named :pass (put (passes) (+ (passes) 1)))
+            (named :done))
+        next-turn))
+  (move (either drop stop))
+
+  (def (score player)
+    (+ (size (stones player)) (size (minus empties (seen-by (other player))))))
+  (end (when (= (passes) 2) (higher (score Black) (score White)))))
