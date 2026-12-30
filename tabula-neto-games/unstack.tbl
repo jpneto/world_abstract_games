@@ -5,11 +5,13 @@
 ; back to the stack. Pieces on your own squares make them higher. An enemy is captured if you
 ; still hold at least as many pieces when you arrive. Only one capture is possible in a
 ; turn, and it is mandatory if there is any. A single piece cannot move. If nobody can move,
-; the player with more pieces wins.
+; the player with more pieces wins. After 50 turns in a row without a capture, counting those
+; of both players, the player with more single pieces (stacks of one) wins, or it is a draw.
 ; Click the stack and then the squares, one for each piece. Click the last square again to
 ; lay another piece there, and :done to keep the rest where it is.
 (game unstack
   (def board-size 7)
+  (def longest-quiet 50)                   ; turns without a capture, of both players together
   (board square (rect board-size board-size))
   (def (start-height column from-edge)     ; stacks of five and three in turn
     (cond ((= from-edge (mod column 2)) (if (= from-edge 0) 5 3)) (true 0)))
@@ -20,6 +22,7 @@
             ((< row 2) Black)
             (true White))))
   (state (height (square sites)) (start-height (nth square 0) (lower (nth square 1))))
+  (state (quiet-turns) 0)                  ; turns since the last capture
   ; During a turn:
   (turn-state (source) none)               ; the stack that is being sown,
   (turn-state (left) 0)                    ; what is left of it,
@@ -47,6 +50,8 @@
       (some (stack stacks) (next (adj stack))
         (or (not (theirs? next)) (<= (height next) (height stack))))))
 
+  (def end-turn
+    (put (quiet-turns) (if (captured?) 0 (+ (quiet-turns) 1))))
   (def (lay square)                        ; one piece; the square is a legal next one
     (let (enemy? (theirs? square)) (size-there (height square))
       (do (put (height square) (if enemy? 1 (+ size-there 1)))
@@ -61,7 +66,7 @@
                   (put (captured?) true)
                   (put (owed) (- size-there 1)))
               (put (owed) (max 0 (- (owed) 1))))
-          (if (= (left) 0) (do) (again)))))
+          (if (= (left) 0) end-turn (again)))))
   (def (open? square)                      ; can the next piece go here?
     (if (theirs? square)
         (and (must-capture?) (<= (height square) (left)))
@@ -80,13 +85,17 @@
     (either (pick (to (union (next-squares (last-square))
                              (only (same (set (last-square))) (open? same))))
               (lay to))
-            (do (require (and (= (owed) 0) (not (must-capture?)))) (named :done))))
+            (do (require (and (= (owed) 0) (not (must-capture?)))) (named :done end-turn))))
   (move (cond ((!= (source) none) go-on)
               ((can-sow? me) start)
-              (true pass)))
+              (true (do pass end-turn))))
 
   (def (score player)
     (fold (total 0) (square (stones player)) (+ total (height square))))
+  (def (singles player)
+    (size (only (square (stones player)) (= (height square) 1))))
   (end (cond ((and (!= (source) none) (= turn me)) none)     ; the turn goes on
              ((not (or (can-sow? Black) (can-sow? White)))
-              (higher (score Black) (score White))))))
+              (higher (score Black) (score White)))
+             ((>= (quiet-turns) longest-quiet)
+              (higher (singles Black) (singles White))))))
