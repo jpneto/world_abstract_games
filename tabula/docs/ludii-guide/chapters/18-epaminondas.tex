@@ -1,0 +1,203 @@
+\chapter{Epaminondas: moving a whole row}\label{ch:epaminondas}
+
+\section{The rules}
+
+Epaminondas, by Robert Abbott, is played on a board of 14 by 12 squares. Each side begins with two full rows. The piece that moves is a \emph{phalanx}: a straight, unbroken row of pieces of one colour, along a row, a column or a diagonal. A single piece is a phalanx of one, and a part of a longer row is a phalanx, too.
+
+\begin{itemize}
+\item A phalanx moves along its own line, forward or backward, at most as many squares as it has pieces. A single piece may go one square in any direction.
+\item It may not jump. The squares it passes must be empty.
+\item If its front piece reaches an enemy piece, it captures the enemy phalanx that begins there and lies on the same line, but only if this is shorter than itself. All of the captured pieces are removed.
+\item If at the beginning of your turn you have more pieces on the enemy's home row than the enemy has on yours, you win.
+\item A move onto the enemy's home row may not lead to a position that is its own mirror image.
+\end{itemize}
+
+\boards{epaminondas}{epaminondas-next}{A smaller board, 9 by 7. The white phalanx of four moves two squares to the right and captures a black phalanx of two.}{epaminondas}
+
+Ludii's own library does not have this game, so there is no model to follow. It is the longest description in this part but one, and a good example of what to do when no ludeme fits.
+
+\section{How does one point at a phalanx?}
+
+A move of the rules is ``this phalanx, so many squares, in that direction''. A player at a screen has only clicks. We ask for three squares: the rear piece, the front piece, and where the front piece goes. These determine everything else.
+
+A move in Ludii has two sites at most, |from| and |to|. So the turn is made of two moves. The first selects the phalanx, from the rear to the front. The second moves its front. |("SameTurn")| tells which one is due:
+
+\begin{excerpt}{games/epaminondas.lud}
+        (play (if ("SameTurn") "March" "Select"))
+\end{excerpt}
+
+\section{Rows}
+
+A row is what a walk covers until something stops it. We met this in Chapter~\ref{ch:lines}. Here is one define for rows of both players: the third parameter is the name of the question, |"IsFriendAt"| or |"IsEnemyAt"|.
+
+\begin{excerpt}{games/epaminondas.lud}
+(define "RowOf"                          // an unbroken row that begins at #1 and runs in direction #2
+    (sites Direction from:#1 #2 included:True stop:(not (#3 (to))))
+)
+\end{excerpt}
+
+A define is text, so a parameter can be the name of another define. |(#3 (to))| becomes |("IsFriendAt" (to))|.
+
+\begin{evals}[epaminondas]
+("RowOf" (coord "B3") E "IsFriendAt")
+=> {B3 C3 D3 E3}
+("RowOf" (coord "G3") E "IsEnemyAt")
+=> {G3 H3}
+\end{evals}
+
+\section{Selecting}
+
+\begin{excerpt}{games/epaminondas.lud}
+            (move Select
+                (from (from))
+                (to ("RowOf" (from) All "IsFriendAt"))
+                (then (and {
+                    (set Var "R" (last From))
+                    (set Var "F" (last To))
+                    (moveAgain)
+                }))
+            )
+\end{excerpt}
+
+|move Select| touches two sites and changes nothing. The front can be any piece that is reached from the rear along an unbroken row in one of |All| directions. The row contains its first square, so a piece can be selected twice, which means a phalanx of one.
+
+The consequence stores the two squares in variables, and gives the player the second half of the turn. Then |"Rear"|, |"Front"| and |"Length"| have their meaning:
+
+\begin{excerpt}{games/epaminondas.lud}
+(define "Rear" (var "R"))
+(define "Front" (var "F"))
+(define "Length" (+ 1 (count Steps All "Rear" "Front")))
+(define "Heading" (directions Cell from:#1 to:#2))
+\end{excerpt}
+
+\ix{count Steps}\ix{directions}|(count Steps All a b)| is the distance in steps of a king, and |(directions Cell from:a to:b)| is the direction in which |b| lies, seen from |a|.
+
+\begin{evals}[epaminondas-selected]
+"Rear"
+=> 19
+"Front"
+=> 22
+"Length"
+=> 4
+=moves
+=> E3-F3 E3-G3
+\end{evals}
+
+From E3 the front can go one or two squares: F3 is empty, and G3 has an enemy. G3 is an end, although the length of four would allow more.
+
+\section{Marching}
+
+The front moves like a rook with a limit. This is a |Slide|, with more details than we have used so far:
+
+\begin{excerpt}{games/epaminondas.lud}
+        (move Slide
+            (from "Front")
+            (if (= "Rear" "Front") All ("Heading" "Rear" "Front"))
+            (between (max "Length") if:(is Empty (between)))
+            (to
+                if:(and
+                    ("IsEnemyAt" (to))
+                    (< (count Sites in:("RowOf" (to) ("Heading" "Front" (to)) "IsEnemyAt")) "Length")
+                )
+                (apply
+                    (if ("IsEnemyAt" (to))
+                        (remove ("RowOf" (to) ("Heading" "Front" (to)) "IsEnemyAt"))
+                    )
+                )
+            )
+            (then "Follow")
+        )
+\end{excerpt}
+
+Read it part by part.
+
+\begin{itemize}
+\item It starts from the front piece, not from the rear.
+\item The direction is all eight for a single piece, and otherwise the heading of the phalanx, from rear to front. What about moving backward? Then the player selects the phalanx the other way round, with the front piece where it should go.
+\item |(between (max "Length") if:...)| allows at most so many squares, all of them empty.
+\item In a |Slide|, the condition of |to| is for the piece that stops it. It is an enemy, and the enemy's row behind it, in the same direction, is shorter than ours.
+\item What |apply| does is removed before the front arrives: the whole enemy row. The |if| is needed, since |apply| is done for empty targets as well, and there the row would not be what we mean.
+\end{itemize}
+
+\section{The rest follows}
+
+Now the front piece has moved, and the others still stand where they stood. Seen from behind, the phalanx must cover as many squares as before, counted backward from the new front:
+
+\begin{excerpt}{games/epaminondas.lud}
+(define "Behind"                         // as many squares as the phalanx has, from #1 backwards
+    (sites Direction
+        from:#1
+        ("Heading" (last To) (last From))
+        included:True
+        distance:(- "Length" 1)
+    )
+)
+\end{excerpt}
+
+The direction from the new square of the front to its old one is backward. |("Behind" (last From))| is the old phalanx and |("Behind" (last To))| the new one. They may overlap. So the pieces that are only in the old one go, and the squares that are only in the new one are filled:
+
+\begin{excerpt}{games/epaminondas.lud}
+(define "Follow"                         // the rest of the phalanx follows its front piece
+    (and
+        (remove (difference ("Behind" (last From)) (union ("Behind" (last To)) (sites Empty))))
+        (add (piece (id "Disc" Mover)) (to (intersection ("Behind" (last To)) (sites Empty))))
+    )
+)
+\end{excerpt}
+
+All pieces of a player are alike, so nobody can tell whether a piece moved or was replaced.
+
+\begin{evals}[epaminondas-next]
+(sites Occupied by:P1)
+=> {C2 D3 E3 F3 G2 G3}
+(sites Occupied by:P2)
+=> {D6 E5 F5}
+\end{evals}
+
+\section{No dead end}
+
+If the first half of a turn could lead to a phalanx without any march, the player would be stuck with it. So a selection is legal only if a march can follow. |do| with |ifAfterwards:| asks for that:
+
+\begin{sketch}
+(do (move Select ...) ifAfterwards:(can Move "March"))
+\end{sketch}
+
+This is a good habit in all games whose turns have parts.
+
+\section{The mirror rule}
+
+A move onto the enemy's home row must not make the position symmetric. This is a condition on the position \emph{after} the move, so once more it stands in |ifAfterwards:|. The position is its own mirror image if every square has the same owner as the one in the mirrored column:
+
+\begin{excerpt}{games/epaminondas.lud}
+(define "Mirrored"
+    (all Sites (sites Board)
+        if:(=
+            (who at:(site))
+            (who at:(coord row:(row of:(site)) column:(- (- "Columns" 1) (column of:(site)))))
+        )
+    )
+)
+\end{excerpt}
+
+|(coord row:r column:c)|\ix{coord} is the other form of |coord|, with numbers from 0.
+
+\section{Winning}
+
+\begin{excerpt}{games/epaminondas.lud}
+            (if (and (is Enemy (next)) (> ("Crossed" Next Mover) ("Crossed" Mover Next)))
+                (result Next Win)
+            )
+            (if (no Pieces Enemy) (result Mover Win))
+\end{excerpt}
+
+|"Crossed"| counts the pieces of one player on the home row of another. The rules look at the beginning of a turn, so after a move we ask about the \emph{next} player, who is about to begin. But the end is tried after the selection, too, when |Next| is still the player in the middle of the turn. |(is Enemy (next))| makes sure that the turn has really passed.
+
+\section{The whole description}
+
+\wholegame{epaminondas}
+
+Compared with Tabula's version on a board of 9 by 7, all positions that a turn could lead to were the same, in 14 random games with more than 40\,000 turns looked at. A comparison like this is the best test there is, if you can find another version of your game.
+
+\begin{learned}
+A turn in two halves, with |move Select| and variables between them; |sites Direction| with |stop:| and |distance:|; the direction between two sites; |Slide| with a limit and a condition for its last square; moving a group by the difference of two regions; asking who is |Next| before relying on it.
+\end{learned}

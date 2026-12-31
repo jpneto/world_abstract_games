@@ -123,6 +123,9 @@ check('hex-square 5x5', degrees('hex', '(brick 5 5)')[0], 25)
 check('triangular cells 4x4', degrees('tri', '(rhombus 4)'), (32, {1: 2, 2: 12, 3: 18}))
 check('torus 5x5', degrees('(torus 5 5)', '(rect 5 5)'), (25, {4: 25}))
 check('octagon-square 4x4', degrees('octagon-square', '(rect 4 4)')[0], 25)
+check('cairo 6x6', degrees('cairo', '(rect 6 6)'), (72, {2: 4, 3: 8, 4: 20, 5: 40}))
+check('pentagon, side 7', degrees('pentagonal', '(pentagon 7)'), (106, {3: 5, 4: 25, 5: 1, 6: 75}))
+for n in (2, 4, 7): check(f'odd-y side {n}: one winner on 60 full boards', full(variant('odd-y', 'side-length 7', f'side-length {n}'), None, 60), {1})
 for t, s in [('octagon-square', '(rect 5 5)'), ('hex', '(brick 6 6)')]:
     g = variant('hex-11', '(board hex (rhombus 11))', f'(board {t} {s})')
     check(f'hex on {t} {s}: one winner on 60 full boards', full(g, None, 60), {1})
@@ -190,8 +193,177 @@ g = game('(game t (no-repeats lines-of-action))'); S, me = g.start(), B; seen_ok
 for i in range(25):
     past = {T.image('at') for T in S.hist}; ms = g.moves(S, me); seen_ok &= not any(s.image('at') in past for _, s in ms); S, me = g.commit(ms[i % len(ms)][1]), OTHER[me]
 check('no-repeats: no earlier position', seen_ok, True)
-g = game('(game t (misere (no-repeats go-9)))'); check('a mutator may use a module that the game uses too', len(g.moves(g.start(), B)), 81)
+g = game('(game t (misere (no-repeats go-9)))'); check('a mutator may use a module that the game uses too', len(g.moves(g.start(), B)), 82)
 check('mutators keep (first White)', game('(game t (misere pente))').starts, W)
+# the mutators that add rules, against direct counts
+def walk_through(g, seed, cap, look):  # a random game; look(S, me, moves) at every position
+    S, rnd = g.start(), random.Random(seed); me = S.turn
+    for _ in range(cap):
+        ms = g.moves(S, me); look(S, me, ms)
+        if not ms: break
+        _, s = rnd.choice(ms); r = g.result(s, me)
+        if r is not None: return r, s
+        S = g.commit(s); me = S.turn
+    return None, S
+cells = lambda S, v: {k[0] for k, w in S.f['at'].items() if w == v}
+beside = lambda c: {(c[0]+1, c[1]), (c[0]-1, c[1]), (c[0], c[1]+1), (c[0], c[1]-1)}
+def group_at(c, own):
+    seen, todo = {c}, [c]
+    while todo:
+        for n in beside(todo.pop()) & own - seen: seen.add(n); todo.append(n)
+    return seen
+B5 = '(game b5 (board square (rect 5 5)) (state (at (s sites)) empty) (move (place me empties)) (end (when (null? empties) :draw)))'
+free = {(x, y) for x in range(5) for y in range(5)}; ok = []
+def go_moves(S, me, ms):               # captures and suicide, worked out here
+    mine, theirs = cells(S, me), cells(S, OTHER[me]); want = {}
+    for c in free - mine - theirs:
+        own, foe = mine | {c}, set(theirs)
+        for n in beside(c) & theirs:
+            if n in foe and all((beside(q) & free) <= own | theirs for q in group_at(n, theirs)): foe -= group_at(n, theirs)
+        if any((beside(q) & free) - own - foe for q in group_at(c, own)): want[c] = (own, foe)
+    ok.append({t[0]: (cells(s, me), cells(s, OTHER[me])) for t, s in ms} == want)
+g = game(f'{B5} (game t (go-captures b5))', 't'); ends = [walk_through(g, i, 90, go_moves)[0] for i in range(4)]
+check('go-captures: captures and suicide as in Go', (all(ok), len(ok) > 60), (True, True))
+g = game('(game b (board square (rect 2 1)) (state (at (s sites)) empty) (move (place me empties)) (end none)) (game t (go-captures b))', 't')
+S = g.commit(g.moves(g.start(), B)[0][1]); s = g.moves(S, W)[0][1]; check('go-captures: capture on a tiny board', sorted(map(str, s.f['at'].values())), ['White', 'empty'])
+g = game('(game b (board square (rect 1 1)) (state (at (s sites)) empty) (state (n) 0) (move (either (place me empties) (do (require (= (n) 0)) (put (n) 1)))) (end none)) (game t (go-captures b))', 't')
+s = g.moves(g.start(), B)[0][1]; check('go-captures: without a legal move you lose', (len(g.moves(g.start(), B)), g.result(s, B)), (1, B))
+taken = {B: 0, W: 0}; ok = []
+def pair_moves(S, me, ms):
+    mine, theirs = cells(S, me), cells(S, OTHER[me])
+    for t, s in ms:
+        c = t[0]; gone = set()
+        for dx, dy in itertools.product((-1, 0, 1), repeat=2):
+            a, b, d = [(c[0]+i*dx, c[1]+i*dy) for i in (1, 2, 3)]
+            if (dx or dy) and a in theirs and b in theirs and d in mine: gone |= {a, b}
+        ok.append(cells(s, OTHER[me]) == theirs - gone and s.f['first-to-capture/captured'][(me,)] == S.f['first-to-capture/captured'][(me,)] + len(gone) and (g.result(s, me) == me) == (s.f['first-to-capture/captured'][(me,)] >= 6))
+g = game(f'{B5} (game t (first-to-capture 6 (pair-captures b5)))', 't'); ends = [walk_through(g, i, 60, pair_moves)[0] for i in range(12)]
+check('pair-captures and first-to-capture', (all(ok), B in ends or W in ends), (True, True))
+def turns(g, seed, cap):               # who moves, one letter per move, and the stones of each turn
+    who, S, rnd = '', g.start(), random.Random(seed); me = S.turn; stones = [set()]
+    for _ in range(cap):
+        t, s = rnd.choice(g.moves(S, me)); who += me[0]; stones[-1] |= {t[0]} if t[0] != ':pass' else set()
+        if g.result(s, me) is not None: break
+        S = g.commit(s); 
+        if S.turn != me: stones.append(set())
+        me = S.turn
+    return who, stones
+check('progressive: 1, 2, 3, 3, 3', turns(game(f'{B5} (game t (progressive 3 b5))', 't'), 1, 12)[0], 'BWWBBBWWWBBB')
+g = game('(game t (progressive 3 go-9))'); S = g.commit(g.moves(g.start(), B)[0][1]); T = g.commit(next(s for t, s in g.moves(S, W) if t[0] == ':pass')); check('progressive: a pass ends the turn', (S.turn, T.turn), (W, B))
+g = game('(game t (progressive 2 (restrict-placement b))) (game b (board square (rect 2 2)) (state (at (s sites)) (if (= s (tuple 1 1)) White empty)) (move (place me empties)) (end none))', 't')
+S = g.commit(g.moves(g.start(), B)[0][1]); T = g.commit(g.moves(S, W)[0][1]); check('progressive: the turn passes when nothing else fits', (S.turn, len(g.moves(S, W)), T.turn), (W, 2, B))
+def apart(g, seed):
+    who, S, rnd = [], g.start(), random.Random(seed); me = S.turn; new = set(); good = True
+    for _ in range(24):
+        ms = g.moves(S, me); mine = cells(S, me); want = {c for c in cells(S, 'empty') if all(q not in group_at(c, mine | {c}) for q in new)}
+        good &= {t[0] for t, _ in ms} == want
+        t, s = rnd.choice(ms); new.add(t[0])
+        if g.result(s, me) is not None: break
+        S = g.commit(s); new = new if S.turn == me else set(); me = S.turn
+    return good
+check('restrict-placement: only where the new stones stay apart', [apart(game(f'{B5} (game t (progressive 3 (restrict-placement b5)))', 't'), i) for i in range(6)], [True] * 6)
+g = game(f'{B5} (game t (two-moves (restrict-placement b5)))', 't'); S = g.commit(g.moves(g.start(), B)[0][1])
+check('restrict-placement: two stones in one move', all(b not in beside(a) for (a, b), _ in g.moves(S, W)) and len(g.moves(S, W)), 24 * 23 - 2 * (40 - 2))
+def distant(rule):
+    def look(S, me, ms):
+        now = cells(S, 'empty'); last = look.last - now if look.last else set(); near = {n for c in last for n in beside(c)}
+        ok.append({t[0] for t, _ in ms} == ((now - near) or now)); look.last = now
+    look.last = None; return look
+ok = []; [walk_through(game(f'{B5} (game t (keep-away b5))', 't'), i, 30, distant(None)) for i in range(5)]; check('keep-away: not beside the last stone, unless nothing else is left', (all(ok), len(ok)), (True, 125))
+g = game(f'{B5} (game t (random-holes 6 b5))', 't'); starts = [g.draw(random.Random(i))[1] for i in range(30)]
+check('random-holes', ({len(cells(S, ':hole')) for S in starts}, len({frozenset(cells(S, ':hole')) for S in starts}) > 20, len(g.moves(starts[0], B))), ({6}, True, 19))
+def calm(seed, most=7):                # moves in a row without a capture, counted here
+    h, S, rnd, quiet = game(f'(game t (quiet-limit {most} breakthrough))'), None, random.Random(seed), 0; S = h.start(); me = S.turn
+    while True:
+        _, s = rnd.choice(h.moves(S, me)); quiet = quiet + 1 if len(cells(s, OTHER[me])) == len(cells(S, OTHER[me])) else 0; r = h.result(s, me)
+        if quiet >= most or r is not None: return r == ':draw' and quiet == most or r == me
+        S = h.commit(s); me = S.turn
+check('quiet-limit', [calm(i) for i in range(12)], [True] * 12)
+g = game(f'{B5} (game t (group-tiebreak b5))', 't'); rnd = random.Random(3); ok = []
+for i in range(60):
+    S = g.start(); S = State({**S.f, 'at': {k: rnd.choice([B, W]) for k in S.f['at']}}, S.hist)
+    size = {p: sorted((len(q) for q in {frozenset(group_at(c, cells(S, p))) for c in cells(S, p)}), reverse=True) for p in (B, W)}
+    ok.append(g.result(S, B) == (B if size[B] > size[W] else W if size[W] > size[B] else ':draw'))
+check('group-tiebreak on 60 full boards', all(ok), True)
+around = lambda c: {(c[0]+dx, c[1]+dy) for dx, dy in itertools.product((-1, 0, 1), repeat=2) if dx or dy}
+def pair(plain, mutated, seed, cap, look):   # a random game of the mutated one; look sees the moves of both from the same position
+    S, rnd = mutated.start(), random.Random(seed); me = S.turn
+    for i in range(cap):
+        ms = mutated.moves(S, me); look(i, S, me, plain.moves(S, me), ms)
+        if not ms: return None
+        _, s = rnd.choice(ms); r = mutated.result(s, me)
+        if r is not None: return r
+        S = mutated.commit(s); me = S.turn
+army = lambda S, p: {k[0] for k, w in S.f['at'].items() if w != 'empty' and (w == p or isinstance(w, tuple) and p in w or getattr(w, 'owner', None) == p or str(w).startswith(p))}
+six = '(with board-size 6 breakthrough)'; plain = game(f'(game t {six})')
+for name in ('atomic', 'nuclear'):
+    ok = []; hits = [0]
+    def blown(i, S, me, before, after):  # a capture by replacement on `to` clears its 8 neighbours, and with atomic to as well
+        want = {}
+        for t, s in before:
+            to = t[1]; gone = (around(to) | ({to} if name == 'atomic' else set())) if to in army(S, OTHER[me]) else set(); hits[0] += bool(gone)
+            want[t] = (army(s, me) - gone, army(s, OTHER[me]) - gone)
+        ok.append({t: (army(s, me), army(s, OTHER[me])) for t, s in after} == want)
+    for i in range(8): pair(plain, game(f'(game t ({name} {six}))'), i, 80, blown)
+    check(f'{name}: a capture clears its neighbours', (all(ok), hits[0] > 100), (True, True))
+check('atomic and nuclear on jumps', [sorted((army(s, B), army(s, W))[k] for k in (0, 1)) for m in ('atomic', 'nuclear') for g in [game(f'(game t ({m} j)) (game j (use checkers) (change (at s) (cond ((= s (tuple 0 0)) (piece Black :man)) ((in? s (set (tuple 1 1) (tuple 1 2) (tuple 3 1))) (piece White :man)) (true empty))))', 't')] for _, s in g.moves(g.start(), B)], [[set(), {(3, 1)}], [{(2, 2)}, {(3, 1)}]])
+ok = []; early = [0]
+def calm_start(i, S, me, before, after):
+    quiet = {t for t, s in before if len(army(s, OTHER[me])) == len(army(S, OTHER[me]))}; early[0] += i < 25 and len(quiet) < len(before)
+    ok.append({t for t, _ in after} == (quiet if i < 25 and quiet else {t for t, _ in before}))
+for i in range(8): pair(plain, game(f'(game t (no-captures-before 25 {six}))'), i, 60, calm_start)
+check('no-captures-before', (all(ok), early[0] > 5), (True, True))
+ok = []; tired = {}
+def rested(i, S, me, before, after):    # who has moved in this round, worked out here from the squares
+    if i == 0: tired.update({B: set(), W: set(), 'last': None})
+    if tired['last']:
+        who, old, ms = tired['last']; now = army(S, who); a, b = next(iter(old - now)), next(iter(now - old)); tired[who] = (tired[who] | {b}) - {a} if a not in tired[who] else {b}
+    mine = army(S, me); tired[me] &= mine; free_ = {t for t, _ in before if t[0] not in tired[me]}
+    ok.append({t for t, _ in after} == (free_ or {t for t, _ in before})); tired['last'] = (me, mine, after)
+for i in range(8): pair(plain, game(f'(game t (exhaustion {six}))'), i, 80, rested)
+check('exhaustion: tired pieces wait for the others', (all(ok), len(ok) > 150), (True, True))
+g = game(f'(game t (handicap (set (tuple 0 0) (tuple 3 5)) {six}))'); check('handicap', (len(army(g.start(), B)), len(army(g.start(), W)), (0, 0) in army(g.start(), B) | army(g.start(), W)), (11, 11, False))
+ok = []; pair(game('(game t (with board-size 7 gomoku))'), game('(game t (can-pass (with board-size 7 gomoku)))'), 1, 30, lambda i, S, me, a, b: ok.append({t for t, _ in b} == {t for t, _ in a} | {(':pass',)})); check('can-pass', (all(ok), len(ok)), (True, 30))
+def play_tags(g, *want):               # plays the first move with each tag (or any stone), and tells who was to move
+    S, who = g.start(), ''; me = S.turn
+    for w in want:
+        s = next(s for t, s in g.moves(S, me) if (t[0] == w if w else not isinstance(t[0], str))); who += me[0]; r = g.result(s, me)
+        if r is not None: return who, r, s
+        S = g.commit(s); me = S.turn
+    return who + '>' + me[0], None, S
+g = game(f'{B5} (game t (save-turns 2 b5))', 't'); tags = lambda S, me: {t[0] for t, _ in g.moves(S, me) if isinstance(t[0], str)}
+a, b = play_tags(g, ':save', None, ':save', None), play_tags(g, ':save', None, ':save', None, ':double', None)
+check('save-turns: two passes earn a double move', (tags(g.start(), B), a[0], tags(a[2], B), b[0], len(army(b[2], B)), tags(b[2], W)), ({':save'}, 'BWBW>B', {':double'}, 'BWBWBB>W', 2, {':save'}))
+g = game(f'{B5} (game t (late-pie 3 b5))', 't'); offers = [tags(play_tags(g, *[None] * n)[2], (B, W)[n % 2]) for n in range(5)]; a, b = play_tags(g, None, None, None), play_tags(g, None, None, None, ':swap')
+check('late-pie: offered after three turns only, and all stones change owner', (offers, b[0], army(b[2], B) == army(a[2], W), army(b[2], W) == army(a[2], B)), ([set(), set(), set(), {':swap'}, set()], 'BWBW>B', True, True))
+g = game('(game t (late-pie 4 turned breakthrough) (def (turned s) (tuple (- 7 (nth s 0)) (- 7 (nth s 1)))))'); S = play_tags(g, None, None, None, None)[2]; s = next(s for t, s in g.moves(S, B) if t[0] == ':swap')
+check('late-pie with a mirror site', army(s, B) == {(7 - x, 7 - y) for x, y in army(S, W)}, True)
+g = game('(game b (board square (rect 3 1)) (state (at (s sites)) (if (= s (tuple 0 0)) White empty)) (move (pick (f (stones me)) (t (adj f)) (do (require (empty? t)) (shift f t)))) (end (when (stuck? opp) :draw))) (game t (stalemate-loses c)) (game c (use b) (change (at s) (cond ((= s (tuple 0 0)) White) ((= s (tuple 2 0)) Black) (true empty))))', 't')
+s = g.moves(g.start(), B)[0][1]; check('stalemate-loses, also where it was a draw', g.result(s, B), B)
+ok = []; r = [pair(plain, game(f'(game t (take-all {six}))'), i, 90, lambda *a: ok.append(1)) for i in range(4)]; g = game('(game t (take-all j)) (game j (use checkers) (change end none) (change (at s) (cond ((= s (tuple 0 0)) (piece Black :man)) ((= s (tuple 1 1)) (piece White :man)) (true empty))))', 't')
+check('take-all, and not before the enemy has pieces', (g.result(g.moves(g.start(), B)[0][1], B), play_tags(game(f'{B5} (game t (take-all b5))', 't'), None)[1]), (B, None))
+g = game('(game t (take-all (atomic j))) (game j (use checkers) (change end none) (change (at s) (cond ((= s (tuple 0 0)) (piece Black :man)) ((in? s (set (tuple 1 1) (tuple 5 5))) (piece White :man)) (true empty))))', 't')
+check('take-all: you can also lose your own last piece', g.result(g.moves(g.start(), B)[0][1], B), W)
+key = {(2, 2), (1, 2), (3, 2)}; ok = []
+def hold(seed):
+    h, S, rnd, pts = game(f'{B5} (game t (domination (set (tuple 2 2) (tuple 1 2) (tuple 3 2)) 9 b5))', 't'), None, random.Random(seed), {B: 0, W: 0}; S = h.start(); me = S.turn
+    while True:
+        _, s = rnd.choice(h.moves(S, me)); pts[me] += len(key & cells(s, me)); r = h.result(s, me)
+        if r is not None or pts[me] >= 9: return r == (me if pts[me] >= 9 else ':draw')
+        S = h.commit(s); me = S.turn
+check('domination', [hold(i) for i in range(10)], [True] * 10)
+def turned_once(seed):                 # whim may be used once, and then the winner of the plain game loses
+    h, rnd, used = game(f'(game t (whim {six}))'), random.Random(seed), False; S = h.start(); me = S.turn
+    while True:
+        ms = h.moves(S, me); plays = len(plain.moves(S, me))
+        if len(ms) != plays * (1 if used else 2): return False
+        t, s = rnd.choice([m for m in ms if m[0][0] == ':whim'] if not used and rnd.random() < .05 else [m for m in ms if m[0][0] != ':whim']); used |= t[0] == ':whim'; p, r = plain.result(s, me), h.result(s, me)
+        if p is not None or r is not None: return (r == (OTHER[p] if used else p)) and (1 + used)
+        S = h.commit(s); me = S.turn
+r = [turned_once(i) for i in range(16)]; check('whim', (all(r), set(r)), (True, {1, 2}))
+g = game(f'{B5} (game t (no-repeats (can-pass b5)))', 't'); check('no-repeats still allows a pass', play_tags(g, None, ':pass', ':pass', ':pass')[0], 'BWBW>B')
+g = game('(game t (board square (rect 5 5)) (use restrict-placement) (use (progressive 2)) (state (at (s sites)) empty) (move (either (place me empties) (named (if (null? (placed)) :pass :done)))) (end none))')
+S = g.commit(g.moves(g.start(), B)[0][1]); T = g.commit(g.moves(S, W)[0][1]); check('a game can use mutators on itself', [[str(t[0]) for t, _ in g.moves(X, W) if isinstance(t[0], str)] for X in (S, T)], [[':pass'], [':done']])
 g = game('(game t (use tic-tac-toe) (change (at site) (if (= site (tuple 1 1)) :hole (old site))))'); check('change a starting value', (len(g.moves(g.start(), B)), g.start().f['at'][((1, 1),)]), (8, ':hole'))
 g = game('(game t (board square (rect 3 3)) (state (at (s sites)) empty) (def (near s) (for (d diag) (step d s))) (use (enclosure near) :as slant) (move (place me empties)) (end (when (null? (slant/liberties (set (tuple 0 0)))) me)))')
 S = g.start(); check('a prefix also covers modules used inside', g.moves(S, B)[0][0] and g.expr(read('(slant/liberties (set (tuple 0 0)))')[0], frozenset())(S, B, {}), frozenset({(1, 1)}))

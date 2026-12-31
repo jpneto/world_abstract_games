@@ -1,15 +1,15 @@
 # Computer players
 
-Each `.wasm` file is one player. In the IDE, choose **Open player…** and pick one. How players and the IDE talk is in `docs/players.md`.
+Each `.wasm` file is one player. `general.wasm` plays every game, `dedicated/` holds the players written for a single game, and `trained/` those that `tabulac` made and trained. In the IDE, choose **Open player…** and pick one. How players and the IDE talk is in `docs/players.md`.
 
 | Player | Plays | How |
 | --- | --- | --- |
-| `hex.wasm` | Hex on boards from 3x3 to 16x16, best on 11x11, with the swap rule or without | Monte Carlo tree search |
+| `dedicated/hex.wasm` | Hex on boards from 3x3 to 16x16, best on 11x11, with the swap rule or without | Monte Carlo tree search |
 | `general.wasm` | every game, also your own: it reads the script | Monte Carlo tree search |
-| `breakthrough.wasm` | Breakthrough on 8x8 | alpha-beta search |
-| `spora.wasm` | Spora on square boards up to 25x25, best on 9x9 and 13x13 | Monte Carlo tree search |
-| `bluestone.wasm` | Bluestone with side lengths from 2 to 9, best with 5 | Monte Carlo tree search |
-| `sentinel.wasm` | Sentinel on 9x9 | alpha-beta search with a small neural network |
+| `dedicated/breakthrough.wasm` | Breakthrough on 8x8 | alpha-beta search |
+| `dedicated/spora.wasm` | Spora on square boards up to 25x25, best on 9x9 and 13x13 | Monte Carlo tree search |
+| `dedicated/bluestone.wasm` | Bluestone with side lengths from 2 to 9, best with 5 | Monte Carlo tree search |
+| `dedicated/sentinel.wasm` | Sentinel on 9x9 | alpha-beta search with a small neural network |
 
 **Hex** shares statistics between moves (RAVE), leaves out cells that cannot matter any more, answers intrusions into bridges in its
 random games, looks for connections that cannot be stopped, and starts each position from a learned guess of the good moves.
@@ -46,7 +46,7 @@ see `compiler/README.md`.
 ## Build and compare
 
 - `sh build.sh` compiles everything in `src/`. It needs clang and wasm-ld (LLVM 16 or later).
-- `node match.js breakthrough breakthrough.wasm older.wasm games=200 ms=50` plays a match, with the interpreter as the referee. Its first lines list the options.
+- `node match.js breakthrough dedicated/breakthrough.wasm older.wasm games=200 ms=50` plays a match, with the interpreter as the referee. Its first lines list the options.
 - `node src/hex_train.js` and `node src/breakthrough_train.js` learn the tables again; then build, and compare with the old player.
 - `src/spora_train.c`, `src/bluestone_train.c` and `src/sentinel_train.c` do the same for Spora, Bluestone and Sentinel. They are C programs for Linux; their first lines say how to use them.
 - `node ../tests/test_players.js` checks every player against the interpreter.

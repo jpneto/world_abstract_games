@@ -1,0 +1,103 @@
+\chapter{Oust: a move with a condition}\label{ch:oust}
+
+Part~I introduced the language with small games and with pieces of larger ones. The chapters of this part each take one game and explain all of it: how the rules become equipment, a |play| and an |end|, and why the description is written the way it is. Each contains the whole description, exactly as it is in the folder \libfile{games/} of this guide. The games are arranged roughly from short to long, and they can be read in any order.
+
+\section{The rules}
+
+Oust, by Mark Steere, is played on a board of hexagons that is empty at the start. The aim is to remove every stone of the other player.
+
+\begin{itemize}
+\item A stone that touches none of your own stones may go on any empty cell. It ends your turn.
+\item A stone that touches your own stones makes one of your groups larger, and that is allowed only if it captures. The new group must touch at least one enemy group, and every enemy group it touches must be smaller than itself. All of these are removed, and you play again.
+\item If you have no legal placement, you pass.
+\end{itemize}
+
+\boards{oust}{oust-next}{White plays on D4. The new group has three stones and touches two smaller black groups, which disappear. The other black group, on G7, is not touched.}{oust}
+
+\section{Two kinds of placement}
+
+The rules make a difference between a stone that touches a friend and one that does not. This is a condition on the target, so we get two moves, joined with |or|. The quiet one is an ordinary |move Add| with a condition:
+
+\begin{excerpt}{games/oust.lud}
+(define "Friends" (count Sites in:(sites Around #1 Own)))
+\end{excerpt}
+\begin{excerpt}{games/oust.lud}
+                (move Add (to (sites Empty) if:(= ("Friends" (to)) 0)))
+\end{excerpt}
+
+\ix{Own}|Own| keeps only the neighbours with a piece of the mover.
+
+\begin{evals}[oust]
+(sites Around (coord "D4") Own)
+=> {C3 C4}
+("Friends" (coord "A1"))
+=> 0
+\end{evals}
+
+\section{A group that is not there yet}
+
+The rule for captures speaks about the group \emph{after} the stone has been placed. We could try to work out in advance which group would arise, but there is a better way. |do| with |ifAfterwards:|\ix{ifAfterwards:} places the stone on a copy of the position and asks there. In that position the group exists, and |(sites Group at:(last To))| is all we need:
+
+\begin{excerpt}{games/oust.lud}
+(define "NewGroup" (sites Group at:(last To)))
+(define "EnemiesAround" (sites Around "NewGroup" Enemy))
+\end{excerpt}
+
+|sites Around| accepts a region as well as a site, so the second define is all enemy stones next to the group. After White's move on D4, but before anything is removed, these would be B2, E4 and E5. The condition has two parts. There must be at least one such stone, and the group of each must be smaller than the new group:
+
+\begin{excerpt}{games/oust.lud}
+                    ifAfterwards:(and
+                        (> (count Sites in:"EnemiesAround") 0)
+                        (all Sites "EnemiesAround"
+                            if:(< (size Group at:(site)) (count Sites in:"NewGroup"))
+                        )
+                    )
+\end{excerpt}
+
+We go through stones and not through groups. If a group touches with two stones it is measured twice, which changes nothing.
+
+\begin{evals}[oust]
+=count
+=> 26
+(size Group at:(coord "E4"))
+=> 2
+\end{evals}
+
+\section{Removing and going on}
+
+\begin{excerpt}{games/oust.lud}
+                    (then
+                        (and
+                            (forEach Site "EnemiesAround" (remove (sites Group at:(site))))
+                            (moveAgain)
+                        )
+                    )
+\end{excerpt}
+
+The |then| belongs to the |do|, not to the move inside it. This is important. The effects of a |then| inside the move would happen before |ifAfterwards:| is asked, and the enemies would be gone already. As it is, the condition sees the board with all stones, and the removal follows only when the player really makes the move.
+
+|(moveAgain)| stands only in this branch. A quiet stone ends the turn by saying nothing.
+
+What if there is no legal placement? Ludii passes by itself.
+
+\section{The end}
+
+\begin{excerpt}{games/oust.lud}
+            (if (and (> (count Moves) 1) (no Pieces Enemy))
+                (result Mover Win)
+            )
+\end{excerpt}
+
+After White's first stone there are no black stones on the board, and yet White has not won. |(count Moves)| is 1 then, so the condition protects the first move. There is no rule for a draw: Oust always has a winner.
+
+\begin{note}[Next or Enemy?]
+It is tempting to write |(no Pieces Next)|. But after |(moveAgain)| the next player \emph{is} the mover, and the mover has stones. In a game in which a player may move twice, |Enemy| says what is meant.
+\end{note}
+
+\section{The whole description}
+
+\wholegame{oust}
+
+\begin{learned}
+|ifAfterwards:| to ask about a group that arises only with the move; a |then| outside of |do| happens after the condition; |forEach Site| to remove several groups; |Enemy| in place of |Next| when turns can be long.
+\end{learned}

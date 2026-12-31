@@ -6,7 +6,7 @@
 const fs = require('fs'), path = require('path'), root = path.join(__dirname, '..'), T = require(root + '/engine/tabula.js');
 const { Player, moveTexts, setupText } = require(root + '/engine/player.js'), { games, openGame } = require(root + '/engine/library.js'), seconds = +process.argv[2] || 10;
 let bad = 0; const check = (what, ok, more = '') => { bad += !ok; console.log(ok ? 'ok  ' : 'FAIL', what, more); };
-const open = async (file, about) => { const p = await Player.open(fs.readFileSync(file.includes('/') ? file : `${root}/players/${file}.wasm`)); p.warnings = p.load(about); return p; };
+const open = async (file, about) => { const p = await Player.open(fs.readFileSync(file.includes('/') ? file : `${root}/players/${file === 'general' ? '' : 'dedicated/'}${file}.wasm`)); p.warnings = p.load(about); return p; };
 
 async function agree(file, name, src, limit = seconds) {
   const { g, about } = openGame(name, src), p = await open(file, about), end = Date.now() + limit * 1000; let positions = 0, played = 0, answers = 0, slowest = 0, wrong = p.warnings.join('; ') || null;

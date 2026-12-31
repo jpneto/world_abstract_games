@@ -1,0 +1,209 @@
+\chapter{Connections: Hex, Y and Havannah}\label{ch:connection}
+
+In Hex two players place stones on a board of hexagons, and whoever joins their own two opposite sides wins. The rules fit in a sentence, but they ask a question we could not answer so far: which stones hang together?
+
+\section{Boards of hexagons}
+
+\ix{hex}\ix{rhombus}|(board hex (rhombus 11))| gives the usual Hex board. A site is again a tuple of two numbers, but the second axis leans to the right, as Figure~\ref{fig:hex-coordinates} shows. Going up one step from \code{(1 1)} means \code{(1 2)}, up and to the right, or \code{(0 2)}, up and to the left.
+
+\board{hex-coordinates}{The sites of \code{(board hex (rhombus 5))}. The black sides are 0 and 2, the white ones 1 and 3.}
+
+\begin{evals}[hexempty]
+orth
+=> {(-1 0) (-1 1) (0 -1) (0 1) (1 -1) (1 0)}
+diag
+=> {}
+(size (adj (tuple 2 2)))
+=> 6
+\end{evals}
+
+There are six directions in |orth| and none in |diag|. Everything you know from the square board still works, |step|, |walk|, |slide| and |adj| included, because rules never mention hexagons. They only ask the board for its directions.
+
+\section{Groups}
+
+A group is what |close| finds when it starts with one stone and keeps adding neighbours of the same colour:
+
+\begin{evals}[hex]
+(close (here (set (tuple 1 4))) (meet (adj here) (stones Black)))
+=> {(1 3) (1 4) (2 1) (2 2)}
+\end{evals}
+
+\board{hex-flood}{How \code{close} finds the group of the stone marked 0. The numbers count the steps in which the stones are added.}
+
+\ix{connection}\ix{flood}\ix{group}\ix{groups}\ix{regions}\ix{touches?}\ix{connects?}The module |connection| contains this and what follows from it. Its main definitions are:
+
+\begin{center}
+\begin{tabular}{@{}ll@{}}
+\toprule
+\code{(flood site set)} & the connected part of a set that contains a site\\
+\code{(regions set)} & a set of sites, split into its connected parts\\
+\code{(group site)} & the group that contains a site\\
+\code{(groups player)} & all groups of a player\\
+\code{(groups-of piece)} & the groups of one kind of piece\\
+\code{(together? set)} & whether a set of sites is in one piece\\
+\code{(touches? set set)} & whether two sets share a site\\
+\code{(connects? player goals)} & whether one group touches every set in \code{goals}\\
+\code{(ring? player)} & whether a player has a ring\\
+\code{rim}, \code{corners} & all sites on the edge; those that belong to two sides\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{evals}[hex]
+(size (groups Black))
+=> 2
+(size (group (tuple 1 4)))
+=> 4
+(touches? (group (tuple 1 4)) (side 0))
+=> true
+(size (regions empties))
+=> 3
+\end{evals}
+
+Note that |groups| gives a set of sets. |(some (g (groups me)) ...)| goes through the groups, and |(size g)| is the number of stones in each.
+
+\needspace{14\baselineskip}
+\section{Hex}
+
+\begin{shortscript}
+(game hex
+  (board hex (rhombus 11))
+  (use connection)
+  (state (at (cell sites)) empty)
+  (def (goals player)                   ; the two sides that player must connect
+    (if (= player Black)
+        (set (side 0) (side 2))
+        (set (side 1) (side 3))))
+  (move (place me empties))
+  (end (when (connects? me (goals me)) me)))
+\end{shortscript}
+
+\ix{goals}There is no clause for a draw, since a full Hex board always has a winner. Like |score|, the name |goals| is known to the IDE: if it gives a set of sides for each player, these are drawn in the colour of the player.
+
+The game of Y needs even less. On a triangular board both players try to join all three sides with one group, and |sides| is already the set of all sides:
+
+\ix{triangle}
+\begin{shortscript}
+(game y
+  (board hex (triangle 9))
+  (use connection)
+  (state (at (cell sites)) empty)
+  (move (place me empties))
+  (end (when (connects? me sides) me)))
+\end{shortscript}
+
+\section{The swap rule}
+
+\ix{swap}\ix{with-swap}\ix{:swap}\ix{named}The first move in Hex is a large advantage. The usual remedy lets the second player take over the first stone, which moves to its mirror image because the players have different sides. The module |swap| provides this:
+
+\begin{clauses}
+(board hex (rhombus 11))
+(def (mirror cell) (tuple (nth cell 1) (nth cell 0)))
+(use (swap mirror))
+(move (with-swap (place me empties)))
+\end{clauses}
+
+|with-swap| wraps around your ordinary action and adds one more choice, a button called \menu{swap}, in the second turn only. Inside it is an |either|:
+
+\begin{excerpt}{lib/modules.tbl}
+(module (swap mirror)              ; second player may take over the first stone
+  (macro (with-swap a)
+    (either a
+      (named :swap
+        (require (= ply 1))
+        (pick (s (stones opp))
+          (do (put (at s) empty) (put (at (mirror s)) me)))))))
+\end{excerpt}
+
+|(named :tag action ...)| gives an action a button of its own. |pass|, which we met in the last chapter, is |(named :pass)| with nothing inside. Notice also that |mirror| is handed to the module as an argument: a module can take a function of yours and use it.
+
+\section{Havannah: looking at groups more closely}\label{sec:havannah}
+
+\ix{hexagon}\ix{ring?}\ix{corners}\ix{rim}Havannah is played on a hexagon of hexagons, |(board hex (hexagon 5))|, whose centre is \code{(0 0)}. There are three ways to win: a \emph{ring} around at least one cell, a \emph{bridge} between two of the six corners, and a \emph{fork} between three of the six sides.
+
+\begin{figure}[htbp]
+\centering
+\begin{minipage}[b]{.32\linewidth}\centering\input{figures/hav-ring.tex}\end{minipage}\hfill
+\begin{minipage}[b]{.32\linewidth}\centering\input{figures/hav-bridge.tex}\end{minipage}\hfill
+\begin{minipage}[b]{.32\linewidth}\centering\input{figures/hav-fork.tex}\end{minipage}
+\caption{A ring, a bridge and a fork in Havannah.}\label{fig:havannah}
+\end{figure}
+
+|ring?| comes from the module. The other two take one definition each:
+
+\begin{shortscript}
+(game havannah
+  (board hex (hexagon 5))
+  (use connection)
+  (state (at (cell sites)) empty)
+  (def (bridge? player)                    ; a group that holds two corner cells
+    (some (group (groups player))
+      (> (size (meet group corners)) 1)))
+  (def (fork? player)                      ; a group that touches three sides
+    (some (group (groups player))
+      (> (size (only (edge sides) (touches? group (minus edge corners)))) 2)))
+  (move (place me empties))
+  (end (cond ((or (ring? me) (bridge? me) (fork? me)) me)
+             ((null? empties) :draw))))
+\end{shortscript}
+
+Read |fork?| from the inside. |(minus edge corners)| is a side without its corner cells, which do not count for a fork. |(only (edge sides) ...)| collects the sides that the group touches, and there must be more than two. The variable |group| hides the module's function of the same name inside the |some|, which is harmless as long as you do not need both there.
+
+\section{Other kinds of neighbours}\label{sec:near}
+
+\ix{:as}\ix{groups-of}\ix{together?}By default |connection| uses |adj|, the neighbours across an edge. The function is a parameter of the module, so you can replace it. In this game the stones connect diagonally as well:
+
+\begin{shortscript}
+(game eight-ways
+  (board square (rect 7 7))
+  (def (near site) (for (direction (union orth diag)) (step direction site)))
+  (use (connection near))
+  (state (at (point sites)) empty)
+  (move (place me empties))
+  (end (cond ((connects? me (set (side 0) (side 2))) me)
+             ((null? empties) :draw))))
+\end{shortscript}
+
+To use both kinds in one game, bring in the module twice and give one copy a prefix with |:as|. All its names then begin with the prefix and a slash:
+
+\begin{clauses}
+(def (diagonal-near site) (for (direction diag) (step direction site)))
+(use connection)
+(use (connection diagonal-near) :as slant)
+(end (when (> (size (slant/groups me)) 2) me))
+\end{clauses}
+
+|groups| goes by owner. When each player has stones of several colours or kinds, |(groups-of (piece me :red))| finds the groups of one kind. And |(together? set)| tells whether a set is in one piece, which is handy for the rule that a formation must not be broken: |(together? (minus (stones me) (set from)))| asks whether the rest holds together when one piece leaves.
+
+\section{The largest group wins}\label{sec:leaders}
+
+\ix{leaders}Many games end on a full board, and the largest group wins; if those are equal the second largest decides, and so on. The prelude form |leaders| does all of it:
+
+\begin{shortscript}
+(game largest-group
+  (board hex (hexagon 4))
+  (use connection)
+  (state (at (cell sites)) empty)
+  (move (place me empties))
+  (end (when (null? empties)
+         (leaders (player players) (group (groups player)) (size group)))))
+\end{shortscript}
+
+|(leaders (name set) score)| gives the members of the set with the highest score. With a part in the middle, as here, every member has several scores: the largest ones are compared first, then the next. The result is a set, and a set of players is a valid result of |end|:
+
+\begin{itemize}
+\item one player in it has won;
+\item several players, but not all, share the win;
+\item none or all of them makes a draw.
+\end{itemize}
+
+\begin{evals}
+(leaders (player players) (size (stones player)))
+=> {Black}
+(leaders (player players) 0)
+=> {Black White}
+\end{evals}
+
+\begin{learned}
+Hexagonal boards; groups as a use of |close|; the module |connection| and the parameter it takes; the module |swap|; |named|; |goals|; the same module twice with |:as|; |leaders|, and a set of players as the result.
+\end{learned}

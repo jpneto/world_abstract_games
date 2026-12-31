@@ -1,0 +1,87 @@
+\chapter{From text to a game}\label{ch:loading}
+
+This part explains how Ludii works inside. You can write games without knowing it, but it helps with the question ``why does this not work?''.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[node distance=5mm,every node/.style={font=\sffamily\small},
+  box/.style={draw=accent,rounded corners=2pt,fill=accent!6,align=center,inner sep=5pt,minimum height=12mm},
+  arr/.style={-{Stealth[length=2.2mm]},accent,line width=.9pt}]
+\node[box] (a) {text}; \node[box,right=of a] (b) {options and\\defines\\filled in}; \node[box,right=of b] (c) {tree of\\tokens};
+\node[box,right=of c] (d) {matched\\with Java\\classes}; \node[box,right=of d] (e) {tree of\\objects}; \node[box,right=of e] (f) {board built,\\rules\\prepared};
+\foreach \x/\y in {a/b,b/c,c/d,d/e,e/f} \draw[arr] (\x) -- (\y);
+\end{tikzpicture}
+\caption{The way of a description.}\label{fig:pipeline}
+\end{figure}
+
+\section{Expanding}
+
+First, everything that is only text is dealt with.
+
+\begin{enumerate}
+\item Comments are removed.
+\item The chosen options are filled in. |<Row:length>| becomes |5|.
+\item Defines are replaced, those of the description and those known to Ludii. This is repeated until nothing changes, and given up after 1000 times.
+\item Ranges are written out: |{5..9}|\index{range} becomes |{5 6 7 8 9}|.
+\item The brackets are counted. Here you get the message about a clause that could not be closed.
+\end{enumerate}
+
+The result is a longer text without any define, option or range. The application shows it: \menu{File}, \menu{Editor (Expanded)}. When a define does not do what you think, look there.
+
+\section{Ludemes are classes}
+
+\index{class grammar}In most languages, somebody writes a grammar and then a program that follows it. In Ludii it is the other way round. Every ludeme is a class of the Java program, and the arguments of the ludeme are the parameters of the class's constructor. |(place "Disc1" "A1")| is a request to make an object of the class that the word |place| belongs to. The grammar of the language is not written by anyone, but read off the program. This is called a \term{class grammar}.
+
+For the author of a game this explains a number of things:
+
+\begin{itemize}
+\item \textbf{Every argument has a type.} A place where a region belongs accepts any ludeme whose class is a region. |(sites Empty)|, |(union ...)| and |(expand ...)| are all of this kind.
+\item \textbf{A label is the name of a parameter} for which the program insists on being named. It is written where there would otherwise be doubt.
+\item \textbf{Arguments have a fixed order}, also those with labels. When a word seems to be ignored or refused, look at the order in the reference first.
+\item \textbf{The same word may be several ludemes.} |if| between moves, between integers, in |end| and between regions are four different classes. Which one is meant follows from the place.
+\item \textbf{A new version may have new ludemes}, and the reference changes with it. \menu{Game}, \menu{Generate Grammar} writes the grammar of the version you have.
+\end{itemize}
+
+\section{Matching}
+
+The compiler walks through the tree of words. For each list it takes the first word, finds the classes of this name that fit the place, and tries their constructors. A constructor fits if every argument can be made to fit one of its parameters in order, where optional parameters may be skipped. The first that succeeds gives the object.
+
+This is why a message says that some \emph{syntax} is unexpected and not what is wrong with it: many constructors were tried, and each failed for its own reason. |(is Empty (sites Top))| asks about one site, but |(sites Top)| is a region, and the message shows the smallest list that would not fit:
+
+\begin{broken}{Unexpected syntax '(sites Top)' in '(is Empty (sites Top))'}
+(end (if (is Empty (sites Top)) (result Mover Win)))
+\end{broken}
+
+\section{Building}
+
+In the end there is a tree of objects, with the game at its root. Then the game is prepared:
+
+\begin{itemize}
+\item The board is drawn as a graph, and for each site its neighbours, its directions and the lines through it are stored in tables. The lines are called \term{radials}. |Slide|, |is Line| and |LineOfSight| run along them, which is why these are so fast.
+\item Every rule is asked what it needs: stacks, counts, states, scores, dice, hidden information. The program keeps only what some rule uses. So a piece can have a state only in a game that mentions states.
+\item What never changes is worked out once. |(sites Corners)| is computed before the game begins and then only looked up.
+\end{itemize}
+
+\section{What is worked out only once}\label{sec:static}
+
+Ludii decides by itself which expressions cannot change. A region is called \emph{static} if none of its parts depends on the position. You never have to ask for it.
+
+There is one trap in version 1.3.14, which is hard to find if you do not know it. |sites Around| with a kind of site, such as |Enemy| or |Own|, depends on the position, but Ludii judges it by its other arguments. If the site is a fixed number, the region is taken for static, and the ludeme around it keeps the value that it had before anything was on the board:
+
+\begin{evals}[demo]
+(sites Around (coord "C3") Enemy)
+=> {C4 D2}
+(count Sites in:(sites Around (coord "C3") Enemy))
+=> 0
+\end{evals}
+
+There are two enemies, and the count says 0. In a real rule the site is hardly ever fixed. It is |(last To)|, |(to)| or |(site)|, and then all is well. If you do need a fixed one, write the condition as an |if:|:
+
+\begin{evals}[demo]
+(count Sites in:(forEach (sites Around (coord "C3")) if:("IsEnemyAt" (site))))
+=> 2
+\end{evals}
+
+\begin{learned}
+Options and defines are text and come first; ludemes are Java classes and arguments have types; how the compiler looks for a match; the expanded description; tables for lines and neighbours; static expressions, and one trap.
+\end{learned}

@@ -1,0 +1,62 @@
+; Fox and Geese
+;
+; A hunt from northern Europe, around 1300. Black has one fox and first puts it on any empty
+; point. White has thirteen geese. All move one step along a line. The fox may jump over a
+; goose to the empty point behind it, which takes the goose, and may go on jumping. The geese
+; win if the fox cannot move, and the fox wins when only three geese are left.
+
+; The board is a cross: the points of a square that lie in its middle columns or its middle rows.
+; It is only a shape. The tiling alquerque adds the lines, with diagonals on every second point.
+(module (cross size arm)                   ; arm: how far each arm stands out
+  (def last-index (- size 1))
+  (def (middle? number) (and (>= number arm) (<= number (- last-index arm))))
+  (def shape
+    (for (x (range size)) (y (range size))
+      (when (or (middle? x) (middle? y)) (tuple x y))))
+  (def edge-count 4)                       ; the ends of the arms: top, right, bottom, left
+  (def (edge i)
+    (only (point shape)
+      (cond ((= i 0) (= (nth point 1) last-index))
+            ((= i 1) (= (nth point 0) last-index))
+            ((= i 2) (= (nth point 1) 0))
+            (true    (= (nth point 0) 0))))))
+
+(game fox-and-geese
+  (board alquerque (cross 7 2))
+  (use repetition)                         ; gives earlier-times
+  (use (quiet-limit 100))                  ; a draw after 50 moves by each player without a capture
+  (def geese-to-win 4)                     ; with fewer, the geese have lost
+  (state (at (point sites)) (if (< (nth point 1) 3) White empty))
+  (turn-state (jumper) none)               ; the fox, once it has jumped in this turn
+
+  (def every-way (union orth diag))
+  (def place-fox
+    (pick (point empties) (put (at point) me)))
+  (def step-move
+    (pick (from (stones me))
+          (to (only (next (for (way every-way) (step way from))) (empty? next)))
+      (shift from to)))
+
+  ; --- the fox jumps: two steps in the same direction, over a goose
+  (def (ways-to-jump from)
+    (only (way every-way)
+      (and (theirs? (walk from way 1)) (empty? (walk from way 2)))))
+  (def (landings from)
+    (for (way (ways-to-jump from)) (walk from way 2)))
+  (def (jump from)
+    (pick (to (landings from))
+      (let (goose (the (for (way (ways-to-jump from))
+                         (when (= (walk from way 2) to) (step way from)))))
+        (do (shift from to)
+            (put (at goose) empty)
+            (put (jumper) to)))))
+  (def capture
+    (do (pick (from (stones me)) (jump from))
+        (repeat (jump (jumper)))))         ; going on is allowed, not compulsory
+
+  (move (cond ((= me White) step-move)
+              ((null? (stones Black)) place-fox)
+              (true (either capture step-move))))
+  (end (cond ((< (size (stones White)) geese-to-win) Black)
+             ((stuck? opp) me)
+             ((>= earlier-times 2) :draw))))                 ; the third time

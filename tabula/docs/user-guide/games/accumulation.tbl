@@ -1,0 +1,64 @@
+; Accumulation
+;
+; João Pedro Neto and Bill Taylor, 2010. Slide one of your groups by one step, as a whole and
+; without bumping into anything, or remove one of your stones, or pass. After two passes in
+; a row the largest group wins. The game also ends, in the same way, when the same position
+; (same stones, same player to move) occurs for the third time, or after 100 moves in a row,
+; counting those of both players, in which nobody's largest group grows. If both are as
+; large, the player who had one of that size first wins. To slide a group, click any of its
+; stones and then the cell next to this stone in that direction. To remove a stone, press the
+; button first.
+(game accumulation
+  (def side-length 5)
+  (def longest-quiet 100)                  ; quiet moves of both players
+  (board hex (hexagon side-length))
+  (use connection)                         ; gives group and groups
+  (def black-cells
+    (set (tuple 0 -4) (tuple 4 -4) (tuple 0 -2) (tuple 4 -2) (tuple -4 0)
+         (tuple 2 0) (tuple -2 2) (tuple 2 2) (tuple -2 4)))
+  (state (at (cell sites))
+    (cond ((in? cell black-cells) Black)
+          ((in? (- cell) black-cells) White)
+          (true empty)))
+  (state (passes) 0)
+  (state (quiet-moves) 0)                  ; moves since a largest group last grew
+  (state (first-with (count (range 2 10))) none) ; who was first with this size
+
+  (def (largest player)
+    (fold (most 0) (one (groups player)) (max most (size one))))
+  (def note-sizes
+    (put (first-with count) me
+      (count (only (n (range 2 (+ (largest me) 1))) (= (first-with n) none)))))
+
+  (def slide-group
+    (pick (stone (stones me))
+      (let (whole (group stone)) (most-before (largest me))
+        (pick (direction (only (d orth)
+                (every (cell whole)
+                  (let (next (step d cell))
+                    (and (!= next none) (or (empty? next) (in? next whole)))))))
+          (do (clear whole)
+              (put (at (step direction cell)) me (cell whole))
+              note-sizes
+              (put (quiet-moves)
+                (if (> (largest me) most-before) 0 (+ (quiet-moves) 1))))))))
+  (def remove-stone
+    (named :remove
+      (pick (stone (stones me))
+        (do (put (at stone) empty) (put (quiet-moves) (+ (quiet-moves) 1))))))
+  (move (either (do (either slide-group remove-stone) (put (passes) 0))
+                (named :pass
+                  (put (passes) (+ (passes) 1))
+                  (put (quiet-moves) (+ (quiet-moves) 1)))))
+
+  (def third-time?                         ; same stones, same player to move
+    (>= (fold (count 0) (before past)
+          (if (and (= turn (under before turn)) (= at (under before at)))
+              (+ count 1)
+              count))
+        2))
+  (end (when (or (= (passes) 2) third-time? (>= (quiet-moves) longest-quiet))
+         (let (black (largest Black)) (white (largest White))
+           (cond ((!= black white) (higher black white))
+                 ((< black 2) :draw)       ; nobody ever joined two stones
+                 (true (first-with black)))))))

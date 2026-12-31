@@ -1,0 +1,245 @@
+\chapter{Agros: farmers and their fields}\label{ch:agros}
+
+\section{The rules}
+
+Agros, by Saïd Galdseid, is a game of farmers, seeds and fields on a board of 10 by 10 squares.
+
+\begin{itemize}
+\item \emph{Opening.} The first player places one farmer on an empty cell. Then the players take turns to place two farmers each, until the last one is placed alone. With five farmers each, that is 1, 2, 2, 2, 2, 1.
+\item A farmer stands on a stack of its own seeds. The height of the stack, farmer included, is its \emph{harvest}. A new farmer has a harvest of 1.
+\item \emph{Harvest.} Move a farmer with its whole stack in a straight line, in any of the eight directions, exactly as many cells as its harvest. It may pass over your own farmers and seeds but not over those of your opponent, and it must land on an empty cell. Then its harvest grows by one.
+\item \emph{Sow.} Move a farmer in a straight line and leave its seeds behind: one on the cell where it started and one on each cell after that, until the farmer stands alone on the next cell. All of these cells must be empty.
+\item \emph{Pass.} Two passes in a row end the game.
+\end{itemize}
+
+Then the fields are counted. A \emph{field} is a set of empty cells that are connected orthogonally. It belongs to the farmer beside it with the highest harvest, and is worth its number of cells times this harvest. If both players have the same highest harvest there, the next highest farmers beside the field decide, and so on; if all are equal, the field belongs to nobody. Finally, all farmers of the two players are compared in the same way, and the better side gets half a point.
+
+\section{What is on a cell}
+
+It looks as if this game needs stacks with levels, as in Chapter~\ref{ch:stacks}. But all seeds under a farmer are alike, and only their number counts. One value per cell is enough:
+
+\begin{excerpt}{docs/user-guide/games/agros.tbl}
+  ; a farmer with harvest 3 is (piece Black 3), a seed (piece Black :seed)
+  (state (at (cell sites)) empty)
+  (state (passes) 0)
+\end{excerpt}
+
+The kind of a farmer is its harvest. The IDE draws the numbers 1 to 6 as the faces of a die on a board of squares, so one sees the harvest at a glance. A seed on the board never moves again and has a kind of its own. Two small definitions keep the rest of the script free of this detail:
+
+\begin{excerpt}{docs/user-guide/games/agros.tbl}
+  (def (farmers player)
+    (only (cell (stones player)) (!= (kind (at cell)) :seed)))
+  (def (harvest farmer) (kind (at farmer)))
+\end{excerpt}
+
+\section{One, two, two, and one}
+
+The opening places farmers one by one. After which of them does the same player go on? Number the farmers from 0. The turns are 0, then 1 and 2, then 3 and 4, and so on. The first farmer of a pair has an odd number, and after it the player goes on:
+
+\begin{excerpt}{docs/user-guide/games/agros.tbl}
+  (def farmers-in-all (* 2 farmers-each))
+  (def place-farmer
+    (do (place (piece me 1) empties)
+        (if (and (= (mod ply 2) 1) (< (+ ply 1) farmers-in-all)) (again) (do))))
+\end{excerpt}
+
+During the opening every move places one farmer, so |ply| is the number of the farmer. The last farmer has an odd number too, 9 with five farmers each, but there is no partner for it. The second condition takes care of that, and the turn passes to the first player, who begins the main part.
+
+The move clause needs no state for the phase, because |ply| tells it:
+
+\begin{excerpt}{docs/user-guide/games/agros.tbl}
+  (move
+    (if (< ply farmers-in-all)
+        place-farmer
+        (either move-farmer (named :pass (put (passes) (+ (passes) 1))))))
+\end{excerpt}
+
+\section{Harvesting}
+
+Both moves go along a line, so the line comes first:
+
+\begin{excerpt}{docs/user-guide/games/agros.tbl}
+  (def directions (union orth diag))
+  (def (line-of farmer direction steps)    ; with the farmer's own cell
+    (for (i (range (+ steps 1))) (walk farmer direction i)))
+\end{excerpt}
+
+|walk| gives |none| beyond the edge, and |for| drops it. A line that leaves the board is therefore shorter than it should be, and we will make use of this.
+
+\begin{evals}[agros]
+(line-of (tuple 1 1) (tuple 0 1) 3)
+=> {(1 1) (1 2) (1 3) (1 4)}
+(line-of (tuple 1 1) (tuple -1 0) 3)
+=> {(0 1) (1 1)}
+\end{evals}
+
+\boards{agros}{agros2}{A small board with farmers (numbers) and seeds (small discs). Left: Black to move. Right: the farmer on \code{(1 1)} has sown to the right.}{agros}
+
+A harvest is legal if the cell at the end is on the board and empty, and nothing of the opponent is on the way:
+
+\begin{excerpt}{docs/user-guide/games/agros.tbl}
+  (def (harvest-targets farmer)
+    (for (direction directions)
+      (let (steps (harvest farmer)) (target (walk farmer direction steps))
+        (when (and (!= target none) (empty? target)
+                   (not (some (cell (line-of farmer direction steps))
+                          (theirs? cell))))
+          target))))
+  (def (harvest-to target farmer)
+    (do (put (at target) (piece me (+ (harvest farmer) 1)))
+        (put (at farmer) empty)))
+\end{excerpt}
+
+\begin{evals}[agros]
+(harvest-targets (tuple 1 1))
+=> {(1 4) (4 1)}
+\end{evals}
+
+The farmer with harvest 3 can go three cells to the right. It can also go up, over its own seed on |(1 3)|. The diagonal is closed by a white seed and by the farmer at its end, and the other directions leave the board.
+
+In |harvest-to| the order is important. The harvest is read from the board, so it must be read before the farmer's old cell is cleared.
+
+\section{Sowing}
+
+A farmer with harvest \(n\) has \(n-1\) seeds. They go on \(n-1\) cells, beginning with its own, and the farmer ends \(n-1\) steps away:
+
+\begin{excerpt}{docs/user-guide/games/agros.tbl}
+  (def (seeds farmer) (- (harvest farmer) 1))
+  (def (sow-targets farmer)
+    (for (direction directions)
+      (let (cells (line-of farmer direction (seeds farmer)))
+        (when (and (> (seeds farmer) 0)
+                   (= (size cells) (harvest farmer))      ; all on the board
+                   (every (cell cells) (or (= cell farmer) (empty? cell))))
+          (walk farmer direction (seeds farmer))))))
+\end{excerpt}
+
+Three conditions: there is something to sow, the line has its full length, and all cells except the first are empty. The size of |cells| tells whether the line has left the board.
+
+\begin{evals}[agros]
+(sow-targets (tuple 1 1))
+=> {(3 1)}
+(sow-targets (tuple 2 0))
+=> {}
+\end{evals}
+
+\begin{excerpt}{docs/user-guide/games/agros.tbl}
+  (def (sow-to target farmer)
+    (let (direction (the (only (d directions)
+                           (= (walk farmer d (seeds farmer)) target))))
+      (do (put (at cell) (piece me :seed)
+            (cell (line-of farmer direction (seeds farmer))))
+          (put (at target) (piece me 1)))))
+\end{excerpt}
+
+The first |put| writes a seed on the \emph{whole} line, also on the target, and the second puts the farmer there. Writing one cell too many and correcting it is shorter than leaving it out.
+
+The target is picked and the direction worked out from it. Picking the direction would work as well, but then a harvest and a sowing in the same direction would have the same name in the list of moves, and the interpreter would have to number them. With targets, every move is a pair of cells, and no two of them are equal: a harvest goes one step further than a sowing.
+
+\begin{excerpt}{docs/user-guide/games/agros.tbl}
+  (def move-farmer
+    (pick (farmer (farmers me))
+      (do (either (pick (target (harvest-targets farmer)) (harvest-to target farmer))
+                  (pick (target (sow-targets farmer)) (sow-to target farmer)))
+          (put (passes) 0))))
+\end{excerpt}
+
+\section{Whose field is it?}
+
+The fields are the regions of empty cells, which |regions| from the module |connection| finds. The farmers beside a field are the neighbours of its cells that are farmers:
+
+\begin{excerpt}{docs/user-guide/games/agros.tbl}
+  (def (farmers-beside field player)
+    (meet (joined (cell field) (adj cell)) (farmers player)))
+\end{excerpt}
+
+``The highest decides, and if these are equal, the next highest'' is what |leaders| does with several scores (Section~\ref{sec:leaders}). In other games it stands in |end|, but it is an ordinary value and can be used anywhere:
+
+\begin{excerpt}{docs/user-guide/games/agros.tbl}
+  (def (holder field)                      ; none if the farmers are equal
+    (let (best (leaders (player players) (farmer (farmers-beside field player))
+                 (harvest farmer)))
+      (when (= (size best) 1) (the best))))
+\end{excerpt}
+
+|leaders| gives a set of players. If both are in it, or a field has no farmer at all, nobody holds the field. In Figure~\ref{fig:agros}, on the left, the board has three fields:
+
+\begin{evals}[agros]
+(for (field (regions empties)) (size field))
+=> {4 5 15}
+(holder (flood (tuple 0 5) empties))
+=> none
+(holder (flood (tuple 5 5) empties))
+=> White
+(holder (flood (tuple 0 0) empties))
+=> Black
+\end{evals}
+
+There is no farmer beside the field in the top left corner. At the bottom, both players have a farmer with harvest 3. Black has another one there, with harvest 1, and that decides.
+
+\section{The score}
+
+\begin{excerpt}{docs/user-guide/games/agros.tbl}
+  (def (worth field)
+    (* (size field)
+       (max (for (farmer (farmers-beside field (holder field))) (harvest farmer)))))
+  (def bonus-holder
+    (leaders (player players) (farmer (farmers player)) (harvest farmer)))
+  (def (score player)
+    (fold (total (if (= bonus-holder (set player)) 0.5 0))
+          (field (only (area (regions empties)) (= (holder area) player)))
+      (+ total (worth field))))
+\end{excerpt}
+
+|worth| is asked only for fields that have a holder. This is a condition of its own making: |max| of an empty set is an error, and |score| avoids it by filtering first.
+
+In |worth| a |for| collects the harvests into a set, and equal ones become one. For a maximum that does no harm; for a sum it would (Section~\ref{sec:for}). The |fold| in |score| goes over the fields themselves, which are all different, and not over their values. Two fields worth 12 each count twice.
+
+|bonus-holder| is the same comparison for all farmers. |(= bonus-holder (set player))| is true only if this player leads alone.
+
+\begin{evals}[agros]
+(worth (flood (tuple 0 0) empties))
+=> 45
+bonus-holder
+=> {White}
+(tuple (score Black) (score White))
+=> (45 10.5)
+\end{evals}
+
+White gets the half point: after 3 and 3, the 2 beats the 1. Sowing to the right would be a terrible move for Black, for the farmer gives up its harvest and with it the field:
+
+\begin{evals}[agros2]
+(tuple (score Black) (score White))
+=> (0 49.5)
+\end{evals}
+
+The end needs one line:
+
+\begin{excerpt}{docs/user-guide/games/agros.tbl}
+  (end (when (= (passes) 2) (higher (score Black) (score White)))))
+\end{excerpt}
+
+Because the definition is called |score| and takes a player, the IDE shows both scores below the board during the whole game.
+
+\section{Does it always end?}
+
+Two passes in a row end the game, but must they ever come? Seeds on the board never leave it, and every sowing adds at least one more occupied cell. A harvest cannot grow for ever, since a farmer has to move that many cells. So there can only be so many moves other than passes, and no rule about repetition is needed. It is worth thinking about this for every game with a pass: if the answer is no, the script needs a counter or the module |repetition|, as Accumulation does.
+
+\section{Something to try}
+
+The short version of the game has a smaller board and three farmers each. Two changes make it:
+
+\begin{shortscript}[with=agros-script]
+(game small-agros
+  (use agros)
+  (change board-side 8)
+  (change farmers-each 3))
+\end{shortscript}
+
+\section{The whole script}
+
+\wholegame{agros}
+
+\begin{learned}
+A number as the height of a stack whose pieces are all alike; |ply| and |mod| for an opening with pairs; a line that is shorter at the edge; picking the target instead of the direction; |leaders| as a value in the middle of a script; a sum over things and not over their values.
+\end{learned}

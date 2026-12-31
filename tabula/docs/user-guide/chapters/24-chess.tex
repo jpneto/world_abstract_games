@@ -1,0 +1,226 @@
+\chapter{A large game: Chess}\label{ch:chess}
+
+Chess has six kinds of pieces, a king that may not be left in check, castling, promotion, en passant and draws by repetition. The script in the menu takes about 150 lines, and it closes this part because it shows how a large script is organised: a few states, many small definitions, and the difficult rules each in a place of their own. The whole script is at the end of the chapter.
+
+\section{Say what the state is}
+
+Start a large game with the question: what must one know, besides the board, to continue from a position? In chess there are three things, and each becomes a state:
+
+\begin{excerpt}{games/movement/chess.tbl}
+  (state (may-castle (player players) (rook-column rook-columns)) true)
+  (state (jumped-over) none)             ; square a pawn just passed: en passant
+  (state (quiet-moves) 0)                  ; since the last capture or pawn move
+\end{excerpt}
+
+|may-castle| has two indexes, a player and a column, so it holds four values. If you get this list right, the rest is a matter of small definitions. If a rule seems impossible to write, there is usually a state missing.
+
+\section{Small definitions, one idea each}
+
+Movement is built from two words. A rook, bishop or queen \emph{rides} any distance, and a knight or king \emph{hops} once:
+
+\begin{excerpt}{games/movement/chess.tbl}
+  (def (ride from directions)              ; any distance: rook, bishop, queen
+    (joined (direction directions)
+      (union (slide from direction)
+             (only (square (first-piece from direction)) (theirs? square)))))
+  (def (hop from directions)               ; one step: knight, king
+    (only (to (for (direction directions) (step direction from))) (not (mine? to))))
+\end{excerpt}
+
+A knight's jump is a direction like any other, |(tuple 1 2)|: |step| on a square board adds any tuple to a site. With these words the list of the pieces reads like the rules:
+
+\begin{excerpt}{games/movement/chess.tbl}
+  (def (targets from)
+    (cond ((is? from :pawn)   (pawn-moves from))
+          ((is? from :knight) (hop from knight-jumps))
+          ((is? from :bishop) (ride from diag))
+          ((is? from :rook)   (ride from orth))
+          ((is? from :queen)  (ride from every-way))
+          (true               (hop from every-way))))
+\end{excerpt}
+
+Two short definitions belong to these. |first-piece| finds the nearest piece in a direction with the idiom of Tumbleweed (Chapter~\ref{ch:tumbleweed}), and |forward| is the direction of the pawns of the player to move:
+
+\begin{excerpt}{games/movement/chess.tbl}
+  (def (first-piece from direction)        ; the first piece in sight, as a set
+    (only (next (for (here (union (set from) (slide from direction)))
+                  (step direction here)))
+      (not (empty? next))))
+\end{excerpt}
+
+\begin{excerpt}{games/movement/chess.tbl}
+  (def forward (if (= me White) 1 -1))
+\end{excerpt}
+
+\section{Pawns}
+
+A pawn is the piece with the longest rules. It moves straight ahead but captures diagonally, and from its first row it may go two squares:
+
+\begin{excerpt}{games/movement/chess.tbl}
+  (def (pawn-diagonals from)
+    (for (sideways (set -1 1)) (step (tuple sideways forward) from)))
+  (def (pawn-moves from)
+    (let (ahead (tuple 0 forward))
+         (one (step ahead from))
+         (two (step ahead one))
+         (at-start? (= (nth from 1) (+ (home-row me) forward)))
+      (union (when (empty? one) (set one))
+             (when (and at-start? (empty? one) (empty? two)) (set two))
+             (only (to (pawn-diagonals from))
+               (or (theirs? to) (= to (jumped-over)))))))
+\end{excerpt}
+
+The three parts of the |union| are the three kinds of moves. A |when| that does not hold gives |none|, which |union| takes as an empty set. Everything is measured with |forward|, so the same lines serve both colours.
+
+\section{Check}
+
+A king is attacked if some enemy piece could take it. The direct way is to list all enemy moves, but it is faster to look \emph{outwards} from the king: if a knight on the king's square could reach an enemy knight, then that knight attacks the king.
+
+\begin{excerpt}{games/movement/chess.tbl}
+  (def (attacked? square)
+    (or (enemy-among? (hop square knight-jumps) (set :knight))
+        (enemy-among? (pawn-diagonals square) (set :pawn))
+        (enemy-among? (hop square every-way) (set :king))
+        (some (direction orth)
+          (enemy-among? (first-piece square direction) (set :rook :queen)))
+        (some (direction diag)
+          (enemy-among? (first-piece square direction) (set :bishop :queen)))))
+  (def in-check? (some (king (pieces me :king)) (attacked? king)))
+\end{excerpt}
+
+Now the rule that you may not leave your king in check. Pins, discovered attacks and the king's own moves all follow from one line, because |require| looks at the position after the move:
+
+\begin{excerpt}{games/movement/chess.tbl}
+  (move (do (either ordinary-move castle)
+            (require (not in-check?))))    ; never leave your own king in check
+\end{excerpt}
+
+Checkmate and stalemate are then the same event, no legal move, in two circumstances:
+
+\begin{excerpt}{games/movement/chess.tbl}
+  (end (cond ((stuck? opp) (if (as opp in-check?) me :draw)) ; checkmate or stalemate
+             ((>= (quiet-moves) 100) :draw)           ; fifty moves by each side
+             ((>= earlier-times 2) :draw))))
+\end{excerpt}
+
+|(as opp in-check?)| is needed because |in-check?| speaks about the king of |me|, and in |end| that is still the player who has just moved.
+
+\section{En passant}
+
+When a pawn makes a double step, |jumped-over| remembers the square it passed. Every other move puts |none| there. A pawn may move diagonally to an enemy piece or to that square, and if it does the latter, the pawn behind the square is removed.
+
+\board{chess}{White may capture en passant: \code{(jumped-over)} is \code{(3 5)}.}
+
+\begin{evals}[chess]
+(jumped-over)
+=> (3 5)
+(pawn-moves (tuple 4 4))
+=> {(3 5) (4 5)}
+\end{evals}
+
+The state is cleared by being overwritten in every move, and not by |turn-state|, because it has to survive into the opponent's turn.
+
+\section{Promotion}
+
+A pawn that reaches the last row becomes a piece of the player's choice. The choice is one more |pick|, which happens only if it is needed:
+
+\begin{excerpt}{games/movement/chess.tbl}
+  (def (promote to)
+    (pick (new-kind (set :queen :rook :bishop :knight))
+      (put (at to) (piece me new-kind))))
+\end{excerpt}
+
+In the move it stands behind an |if| whose other branch is |(do)|. The labels are not sites, so the IDE offers four buttons.
+
+\section{All ordinary moves}
+
+Now the pieces come together. An ordinary move has two picks, a third for a promotion, and some bookkeeping:
+
+\begin{excerpt}{games/movement/chess.tbl}
+  (def ordinary-move
+    (pick (from (stones me)) (to (targets from))
+      (let (pawn? (is? from :pawn))
+           (en-passant? (and pawn? (= to (jumped-over))))
+           (behind (tuple (nth to 0) (- (nth to 1) forward)))
+           (double-step? (and pawn? (= (step (tuple 0 (* 2 forward)) from) to)))
+        (do (if (or pawn? (theirs? to))
+                (put (quiet-moves) 0)
+                (put (quiet-moves) (+ (quiet-moves) 1)))
+            (if en-passant? (put (at behind) empty) (do))
+            (put (jumped-over) (if double-step? behind none))
+            (lose-castling from to)
+            (shift from to)
+            (if (and pawn? (= (nth to 1) (home-row opp))) (promote to) (do))))))
+\end{excerpt}
+
+All questions about the move are answered in the |let|, while the piece is still on its old square. After that the order of the actions hardly matters. |behind| serves twice: it is the square of the pawn that is taken en passant, and the square that a double step has just passed.
+
+\section{Castling}
+
+The king and a rook move together if neither has moved before, if the squares between them are empty, and if the king is not in check, does not cross an attacked square and does not end on one. The script lists the squares to which the king may go:
+
+\begin{excerpt}{games/movement/chess.tbl}
+  (def castling-targets                    ; two columns left or right of the king
+    (for (rook-column rook-columns)
+      (let (row (home-row me)) (side-step (toward rook-column))
+        (when (and (may-castle me rook-column)
+                   (every (column (between rook-column)) (empty? (tuple column row)))
+                   (not in-check?)
+                   (not (attacked? (tuple (+ king-column side-step) row))))
+          (tuple (+ king-column (* 2 side-step)) row)))))
+\end{excerpt}
+
+The last square is not tested here, because the |require| of the move does that for every move. The action |castle| then uses |shift| twice, for the king and for the rook.
+
+The right to castle is lost for ever when the king or that rook leaves its square, and also when the rook is captured there. One definition covers all of these cases, since in each of them the move begins or ends on one of the two squares:
+
+\begin{excerpt}{games/movement/chess.tbl}
+  (def (lose-castling from to)             ; a king or rook moved, or a rook was taken
+    (put (may-castle player rook-column) false
+      (player players)
+      (rook-column (only (column rook-columns)
+        (not (null? (meet (set from to)
+                          (set (tuple column (home-row player))
+                               (tuple king-column (home-row player))))))))))
+\end{excerpt}
+
+This |put| goes through all pairs of a player and a rook column, and writes |false| for those whose king or rook square was touched. A move that touches none of them writes nothing.
+
+\section{The same position three times}
+
+The rule compares more than the pieces: the right to castle and en passant count too. So chess has a stricter |earlier-times| than the module |repetition|:
+
+\begin{excerpt}{games/movement/chess.tbl}
+  (def earlier-times                   ; how often this position was seen before
+    (fold (count 0) (index (range (size past)))
+      (if (and (= (mod index 2) (mod (size past) 2))       ; same player to move
+               (= at (under (nth past index) at))
+               (= may-castle (under (nth past index) may-castle))
+               (= (jumped-over) (under (nth past index) (jumped-over))))
+          (+ count 1)
+          count)))
+\end{excerpt}
+
+Bare |may-castle| is all four values at once, just as bare |at| is the whole board.
+
+\section{Chess960}
+
+The random setup of Chess960 needs no copy of the game. It begins with |(use chess)|, adds a |setup| that arranges the pieces, and changes the few definitions that rely on where the king and rooks begin. Together with Shogi, which is of similar size, it is a good script to read next.
+
+\section{Advice for large scripts}
+
+\begin{itemize}
+\item Write the state first, then one kind of piece, and run the script. A board with only knights already tells you whether |move| has the right form.
+\item Give a definition to everything that has a name in the rules. The script should read like the rule book.
+\item Use \menu{Show} below the board to watch the values of definitions during play. This is the debugger of the language.
+\item Play random moves with \key{R}, or press \menu{Simulate}. Rules that are missing show up as games that never end or stop without a result.
+\item Start |end| with the most common result and put the slow questions last.
+\end{itemize}
+
+\section{The whole script}
+
+\wholegame{chess}
+
+\begin{learned}
+How to find the state of a game; answering all questions about a move before making it; looking outwards for attacks; |require| on the result of a move; optional choices; a repetition rule of your own.
+\end{learned}

@@ -1,0 +1,82 @@
+; Agros
+;
+; Saïd Galdseid, 2025. First the farmers are placed, one, then two a turn, then the last one.
+; A farmer stands on a stack of its own seeds; the number shown is its harvest, the height of
+; the stack. In a turn, harvest: move a farmer as many cells as its harvest, over your own
+; pieces but not over the other player's, to an empty cell, where the harvest grows by one. Or
+; sow: move it over empty cells and leave all its seeds behind, one on every cell. Or pass.
+; Two passes in a row end the game. Each field of empty cells belongs to the farmer beside it
+; with the highest harvest, and is worth its size times this harvest.
+(game agros
+  (def board-side 10)                      ; or 8, 12
+  (def farmers-each 5)                     ; or 3, 7
+  (board square (rect board-side board-side))
+  (use connection)                         ; gives regions
+  ; a farmer with harvest 3 is (piece Black 3), a seed (piece Black :seed)
+  (state (at (cell sites)) empty)
+  (state (passes) 0)
+
+  (def (farmers player)
+    (only (cell (stones player)) (!= (kind (at cell)) :seed)))
+  (def (harvest farmer) (kind (at farmer)))
+
+  (def directions (union orth diag))
+  (def (line-of farmer direction steps)    ; with the farmer's own cell
+    (for (i (range (+ steps 1))) (walk farmer direction i)))
+
+  (def (harvest-targets farmer)
+    (for (direction directions)
+      (let (steps (harvest farmer)) (target (walk farmer direction steps))
+        (when (and (!= target none) (empty? target)
+                   (not (some (cell (line-of farmer direction steps))
+                          (theirs? cell))))
+          target))))
+  (def (harvest-to target farmer)
+    (do (put (at target) (piece me (+ (harvest farmer) 1)))
+        (put (at farmer) empty)))
+
+  (def (seeds farmer) (- (harvest farmer) 1))
+  (def (sow-targets farmer)
+    (for (direction directions)
+      (let (cells (line-of farmer direction (seeds farmer)))
+        (when (and (> (seeds farmer) 0)
+                   (= (size cells) (harvest farmer))      ; all on the board
+                   (every (cell cells) (or (= cell farmer) (empty? cell))))
+          (walk farmer direction (seeds farmer))))))
+  (def (sow-to target farmer)
+    (let (direction (the (only (d directions)
+                           (= (walk farmer d (seeds farmer)) target))))
+      (do (put (at cell) (piece me :seed)
+            (cell (line-of farmer direction (seeds farmer))))
+          (put (at target) (piece me 1)))))
+
+  (def farmers-in-all (* 2 farmers-each))
+  (def place-farmer
+    (do (place (piece me 1) empties)
+        (if (and (= (mod ply 2) 1) (< (+ ply 1) farmers-in-all)) (again) (do))))
+  (def move-farmer
+    (pick (farmer (farmers me))
+      (do (either (pick (target (harvest-targets farmer)) (harvest-to target farmer))
+                  (pick (target (sow-targets farmer)) (sow-to target farmer)))
+          (put (passes) 0))))
+  (move
+    (if (< ply farmers-in-all)
+        place-farmer
+        (either move-farmer (named :pass (put (passes) (+ (passes) 1))))))
+
+  (def (farmers-beside field player)
+    (meet (joined (cell field) (adj cell)) (farmers player)))
+  (def (holder field)                      ; none if the farmers are equal
+    (let (best (leaders (player players) (farmer (farmers-beside field player))
+                 (harvest farmer)))
+      (when (= (size best) 1) (the best))))
+  (def (worth field)
+    (* (size field)
+       (max (for (farmer (farmers-beside field (holder field))) (harvest farmer)))))
+  (def bonus-holder
+    (leaders (player players) (farmer (farmers player)) (harvest farmer)))
+  (def (score player)
+    (fold (total (if (= bonus-holder (set player)) 0.5 0))
+          (field (only (area (regions empties)) (= (holder area) player)))
+      (+ total (worth field))))
+  (end (when (= (passes) 2) (higher (score Black) (score White)))))

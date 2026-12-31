@@ -1,0 +1,72 @@
+; Outbound
+;
+; Alek Erickson, 2025. First the players take turns to place one to three stones on the edge.
+; Instead of this, a player can stop: this player gets all these stones and moves first, and
+; the other one, the runner, gets the crowned stone in the centre. In a turn, the player with
+; the stones on the edge moves one of them in a straight line, over empty cells and own stones.
+; A single stone of the runner between it and another own stone changes colour, except for the
+; crown. The runner adds a stone to one or more groups, at most one to each. The king is the
+; group with the crown. It wins at the edge of the board and loses without a liberty. The
+; colours follow the players: whoever stops the setup keeps their colour.
+(game outbound
+  (def board-side 19)                      ; or 15, 13
+  (def most-stones 3)                      ; in one turn of the setup
+  (board square (rect board-side board-side))
+  (use connection)                         ; gives group and rim
+  (def centre (tuple (quot board-side 2) (quot board-side 2)))
+  (state (at (cell sites)) (if (= cell centre) (piece :neutral :king) empty))
+  (state (runner) none)                    ; the player with the king, after the setup
+  (turn-state (placed) (set))              ; the stones placed in this turn
+  (def crown (the (only (cell sites) (= (kind (at cell)) :king))))
+  (def king (group crown))
+
+  (def set-stone
+    (pick (cell (meet rim empties))
+      (do (put (at cell) :stone)
+          (put (placed) (union (placed) (set cell)))
+          (if (or (= (size (placed)) most-stones) (null? (meet rim empties)))
+              (do)
+              (again)))))
+  (def stop
+    (do (require (and (null? (placed)) (some (cell rim) (= (at cell) :stone))))
+        (put (at cell) me (cell (only (c rim) (= (at c) :stone))))
+        (put (at centre) (piece opp :king))
+        (put (runner) opp)
+        (again)))
+
+  (def (line-from stone direction)         ; over empty cells and own stones
+    (close (here (set stone))
+      (let (next (step direction here))
+        (when (and (!= next none) (not (theirs? next))) (set next)))))
+  (def (flanked cell)                      ; a plain stone: a crown is a piece
+    (for (direction (union orth diag))
+      (let (next (step direction cell))
+        (when (and (= (at next) opp) (mine? (step direction next))) next))))
+  (def move-stone
+    (pick (from (stones me))
+          (to (meet empties (joined (d (union orth diag)) (line-from from d))))
+      (do (shift from to)
+          (put (at cell) me (cell (flanked to))))))
+
+  (def growing-cells                       ; beside a group that has not grown
+    (let (fresh (minus (stones me) (joined (stone (placed)) (group stone))))
+      (meet empties (joined (stone fresh) (adj stone)))))
+  (def grow
+    (pick (cell growing-cells)
+      (do (put (at cell) me)
+          (put (placed) (union (placed) (set cell)))
+          (if (in? cell king)
+              (do (put (at crown) me) (put (at cell) (piece me :king)))
+              (do))
+          (if (null? growing-cells) (do) (again)))))
+
+  (def done (do (require (not (null? (placed)))) (named :done)))
+  (move
+    (cond ((= (runner) none) (either set-stone (named :stop stop) done))
+          ((= (runner) me) (either grow done))
+          (true (orelse move-stone pass))))
+
+  (end (when (!= (runner) none)
+         (cond ((some (cell king) (in? cell rim)) (runner))
+               ((not (some (cell king) (next (adj cell)) (empty? next)))
+                (other (runner)))))))

@@ -1,5 +1,5 @@
 // Matches between two players, with the interpreter as the referee.
-//   node players/match.js hex-11 players/hex.wasm other.wasm [games=100] [ms=200] [threads=4] [plies=2] [open="(1 9);(0 3)"] [seed=1] [change="board-size 9->board-size 13"]
+//   node players/match.js hex-11 players/dedicated/hex.wasm other.wasm [games=100] [ms=200] [threads=4] [plies=2] [open="(1 9);(0 3)"] [seed=1] [change="board-size 9->board-size 13"]
 // Every opening is played twice, once with each player moving first, so an unfair opening helps nobody. An opening is one of
 // the list open, or a number of random moves (plies) that do not end the game. change replaces parts of the script, separated by ; for example for another board. After a file made with TUNE=1, settings can follow: hex.wasm:0=8,1=0.2
 'use strict';

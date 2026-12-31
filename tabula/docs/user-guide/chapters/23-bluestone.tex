@@ -1,0 +1,290 @@
+\chapter{Bluestone: a board and a game}\label{ch:bluestone}
+
+\section{The rules}
+
+Bluestone, by Craig Duncan, is a game of connection and capture on a round, five-sided grid. Blue stones stand around the rim. They belong to nobody, and every point on the rim touches two of them.
+
+\begin{itemize}
+\item In the first turn of the game, one stone is placed. After that, a turn is one or two stones on empty points, and the second may not touch the group that contains the first. If there is no place for a second stone, it is forfeited. A player may also pass instead.
+\item A group of connected stones \emph{scores} the number of blue stones it touches.
+\item A group is captured and removed as soon as it can no longer become part of a group that touches four blue stones. To find out, follow the lines from the group through empty points and stones of the same colour. If fewer than four blue stones can be reached, it is lost.
+\item You may not place a stone that would be lost itself, after the captures it makes.
+\item The game ends after two passes in a row, or when the board is full. The highest scoring group wins. If the highest scores are equal, the second highest groups are compared, and so on.
+\end{itemize}
+
+The grid is a board of the library, |pentagonal|, but the blue stones are not. So this chapter has two parts: how such a board is made, and a game that adds something to it. Chapter~\ref{ch:boards} explained what a board must define; here is a larger example.
+
+\section{Rings and places}
+
+The grid consists of rings around a centre. Ring 1 has 5 points, ring 2 has 10, and ring \(r\) has \(5r\). It is natural to name a point by its ring and its place in the ring, counted clockwise from the top. The shape |(pentagon n)| has |n| points on each side, and so its last ring is \(n-1\):
+
+\begin{excerpt}{lib/boards.tbl}
+  (def shape
+    (for (ring (range n)) (place (range (max 1 (* 5 ring))))
+      (tuple ring place)))
+\end{excerpt}
+
+|(max 1 (* 5 ring))| gives the centre its one place, 0.
+
+\boards{blue}{blue2}{A board with three rings. Black plays on the ringed point, and the white stone at the top is captured, although the new stone does not touch it.}{blue}
+
+Places go round in a circle, and one helper of the tiling |pentagonal| takes care of it:
+
+\begin{excerpt}{lib/boards.tbl}
+  (def (point-at ring place)
+    (tuple ring (if (= ring 0) 0 (mod place (* 5 ring)))))
+\end{excerpt}
+
+Because |mod| is never negative here, the place before 0 is the last one:
+
+\begin{evals}[blue]
+(point-at 3 15)
+=> (3 0)
+(point-at 3 -1)
+=> (3 14)
+\end{evals}
+
+\section{Neighbours}
+
+A point has neighbours in its own ring, in the ring inside and in the ring outside. This needs a little geometry. The board is made of five triangles that meet in the centre. In ring \(r\), each triangle covers \(r\) places. So |(quot place ring)| is the triangle, from 0 to 4, and |(mod place ring)| is the |offset| within it. A point with offset 0 lies on the line between two triangles, a spoke of the wheel.
+
+One ring further out, every triangle is one place longer. The point with the same triangle and the same offset therefore has the number |(+ place triangle)| there, and |(- place triangle)| one ring further in:
+
+\begin{excerpt}{lib/boards.tbl}
+  (def (neighbours s)
+    (let (ring (nth s 0)) (place (nth s 1)) (r (max ring 1))
+         (triangle (quot place r)) (offset (mod place r))
+         (in (- place triangle)) (out (+ place triangle))
+      (if (= ring 0)
+          (for (i (range 5)) (tuple 1 i))
+          (union (set (point-at ring (- place 1)) (point-at ring (+ place 1))
+                      (point-at (+ ring 1) out) (point-at (+ ring 1) (+ out 1))
+                      (point-at (- ring 1) in))
+                 (set (if (= offset 0)
+                          (point-at (+ ring 1) (- out 1))
+                          (point-at (- ring 1) (- in 1))))))))
+\end{excerpt}
+
+Five neighbours are the same everywhere: two in the ring, two outside and one inside. The sixth makes the difference. A point on a spoke has a third neighbour outside, and every other point has a second one inside.
+
+|(max ring 1)| looks strange. In ring 0 a division by the ring would be an error, and all names of a |let| are worked out before the |if| can sort that case out.
+
+\begin{evals}[blue]
+(neighbours (tuple 2 0))
+=> {(1 0) (2 1) (2 9) (3 0) (3 1) (3 14)}
+(neighbours (tuple 2 1))
+=> {(1 0) (1 1) (2 0) (2 2) (3 1) (3 2)}
+\end{evals}
+
+|neighbours| knows nothing of the border. The grid could go on for ever, and it is |step| that leaves out what is not on the board. This will help us with the blue stones.
+
+\begin{note}[Check both ways]
+In a board of your own, being neighbours must work in both directions. If |(3 1)| is a neighbour of |(2 0)|, then |(2 0)| must be one of |(3 1)|. A quick test in the IDE is a formula such as |(every (a sites) (b (adj a)) (in? a (adj b)))|.
+\end{note}
+
+\begin{evals}[blue]
+(every (a sites) (b (adj a)) (in? a (adj b)))
+=> true
+\end{evals}
+
+\section{Directions without a compass}
+
+A board must also define |orth| and |step|. On this grid there is no ``left'' that means the same everywhere. But the game never asks for a straight line, only for neighbours, and |adj| simply collects the steps in all directions. So the directions may be mere numbers: direction 0 leads to the first neighbour, 1 to the second, and so on.
+
+\begin{excerpt}{lib/boards.tbl}
+  (def orth (range 6))                   ; they only count the neighbours
+  (def diag (set))
+  (def (step d s)
+    (the (for (t (neighbours s))
+           (when (and (in? t sites)
+                      (= d (size (only (u (neighbours s)) (< u t)))))
+             t))))
+\end{excerpt}
+
+Which neighbour is number |d|? The one that has exactly |d| smaller neighbours. Tuples can be compared with |<|, and no two sites are equal, so every number finds one neighbour or none. No point has more than six.
+
+\begin{evals}[blue]
+(step 0 (tuple 3 0))
+=> (2 0)
+(step 5 (tuple 3 0))
+=> (4 19)
+(step 5 (tuple 4 1))
+=> none
+\end{evals}
+
+This looks slow, and it would be if it were worked out in every move. But |step| does not depend on the position. The interpreter computes it once for each pair and keeps a table (Section~\ref{sec:tables}).
+
+The rest of the module tells the IDE where to draw each site. The five corners of a pentagon are given as numbers, a point lies between two of them, and |outline| returns the coordinates (Section~\ref{sec:looks}). The rules never look at it.
+
+\section{Adding the blue stones}
+
+Now the game begins. Its board has one point more on each side than there are blue stones:
+
+\begin{excerpt}{games/territory/bluestone.tbl}
+  (def side-length 5)
+  (def enough 4)
+  (board pentagonal (pentagon (+ side-length 1)))
+  (def points shape)
+\end{excerpt}
+
+The blue stones become sites too. This is the decision that makes the game easy: a blue stone is simply a neighbour, and ``touching a blue stone'' is an ordinary question about |adj|.
+
+Where are they? Each must touch two points of the rim. If the grid had one more ring, the points in it would do just that, except for its five corners on the spokes, which have only one neighbour inside. So the blue stones are the next ring without its corners:
+
+\begin{excerpt}{games/territory/bluestone.tbl}
+  (def blue-sites
+    (let (ring (+ side-length 1))
+      (for (place (range (* 5 ring)))
+        (when (!= (mod place ring) 0) (tuple ring place)))))
+  (change sites (union old blue-sites))
+\end{excerpt}
+
+|change| works on the definitions of a board as on any other. |old| stands for the points of the library's board. Nothing has to be said about the new neighbours, because |step| asks |sites| what is there:
+
+\begin{evals}[blue]
+(size points)
+=> 31
+(size blue-sites)
+=> 15
+(meet (adj (tuple 3 0)) blue-sites)
+=> {(4 1) (4 19)}
+(meet (adj (tuple 4 1)) points)
+=> {(3 0) (3 1)}
+\end{evals}
+
+Two blue stones side by side are neighbours as well, now that they are part of a ring. No rule asks about it, but the picture would show lines between them. |board-lines| gives the lines to draw instead, those that begin at a point:
+
+\begin{excerpt}{games/territory/bluestone.tbl}
+  (def board-lines
+    (for (point points) (next (adj point)) (set point next)))
+\end{excerpt}
+
+\section{Two questions about an area}
+
+The state is short:
+
+\begin{excerpt}{games/territory/bluestone.tbl}
+  (state (at (point sites)) (if (in? point blue-sites) :blue empty))
+  (state (passes) 0)
+\end{excerpt}
+
+Everything else rests on three definitions:
+
+\begin{excerpt}{games/territory/bluestone.tbl}
+  (def (blue-stones area) (meet (joined (point area) (adj point)) blue-sites))
+  (def (open-to player) (minus points (stones (other player))))
+  (def (lost? area) (< (size (blue-stones area)) enough))
+\end{excerpt}
+
+|blue-stones| collects the blue stones beside a set of points. The set can be a group, and then their number is its score. Or it can be an area of stones and empty points, and then it is the best that could ever be reached there. One definition serves the score and the capture.
+
+|(open-to player)| contains every point where this player has a stone or might still have one: all points without an enemy stone. If a region of these touches fewer than four blue stones, everything in it is lost.
+
+\section{Capturing by region}
+
+\begin{excerpt}{games/territory/bluestone.tbl}
+  (def place-stone
+    (pick (point empties)
+      (do (put (at point) me)
+          (clear (joined (area (regions (open-to opp)))
+                   (when (lost? area) (meet area (stones opp)))))
+          (require (not (lost? (flood point (open-to me)))))
+          (put (passes) 0))))
+\end{excerpt}
+
+Step by step: put the stone; divide everything open to the opponent into its regions; from each lost region, remove the opponent's stones. Only then look at the new stone itself. The order is that of the rules, and the same as in Go: capture first, then forbid suicide. A stone that seems lost may be saved by what it captures.
+
+In Figure~\ref{fig:blue}, the white stone on |(3 0)| still has a way out before Black's move, through |(3 1)| and |(3 2)|. When Black plays there, White keeps a region of two points:
+
+\begin{evals}[blue]
+(lost? (flood (tuple 3 0) (open-to White)))
+=> false
+\end{evals}
+
+\begin{evals}[blue2]
+(blue-stones (set (tuple 3 0) (tuple 3 1)))
+=> {(4 1) (4 2) (4 19)}
+(stones White)
+=> {(2 4) (3 6) (3 7) (3 11)}
+\end{evals}
+
+Three blue stones are not enough. Note that the captured stone does not touch the stone that captured it: an empty point lies between them. It would be a mistake to look only at the enemy stones next to the new one, as one does in Go. There, a group loses a liberty only when somebody plays beside it. Here it can be cut off from a distance, and so the script looks at all regions.
+
+The empty points of a lost region stay on the board, but White cannot use them any more:
+
+\begin{evals}[blue2]
+(as White (lost? (flood (tuple 3 1) (open-to White))))
+=> true
+\end{evals}
+
+\section{The second stone}
+
+A turn has one or two stones, and the second may not touch the group of the first. The library has a mutator for each half of this sentence (Chapter~\ref{ch:mutators}), and Bluestone uses both on itself:
+
+\begin{excerpt}{games/territory/bluestone.tbl}
+  (use restrict-placement)                 ; the stones of a turn stay in different groups
+  (use (progressive 2))                    ; one stone in the first turn, then two
+\end{excerpt}
+
+A stone that touches a group of its own colour becomes part of it. So ``may not touch the group of the first'' and ``may not belong to the same group'' mean the same, and |place-stone| can offer all |empties| both times. What remains for the |move| is the choice between a stone and a button:
+
+\begin{excerpt}{games/territory/bluestone.tbl}
+  (move (either place-stone
+                (if (null? (placed))       ; no stone yet in this turn
+                    (named :pass (put (passes) (+ (passes) 1)))
+                    (named :done))))
+\end{excerpt}
+
+|placed| is the |turn-state| of |restrict-placement|: my new stones in this turn. While it is empty the button is a pass, and afterwards it is \menu{Done}.
+
+|progressive| takes care of the exceptions. The very first turn is a single stone. A pass changes nothing on the board, and so it ends the turn. And if there is no legal second stone, it is forfeited: after the first one, the mutator tries the move and goes on only if something leads to another board. That covers both reasons for having no place, the rule about touching and the rule about suicide. |restrict-placement| comes first in the script, so |progressive| knows its rule.
+
+\section{The end}
+
+\begin{excerpt}{games/territory/bluestone.tbl}
+  (def (scoring-groups player)
+    (only (stones-together (groups player))
+      (not (null? (blue-stones stones-together)))))
+  (end (when (or (= (passes) 2) (null? empties))
+         (leaders (player players) (stones-together (scoring-groups player))
+           (size (blue-stones stones-together))))))
+\end{excerpt}
+
+|leaders| with several scores compares the best groups, then the second best, and so on. Groups that touch no blue stone are left out before. They score 0, and |leaders| gives the lead to whoever has \emph{more} scores when all others are equal, so a worthless group in the centre could otherwise win the game.
+
+In the position on the left of the figure the white groups touch 3, 2 and 2 blue stones, and the only black group that touches any has 2:
+
+\begin{evals}[blue]
+(size (scoring-groups White))
+=> 3
+(tuple (score Black) (score White))
+=> (2 3)
+\end{evals}
+
+|score| is there only for the IDE, which shows it below the board.
+
+\section{Something to try}
+
+In Bluestar, a variant by the same designer, nothing is captured. A group scores two points less than the blue stones it touches, and the sum of all groups decides. Without captures, no area is ever lost:
+
+\begin{shortscript}
+(game bluestar
+  (use bluestone)
+  (change (lost? area) false)
+  (change (score player)
+    (fold (total 0) (stones-together (scoring-groups player))
+      (+ total (- (size (blue-stones stones-together)) 2))))
+  (change end
+    (when (or (= (passes) 2) (null? empties))
+      (higher (score Black) (score White)))))
+\end{shortscript}
+
+A group that touches a single blue stone now costs a point. The |fold| goes over the groups, not over their scores, because two groups with the same score must both count.
+
+\section{The whole script}
+
+\wholegame{bluestone}
+
+\begin{learned}
+A board made of rings; neighbours by ring and place; directions that are only numbers; \code{change} for adding sites to a board; border stones as sites; one definition for the score and the capture; capturing whole regions; two mutators for the rules of a turn; leaving out worthless items before |leaders|.
+\end{learned}

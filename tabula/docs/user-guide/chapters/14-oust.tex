@@ -1,0 +1,133 @@
+\chapter{Oust: a move with a condition}\label{ch:oust}
+
+Part~I introduced the language with small games and with pieces of larger ones. The chapters of this part each take one game and explain all of it: how the rules become state, a |move| and an |end|, and why the script is written the way it is. Each ends with the whole script, exactly as it is in the menu of the IDE. The games are arranged roughly from short to long, and they can be read in any order.
+
+\section{The rules}
+
+Oust, by Mark Steere, is played on a board of hexagons that is empty at the start. The aim is to remove every stone of the other player.
+
+\begin{itemize}
+\item A stone that touches none of your own stones may go on any empty cell. It ends your turn.
+\item A stone that touches your own stones makes one of your groups larger, and that is allowed only if it captures. The new group must touch at least one enemy group, and every enemy group it touches must be smaller than itself. All of these are removed, and you play again.
+\item If you have no legal placement, you pass.
+\end{itemize}
+
+There is nothing to know about a position besides the stones, so the only state is |at|. The game has no counters and no phases:
+
+\begin{excerpt}{games/territory/oust.tbl}
+  (board hex (hexagon 7))
+  (use connection)                         ; gives groups, flood and touches?
+  (state (at (cell sites)) empty)
+\end{excerpt}
+
+\section{A group that is not there yet}
+
+The rule speaks about the group \emph{after} the stone has been placed. One could place the stone with |put| and then look at the board, but it is just as easy to ask which group would arise. |flood| (Chapter~\ref{ch:connection}) starts from a cell and spreads inside a set of sites. We hand it our stones and the cell itself:
+
+\begin{excerpt}{games/territory/oust.tbl}
+  (def (joined-group cell) (flood cell (union (stones me) (set cell))))
+\end{excerpt}
+
+The enemy groups that touch it are those that contain a neighbour of one of its cells:
+
+\begin{excerpt}{games/territory/oust.tbl}
+  (def (enemies-around group)
+    (let (border (joined (cell group) (adj cell)))
+      (only (enemy (groups opp)) (touches? enemy border))))
+\end{excerpt}
+
+|joined| collects the neighbours of all cells of the group into one set. |(groups opp)| is a set of sets, and |only| keeps the ones that share a cell with the border.
+
+\boards{oust}{oust2}{Black plays on the marked cell. The new group has three stones and touches two smaller white groups, which disappear. The other white group is not touched.}{oust}
+
+In the position on the left of Figure~\ref{fig:oust}, on a smaller board:
+
+\begin{evals}[oust]
+(joined-group (tuple 1 -1))
+=> {(0 0) (1 -1) (1 0)}
+(enemies-around (joined-group (tuple 1 -1)))
+=> {{(2 -1)} {(0 1) (1 1)}}
+\end{evals}
+
+\section{Two questions with one answer}
+
+A capturing move raises two questions: is it allowed, and what does it remove? One definition answers both. It gives the captured stones, or nothing if the capture is not allowed:
+
+\begin{excerpt}{games/territory/oust.tbl}
+  (def (captured-by cell)                  ; no stones if the capture is not allowed
+    (let (group (joined-group cell)) (enemies (enemies-around group))
+      (when (every (enemy enemies) (< (size enemy) (size group)))
+        (joined (enemy enemies) enemy))))
+\end{excerpt}
+
+|(joined (enemy enemies) enemy)| turns a set of groups into one set of stones. There are two ways to get nothing. If some group is too large, |when| gives |none|. If there is no enemy group at all, |every| is true and |joined| gives the empty set. In both cases |null?| says yes, so the move needs a single test for both rules.
+
+\begin{evals}[oust]
+(captured-by (tuple 1 -1))
+=> {(0 1) (1 1) (2 -1)}
+(captured-by (tuple 0 -1))
+=> none
+(null? (captured-by (tuple 0 -1)))
+=> true
+\end{evals}
+
+On |(0 -1)| the new black group of three would touch the white group of three on the left, which is not smaller.
+
+\section{The move}
+
+The two kinds of placement have names of their own. The quiet one is an ordinary |place|:
+
+\begin{excerpt}{games/territory/oust.tbl}
+  (def (alone? cell) (not (some (next (adj cell)) (mine? next))))
+  (def quiet-stone (place me (only (cell empties) (alone? cell))))
+\end{excerpt}
+
+\begin{excerpt}{games/territory/oust.tbl}
+  (def capture
+    (pick (cell (only (cell empties) (not (alone? cell))))
+      (let (captured (captured-by cell))
+        (do (require (not (null? captured)))
+            (put (at cell) me)
+            (clear captured)
+            (again)))))
+\end{excerpt}
+
+Look at the order. |captured| is worked out in a |let|, before anything changes, because |captured-by| looks at the board. Then come the test, the stone and the removal. |(again)| gives the turn to the same player once more. Each stone is a move of its own for the IDE, for |past| and for a computer player, so a turn with five captures never has to be listed as one long move.
+
+|(again)| is only in |capture|. A quiet stone ends the turn by saying nothing.
+
+The clause |move| puts the two together and adds the pass:
+
+\begin{excerpt}{games/territory/oust.tbl}
+  (move (orelse (either quiet-stone capture) pass))
+\end{excerpt}
+
+With |orelse| the pass is a legal move only if there is no other.
+
+\section{The end}
+
+\begin{excerpt}{games/territory/oust.tbl}
+  (end (when (and (> ply 0) (null? (stones opp))) me)))
+\end{excerpt}
+
+After Black's first stone there are no white stones on the board, and yet Black has not won. |ply| counts the moves that were made before, so in |end| it is 0 after the first one. There is no case for a draw: Oust always has a winner.
+
+|end| is evaluated after every move, also between two captures of the same turn. The game therefore stops at the capture that removes the last stone.
+
+\section{Something to try}
+
+A board with a side of four or five is good for learning the game, and random games on it are short enough to simulate a hundred of them:
+
+\begin{shortscript}
+(game small-oust
+  (use oust)
+  (change board hex (hexagon 4)))
+\end{shortscript}
+
+\section{The whole script}
+
+\wholegame{oust}
+
+\begin{learned}
+Asking for the group that a stone would make; one definition that says both whether a capture is allowed and what it takes; |(again)| in only one branch of a move; |ply| in |end|, to protect the first move.
+\end{learned}

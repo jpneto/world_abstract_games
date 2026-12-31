@@ -1,0 +1,132 @@
+; Xiangqi
+;
+; Chinese chess. Pieces stand on the points where lines cross. The king and his guards stay in
+; the palace, the elephants on their side of the river. A cannon moves like a rook, but takes
+; only by jumping over exactly one piece. A knight or an elephant can be blocked on its way.
+; Checkmate wins, and so does an enemy without a move. A king can check the other along an
+; open column, but only if the last piece between them moves away.
+(game xiangqi
+  (def columns 9)
+  (def rows 10)
+  (board square (rect columns rows))
+
+  ; --- the starting position, seen from the player's own side
+  (def back-row
+    (tuple :rook :knight :elephant :guard :king :guard :elephant :knight :rook))
+  (def (start-kind column row)
+    (cond ((= row 0) (nth back-row column))
+          ((and (= row 2) (in? column (set 1 7))) :cannon)
+          ((and (= row 3) (= (mod column 2) 0)) :pawn)
+          (true none)))
+  (def (row-for player row) (if (= player Black) row (- (- rows 1) row)))
+  (state (at (point sites))
+    (let (player (if (< (nth point 1) 5) Black White))
+      (let (start (start-kind (nth point 0) (row-for player (nth point 1))))
+        (if (= start none) empty (piece player start)))))
+  (state (turns) 0)
+
+  ; --- the parts of the board, for the player to move
+  (def (my-row point) (row-for me (nth point 1)))            ; 0 is the nearest
+  (def (home? point) (< (my-row point) 5))                   ; on my side of the river
+  (def (palace? point)
+    (and (<= (my-row point) 2) (>= (nth point 0) 3) (<= (nth point 0) 5)))
+  (def forward (if (= me Black) (tuple 0 1) (tuple 0 -1)))
+  (def sideways (set (tuple 1 0) (tuple -1 0)))
+  (def (is? point kind-wanted) (= (kind (at point)) kind-wanted))
+
+  ; --- where a piece can go, ignoring the safety of the king
+  (def (first-piece from way)              ; the first piece in sight, as a set
+    (only (next (for (here (union (set from) (slide from way))) (step way here)))
+      (not (empty? next))))
+  (def (second-piece from way)             ; what a cannon aims at, over the first one
+    (joined (screen (first-piece from way)) (first-piece screen way)))
+  (def (turns-aside way)                   ; the two diagonals that go on from a straight step
+    (only (slant diag) (in? (- slant way) orth)))
+  (def (knight-moves from)
+    (joined (way orth)
+      (if (empty? (step way from))
+          (for (slant (turns-aside way)) (step slant (step way from)))
+          (set))))
+  (def (elephant-moves from)
+    (for (way diag) (when (empty? (step way from)) (walk from way 2))))
+  (def (pawn-moves from)
+    (for (way (if (home? from) (set forward) (union (set forward) sideways)))
+      (step way from)))
+  (def (reach from)
+    (cond ((is? from :rook)
+           (joined (way orth) (union (slide from way) (first-piece from way))))
+          ((is? from :cannon)
+           (joined (way orth)
+             (union (slide from way) (only (aim (second-piece from way)) (theirs? aim)))))
+          ((is? from :knight)   (knight-moves from))
+          ((is? from :pawn)     (pawn-moves from))
+          ((is? from :elephant) (only (to (elephant-moves from)) (home? to)))
+          ((is? from :guard)
+           (only (to (for (way diag) (step way from))) (palace? to)))
+          (true (only (to (adj from)) (palace? to)))))
+  (def (targets from) (only (to (reach from)) (not (mine? to))))
+
+  ; --- check: look outwards from the king for enemy pieces that could take it
+  (def (enemy-among? points kind-wanted)
+    (some (point points) (= (at point) (piece opp kind-wanted))))
+  (def (knights-around king)               ; a knight's last step is diagonal and starts on an
+    (joined (slant diag)                   ; empty point
+      (if (empty? (step slant king))
+          (for (way orth)
+            (when (in? (- slant way) orth) (step way (step slant king))))
+          (set))))
+  (def (attacked? king)
+    (or (some (way orth) (enemy-among? (first-piece king way) :rook))
+        (some (way orth) (enemy-among? (second-piece king way) :cannon))
+        (enemy-among? (knights-around king) :knight)
+        (enemy-among? (for (way (union (set forward) sideways)) (step way king)) :pawn)))
+  (def (faces? king) (enemy-among? (first-piece king forward) :king))
+  (def my-king (the (pieces me :king)))
+  (def in-check? (or (attacked? my-king) (faces? my-king)))
+
+  ; --- the same position again
+  (def same-times                          ; when it was there before, seen from who made it
+    (only (i (range (size past)))
+      (let (p (nth past i))
+        (and (= (under p turn) opp) (= at (under p at))))))
+  (def (always-checks? player)             ; with every move since the first of those times
+    (every (i (range (+ (min same-times) 1) (size past)))
+      (let (p (nth past i))
+        (or (= (under p turn) player)
+            (under p (as (other player) in-check?))))))
+  (def i-always-check? (and (as opp in-check?) (always-checks? me)))
+  (def endless-check?                      ; the third time, and I gave check all the time
+    (and (as opp in-check?)
+         (>= (size same-times) 2)
+         i-always-check?
+         (not (always-checks? opp))))
+
+  (def (between-kings? point)
+    (and (= (nth point 0) (nth my-king 0))
+         (in? point (slide my-king forward))))
+  (move
+    (pick (from (stones me)) (to (targets from))
+      (let (king-moves? (is? from :king))
+        (do (shift from to)
+            (put (turns) (+ (turns) 1))
+            (require (not (attacked? my-king)))
+            (require (or (not (faces? my-king))              ; it was the last piece between them
+                         (and (not king-moves?) (between-kings? from))))
+            (require (not endless-check?))))))
+
+  ; --- the end
+  (def (fighters player)
+    (only (point (stones player))
+      (in? (kind (at point)) (set :pawn :cannon :knight :rook))))
+  (end (cond ((stuck? opp) me)             ; checkmate, or no move at all
+             ((and (null? (fighters me)) (null? (fighters opp))) :draw)
+             ((and (>= (size same-times) 2) (= i-always-check? (always-checks? opp))) :draw)
+             ((>= (turns) 400) :draw)))
+
+  ; --- for the IDE: the lines of the board, with a river and two palaces
+  (def (joined? a b)                       ; next to each other, but not across the river
+    (or (!= (+ (nth a 1) (nth b 1)) 9) (in? (nth a 0) (set 0 (- columns 1)))))
+  (def board-lines
+    (union (for (a sites) (b (adj a)) (when (joined? a b) (set a b)))
+           (for (centre (set (tuple 4 1) (tuple 4 8))) (way diag)
+             (set centre (step way centre))))))

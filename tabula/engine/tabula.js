@@ -996,10 +996,14 @@ class Session {
     const d = this.g.defs.get('cell-colour'); if (!d || d.params.length !== 1) return null;
     try { const f = this.g.expr(read('(for (s sites) (tuple s (cell-colour s)))')[0], null), out = this.geo.cells.map(() => null); for (const t of seq(f(this.S0, this.g.starts, null))) if (t.a[1] !== null) out[this.geo.index.get(t.a[0])] = text(t.a[1]).replace(/^:/, ''); return out; } catch { return null; }
   }
+  ownLines() {                                    // a definition board-lines, a set of pairs of sites: the lines of a board of points, in place of the usual ones
+    const d = this.g.defs.get('board-lines'); if (!d || d.params.length) return null;
+    try { return [...seq(this.g.value('board-lines', this.S0, this.g.starts))].map(p => [...seq(p)].map(x => this.geo.index.get(x))).filter(p => p.length === 2 && p.every(i => i !== undefined)); } catch { return null; }
+  }
   info() {
     const { kind, cells } = this.geo, S = this.contents(this.S0);
     return {
-      names: this.names, name: this.name, players: this.g.players, first: this.S0.turn, random: !!this.g.setupFn, tints: this.tints(), readable: this.readable, watch: this.watch, kind, cells, goals: this.goals, parts: this.parts, stacks: this.boards.some(n => n === 'height' || this.g.doms[n].keys[0].a.length === 2), tiling: this.g.tiling,
+      names: this.names, name: this.name, players: this.g.players, first: this.S0.turn, random: !!this.g.setupFn, tints: this.tints(), lines: this.ownLines(), dice: S.some(c => c.main.some(m => m.p && /^[1-6]$/.test(m.k || ''))), readable: this.readable, watch: this.watch, kind, cells, goals: this.goals, parts: this.parts, stacks: this.boards.some(n => n === 'height' || this.g.doms[n].keys[0].a.length === 2), tiling: this.g.tiling,
       played: cells.map((_, i) => this.played.has(i)), used: cells.map((_, i) => this.used.has(i)),
       look: this.parts ? 'dots' : this.boards.some(n => show(this.g.fluents.get(n).binders[0][0]) === 'pit') ? 'pits' : kind === 'square' && this.boards.some(n => show(this.g.fluents.get(n).binders[0][0]) === 'hole') ? 'holes' : kind === 'graph' || this.g.tiling === 'alquerque' || this.boards.some(n => show(this.g.fluents.get(n).binders[0][0]) === 'point') || this.g.used.has('enclosure ') || this.g.used.has('territory ') || kind === 'square' && this.g.used.has('lines ') && cells.length > 80 ? 'points'
         : kind === 'square' && this.g.tiling !== 'torus' && cells.length < 300 && !S.some(c => c.main.some(m => m.traits || m.k === 'lance')) && (S.some(c => c.main.length) || this.boards.length && new Set(this.g.doms[this.boards[0]].keys.map(k => k.a[0])).size < cells.length) ? 'checkered' : 'cells',

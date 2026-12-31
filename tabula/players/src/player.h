@@ -28,11 +28,12 @@ extern u8 __heap_base;
 static u32 heap_at, heap_end;
 #define AT(v) (void *)(v)                        // a value that is an address, as a pointer; and back
 #define REF(p) ((V)(p))
+enum { BEYOND = 256 };                           // reading 16 sites at a time may look a little past the end of a block, so the memory goes on that far
 static void *take(u32 bytes, u32 limit) {        // new memory, set to 0 only the first time it is used; null if the heap would pass limit bytes
   if (!heap_at) { heap_at = (HEAP_START + 63) & ~63u; heap_end = __builtin_wasm_memory_size(0) << 16; }
   u32 at = heap_at, end = at + ((bytes + 63) & ~63u); if (end > limit) return 0;
-  while (end > heap_end) {
-    u32 pages = (end - heap_end + 65535) >> 16; if (pages < 64) pages = 64;
+  while (end + BEYOND > heap_end) {
+    u32 pages = (end + BEYOND - heap_end + 65535) >> 16; if (pages < 64) pages = 64;
     if (__builtin_wasm_memory_grow(0, pages) == (unsigned long)-1) return 0;
     heap_end += pages << 16;
   }

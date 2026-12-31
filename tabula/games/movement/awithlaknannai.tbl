@@ -1,0 +1,63 @@
+; Awithlaknannai
+;
+; Fighting Serpents, a game of the Zuni people of New Mexico. Move a piece one step along a
+; line. Jump over an enemy piece to the empty point straight behind it to take that piece.
+; You must capture if you can, and go on with the same piece as long as it can capture.
+; A player without pieces, or without a move, loses.
+
+; The board has three rows of points. The coordinates of a point say where it stands: those of
+; the middle row are (0 0) (2 0) (4 0)... and those of the outer rows (1 1) (3 1)... and
+; (1 -1) (3 -1)... So a slanting line changes both numbers by 1, and a line along a row
+; changes the first by 2. A straight jump is the same step twice.
+(module (serpent-board outer)              ; outer: the number of points in each outer row
+  (def middle-row (for (i (range (+ outer 1))) (tuple (* 2 i) 0)))
+  (def top-row    (for (i (range outer)) (tuple (+ (* 2 i) 1) 1)))
+  (def bottom-row (for (i (range outer)) (tuple (+ (* 2 i) 1) -1)))
+  (def sites (union top-row middle-row bottom-row))
+  (def orth (set (tuple 2 0) (tuple -2 0)                    ; along the rows
+                 (tuple 1 1) (tuple 1 -1) (tuple -1 1) (tuple -1 -1)))
+  (def diag (set))
+  (def (step direction site)
+    (let (to (+ site direction)) (when (in? to sites) to)))
+  (def edge-count 2)
+  (def (side i) (if (= i 0) top-row bottom-row))
+  (def (outline site)                      ; for the IDE: where it draws a point
+    (tuple (* 0.5 (nth site 0)) (* 1.6 (nth site 1)))))
+
+(game awithlaknannai
+  (def outer-points 16)
+  (use (serpent-board outer-points))
+  (use repetition)                         ; gives earlier-times
+  (use (quiet-limit 100))                  ; a draw after 50 moves by each player without a capture
+  (def centre (tuple outer-points 0))
+  (state (at (point sites))
+    (cond ((= point centre) empty)
+          ((= (nth point 1) 1) White)
+          ((= (nth point 1) -1) Black)
+          ((< (nth point 0) (nth centre 0)) White)           ; the middle row: half and half
+          (true Black)))
+  (turn-state (jumper) none)               ; the piece that captures in this turn
+
+  (def step-move
+    (pick (from (stones me)) (to (only (next (adj from)) (empty? next)))
+      (shift from to)))
+
+  (def (ways-to-jump from)
+    (only (way orth)
+      (and (theirs? (walk from way 1)) (empty? (walk from way 2)))))
+  (def (landings from)
+    (for (way (ways-to-jump from)) (walk from way 2)))
+  (def (jump from)
+    (pick (to (landings from))
+      (let (taken (the (for (way (ways-to-jump from))
+                         (when (= (walk from way 2) to) (step way from)))))
+        (do (shift from to)
+            (put (at taken) empty)
+            (put (jumper) to)))))
+  (def capture
+    (do (pick (from (stones me)) (jump from))
+        (exhaust (jump (jumper)))))        ; it has to go on until it cannot
+
+  (move (orelse capture step-move))
+  (end (cond ((stuck? opp) me)             ; no pieces left, or none that can move
+             ((>= earlier-times 2) :draw))))                 ; the third time

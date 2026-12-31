@@ -1,0 +1,119 @@
+\chapter{Tumbleweed: stacks as numbers}\label{ch:tumbleweed}
+
+\section{The rules}
+
+Tumbleweed, by Mike Zapawa, is played on a hexagonal board. A stack belongs to one player and has a height.
+
+\begin{itemize}
+\item A neutral stack of height 2 is in the centre. The first player places one stack of height 1 for each side. The second player then chooses a colour, by swapping or not.
+\item In a turn you settle a cell. The height of the new stack is the number of your stacks that see the cell along a straight line, with nothing in between.
+\item You may settle a cell with a stack on it, of any colour, if your new stack is higher. The old one is removed.
+\item You may pass. After two passes in a row the game ends. You get a point for each cell with a stack of yours and for each empty cell that sees more of your stacks than of the enemy's.
+\end{itemize}
+
+\board{tumbleweed}{A smaller board after a few moves. The number is the height of a stack, where there is more than one piece. The grey stack is neutral.}
+
+\section{Seeing}
+
+One question carries the whole game: how many stacks of a player does a cell see?
+
+\begin{excerpt}{games/tumbleweed.lud}
+(define "Sight"                          // how many stacks of #1 does the cell #2 see?
+    (count Sites in:(intersection (sites Occupied by:#1) (sites LineOfSight at:#2)))
+)
+\end{excerpt}
+
+|(sites LineOfSight at:site)|, without |Empty|, gives the first piece in each of the six directions. Those that belong to the player are counted.
+
+\begin{evals}[tumbleweed]
+(sites LineOfSight at:(coord "E6"))
+=> {C6 D5 E5 G6}
+("Sight" P1 (coord "E4"))
+=> 1
+("Sight" P2 (coord "E4"))
+=> 2
+(size Stack at:(centrePoint))
+=> 2
+\end{evals}
+
+\section{Settling}
+
+For every cell there is at most one move, and its height depends on the cell. A single |move Add| cannot say this, because |count:| is worked out before a target has been chosen. So we go through the cells ourselves, with |forEach Site|, and give a move for each:
+
+\begin{excerpt}{games/tumbleweed.lud}
+(define "Grow"                           // a stack as high as the number of stacks it sees
+    (forEach Site (sites Board)
+        (if (> ("Sight" Mover (site)) (size Stack at:(site)))
+            (move Add
+                (to (site) (apply (remove (to) count:(size Stack at:(to)))))
+                count:("Sight" Mover (site))
+                stack:True
+            )
+        )
+    )
+)
+\end{excerpt}
+
+\ix{forEach Site}|(forEach Site region moves)| collects the moves of all sites in the region, with |(site)| as the current one. The condition is one comparison for all cases. An empty cell has a stack of height 0, so it can be settled when at least one friend sees it, and an occupied one when more friends see it than it is high.
+
+The effect in |apply| removes the old stack first. |(remove (to))| alone would take one piece, so |count:| says how many. Then as many pieces are added as there are friends in sight.
+
+\begin{evals}[tumbleweed]
+=moves
+=> A1 A2 A4 A5 B2 B3 B4 B5 B6 C1 C2 C3 C4 C5 C7 D1 D2 D3 D4 D6 D7 D8 E4 E6 E8 F4 F9 Pass
+\end{evals}
+
+\section{The opening}
+
+The game has three phases.
+
+\begin{excerpt}{games/tumbleweed.lud}
+            (phase "Opening"
+                (play
+                    (if (= (count Moves) 0)
+                        (move Add (piece "Disc1") (to (sites Empty)) (then (moveAgain)))
+                        (move Add (piece "Disc2") (to (sites Empty)))
+                    )
+                )
+                (nextPhase (= (count Moves) 2) "Choice")
+            )
+\end{excerpt}
+
+|P1| places both first stacks, one of each colour. After the second, the phase changes for all players.
+
+\ix{move Swap}\begin{excerpt}{games/tumbleweed.lud}
+            (phase "Choice"
+                (play (or "Grow" (or (move Swap Players P1 P2) (move Pass))))
+                (nextPhase "Main")
+            )
+\end{excerpt}
+
+|(meta (swap))| is made for the second move of a game, and here the choice comes at the third. |(move Swap Players P1 P2)| is the same thing as an ordinary move, which can stand anywhere. After this one move the main phase begins, where a move settles a cell or passes.
+
+\section{The end}
+
+\begin{excerpt}{games/tumbleweed.lud}
+(define "Territory"                      // the empty cells that see more of #1 than of #2
+    (count Sites in:(forEach (sites Empty) if:(> ("Sight" #1 (site)) ("Sight" #2 (site)))))
+)
+(define "Score" (+ (count Sites in:(sites Occupied by:#1)) ("Territory" #1 #2)))
+\end{excerpt}
+
+The territory is a region with a condition, as in Section~\ref{sec:iterate}: the empty cells for which one number is greater than another.
+
+\begin{evals}[tumbleweed]
+("Score" P1 P2)
+=> 21
+("Score" P2 P1)
+=> 28
+\end{evals}
+
+If both numbers are equal at the end, |byScore| makes it a draw.
+
+\section{The whole description}
+
+\wholegame{tumbleweed}
+
+\begin{learned}
+|LineOfSight| for the first piece in every direction; |forEach Site| around a move whose details depend on the site; removing a whole stack with |count:|; |move Swap|; three phases.
+\end{learned}

@@ -1,0 +1,98 @@
+(define "Columns" 14)
+(define "Rows" 12)
+
+(define "Rear" (var "R"))
+(define "Front" (var "F"))
+(define "Length" (+ 1 (count Steps All "Rear" "Front")))
+(define "Heading" (directions Cell from:#1 to:#2))
+
+(define "RowOf"                          // an unbroken row that begins at #1 and runs in direction #2
+    (sites Direction from:#1 #2 included:True stop:(not (#3 (to))))
+)
+
+(define "Select"                         // first the rear piece, then the front piece
+    (forEach Piece
+        (do
+            (move Select
+                (from (from))
+                (to ("RowOf" (from) All "IsFriendAt"))
+                (then (and {
+                    (set Var "R" (last From))
+                    (set Var "F" (last To))
+                    (moveAgain)
+                }))
+            )
+            ifAfterwards:(can Move "March")
+        )
+    )
+)
+
+(define "Behind"                         // as many squares as the phalanx has, from #1 backwards
+    (sites Direction
+        from:#1
+        ("Heading" (last To) (last From))
+        included:True
+        distance:(- "Length" 1)
+    )
+)
+(define "Follow"                         // the rest of the phalanx follows its front piece
+    (and
+        (remove (difference ("Behind" (last From)) (union ("Behind" (last To)) (sites Empty))))
+        (add (piece (id "Disc" Mover)) (to (intersection ("Behind" (last To)) (sites Empty))))
+    )
+)
+(define "Mirrored"
+    (all Sites (sites Board)
+        if:(=
+            (who at:(site))
+            (who at:(coord row:(row of:(site)) column:(- (- "Columns" 1) (column of:(site)))))
+        )
+    )
+)
+(define "March"
+    (do
+        (move Slide
+            (from "Front")
+            (if (= "Rear" "Front") All ("Heading" "Rear" "Front"))
+            (between (max "Length") if:(is Empty (between)))
+            (to
+                if:(and
+                    ("IsEnemyAt" (to))
+                    (< (count Sites in:("RowOf" (to) ("Heading" "Front" (to)) "IsEnemyAt")) "Length")
+                )
+                (apply
+                    (if ("IsEnemyAt" (to))
+                        (remove ("RowOf" (to) ("Heading" "Front" (to)) "IsEnemyAt"))
+                    )
+                )
+            )
+            (then "Follow")
+        )
+        ifAfterwards:(not (and (is In (last To) (sites Next "Home")) "Mirrored"))
+    )
+)
+
+(define "Crossed" (count Sites in:(intersection (sites Occupied by:#1) (sites #2 "Home"))))
+
+(game "Epaminondas"
+    (players 2)
+    (equipment {
+        (board (rectangle "Rows" "Columns"))
+        (piece "Disc" Each)
+        (regions "Home" P1 (sites Bottom))
+        (regions "Home" P2 (sites Top))
+    })
+    (rules
+        (start {
+            (place "Disc1" (expand (sites Bottom)))
+            (place "Disc2" (expand (sites Top)))
+        })
+        (play (if ("SameTurn") "March" "Select"))
+        (end {
+            (if (and (is Enemy (next)) (> ("Crossed" Next Mover) ("Crossed" Mover Next)))
+                (result Next Win)
+            )
+            (if (no Pieces Enemy) (result Mover Win))
+        })
+    )
+)

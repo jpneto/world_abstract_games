@@ -1,0 +1,184 @@
+\chapter{Accumulation: remembering what happened}\label{ch:accumulation}
+
+\section{The rules}
+
+Accumulation, by João Pedro Neto and Bill Taylor, is played on a hexagonal board with sides of five cells. Each player begins with nine stones, and no two stones touch. A group is a set of connected stones of one colour. In a turn you do one of three things:
+
+\begin{itemize}
+\item Slide one of your groups, as a whole, by one step in any of the six directions. Every stone must land on a cell that is empty or that the group itself has just left.
+\item Remove one of your own stones.
+\item Pass.
+\end{itemize}
+
+The game ends when both players pass in a row, when a position occurs for the third time, or after 50 moves by each player in which neither player's largest group has grown. Whoever has the largest group wins. If the largest groups have the same size, the player who had a group of that size first wins.
+
+The moves are short to describe, but the end asks about the past. This chapter shows two ways to answer such questions: keep a state while the game goes on, or look back at the old positions.
+
+\section{A starting position with a symmetry}
+
+The nine black stones are listed. The white ones are the same cells seen from the other side of the centre, and |(- cell)| is exactly that, because the centre is |(0 0)|:
+
+\begin{excerpt}{docs/user-guide/games/accumulation.tbl}
+  (def black-cells
+    (set (tuple 0 -4) (tuple 4 -4) (tuple 0 -2) (tuple 4 -2) (tuple -4 0)
+         (tuple 2 0) (tuple -2 2) (tuple 2 2) (tuple -2 4)))
+  (state (at (cell sites))
+    (cond ((in? cell black-cells) Black)
+          ((in? (- cell) black-cells) White)
+          (true empty)))
+\end{excerpt}
+
+Half as many cells to type means half as many places for a mistake.
+
+\section{Sliding a group}
+
+First the player picks a stone, and |group| gives everything connected to it. Then comes the direction:
+
+\begin{excerpt}{docs/user-guide/games/accumulation.tbl}
+  (def slide-group
+    (pick (stone (stones me))
+      (let (whole (group stone)) (most-before (largest me))
+        (pick (direction (only (d orth)
+                (every (cell whole)
+                  (let (next (step d cell))
+                    (and (!= next none) (or (empty? next) (in? next whole)))))))
+\end{excerpt}
+
+A direction is kept if \emph{every} stone of the group has somewhere to go: not off the board, and to a cell that is empty or belongs to the group. The last part matters. When two stones side by side move along their own line, one of them enters the cell of the other.
+
+Then the stones are put in their new places:
+
+\begin{excerpt}{docs/user-guide/games/accumulation.tbl}
+          (do (clear whole)
+              (put (at (step direction cell)) me (cell whole))
+\end{excerpt}
+
+As in Epaminondas, the whole shape is cleared first and written second, so it does not matter that the old and new cells overlap. This works because |whole| was worked out in the |let|, before the board changed. If you wrote |(group stone)| again after the |clear|, there would be no group left to find.
+
+\boards{acc}{acc2}{On a smaller board, the pair on \code{(0 0)} and \code{(1 0)} slides one step to the left and joins the third black stone.}{acc}
+
+\begin{evals}[acc]
+(group (tuple 1 0))
+=> {(0 0) (1 0)}
+(largest me)
+=> 2
+\end{evals}
+
+A direction is chosen on the board by clicking where the piece lands (Section~\ref{sec:clicks}). Here many stones move at once, and the click is on the cell next to the stone that was picked first. The same slide can therefore be entered from any stone of the group.
+
+\section{Who was first?}
+
+The tie-break asks who had a group of a certain size \emph{first}. The board does not show that, so it needs a state. The question that the end will ask is ``who was first with a group of |count| stones?'', and the state has the shape of the question:
+
+\begin{excerpt}{docs/user-guide/games/accumulation.tbl}
+  (state (first-with (count (range 2 10))) none) ; who was first with this size
+\end{excerpt}
+
+One name for each size from 2 to 9. A size of 1 is left out, since both players begin with it. After every slide the state is brought up to date:
+
+\begin{excerpt}{docs/user-guide/games/accumulation.tbl}
+  (def (largest player)
+    (fold (most 0) (one (groups player)) (max most (size one))))
+  (def note-sizes
+    (put (first-with count) me
+      (count (only (n (range 2 (+ (largest me) 1))) (= (first-with n) none)))))
+\end{excerpt}
+
+|note-sizes| writes my name on every size up to that of my largest group, but only where there is no name yet. A single slide can join several groups, so the size may jump from 2 to 5. Then 3 and 4 are mine as well, unless my opponent has them.
+
+|largest| begins its |fold| with 0. That covers a player who has removed all their stones; |max| of an empty set would be an error.
+
+\begin{evals}[acc2]
+(largest Black)
+=> 3
+(first-with 3)
+=> Black
+(first-with 4)
+=> none
+\end{evals}
+
+|note-sizes| is an action with a name and no parameters. It stands inside the |do| after the stones have moved, and so |(largest me)| measures the new groups.
+
+\section{Counting quiet moves}
+
+The 50 moves are counted in a state of their own. A slide that makes the largest group larger puts the counter back to 0, and every other move adds one:
+
+\begin{excerpt}{docs/user-guide/games/accumulation.tbl}
+              note-sizes
+              (put (quiet-moves)
+                (if (> (largest me) most-before) 0 (+ (quiet-moves) 1))))))))
+\end{excerpt}
+
+|most-before| comes from the same |let| as |whole|. Whenever a rule compares before and after, give the old value a name before the first |put|.
+
+A slide cannot make a group of the \emph{opponent} larger, so looking at |(largest me)| is enough. The limit counts the moves of both players together, and is therefore 100:
+
+\begin{excerpt}{docs/user-guide/games/accumulation.tbl}
+  (def longest-quiet 100)                  ; quiet moves of both players
+\end{excerpt}
+
+The other two moves can only be quiet. Removing a stone never makes a group larger:
+
+\begin{excerpt}{docs/user-guide/games/accumulation.tbl}
+  (def remove-stone
+    (named :remove
+      (pick (stone (stones me))
+        (do (put (at stone) empty) (put (quiet-moves) (+ (quiet-moves) 1))))))
+  (move (either (do (either slide-group remove-stone) (put (passes) 0))
+                (named :pass
+                  (put (passes) (+ (passes) 1))
+                  (put (quiet-moves) (+ (quiet-moves) 1)))))
+\end{excerpt}
+
+Both sliding and removing begin with a click on one of your own stones. The button of |(named :remove ...)| tells them apart. In |move|, |(put (passes) 0)| is written once for both, after the |either|: an action after a choice belongs to every branch of it.
+
+\section{The third time}
+
+For the repetition no state is needed, because the interpreter keeps the old positions anyway, in |past|:
+
+\begin{excerpt}{docs/user-guide/games/accumulation.tbl}
+  (def third-time?                         ; same stones, same player to move
+    (>= (fold (count 0) (before past)
+          (if (and (= turn (under before turn)) (= at (under before at)))
+              (+ count 1)
+              count))
+        2))
+\end{excerpt}
+
+|under| works out a value in another position. |(under before turn)| is the player who was to move then, and |at| without an index is the whole board. In |end|, |past| does not contain the position just reached, so two earlier ones make this the third. The cheap comparison comes first: where the player differs, the boards are not compared at all.
+
+Why not |(= before now)| for whole positions? Two positions are equal only if \emph{all} their state is equal, and |quiet-moves| grows with every quiet move. Two such positions would never be the same. A counter in the state makes positions differ, so say what you mean by ``the same''. The module |repetition| compares only the board, too (Chapter~\ref{ch:go}).
+
+\begin{note}[State or past?]
+Look back at |past| when the question is about whole positions, as here and in the ko rule. Keep a state when it is about something smaller that can be noted when it happens, such as |first-with|. A state costs almost nothing. A walk through |past| takes longer with every move.
+\end{note}
+
+\section{The end}
+
+\begin{excerpt}{docs/user-guide/games/accumulation.tbl}
+  (end (when (or (= (passes) 2) third-time? (>= (quiet-moves) longest-quiet))
+         (let (black (largest Black)) (white (largest White))
+           (cond ((!= black white) (higher black white))
+                 ((< black 2) :draw)       ; nobody ever joined two stones
+                 (true (first-with black)))))))
+\end{excerpt}
+
+Three reasons to stop, one way to decide. If the sizes differ, |higher| names the winner. If both are 1, nobody was first and the game is a draw. Otherwise |first-with| has the answer, and it is always a player: a group of that size exists, so somebody's name was written down when the first one arose.
+
+\section{Something to try}
+
+A quicker game stops after ten quiet moves of each player. Only one definition changes:
+
+\begin{shortscript}[with=accumulation-script]
+(game quick-accumulation
+  (use accumulation)
+  (change longest-quiet 20))
+\end{shortscript}
+
+\section{The whole script}
+
+\wholegame{accumulation}
+
+\begin{learned}
+Moving a whole group; naming old values in a |let| before the board changes; a state in the shape of the question that the end will ask; a counter of quiet moves; |past| and |under| for a third repetition, and why whole positions with counters are never equal.
+\end{learned}

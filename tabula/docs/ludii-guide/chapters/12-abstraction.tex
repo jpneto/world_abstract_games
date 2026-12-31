@@ -1,0 +1,136 @@
+\chapter{Defines and phases}\label{ch:abstraction}
+
+Descriptions of games grow. This chapter is about the two ways of keeping them readable: giving names to parts, and dividing a game into phases.
+
+\section{What a define is}
+
+\ix{define}A \term{define} is a name for a piece of text. Before Ludii looks at the meaning of a game, it goes through the description, and wherever it finds the name in quotes, it puts the text in its place. There is no computation in this, and no cost during play.
+
+\begin{sketch}
+(define "Name" text)
+\end{sketch}
+
+The text can be anything that forms a whole: a number, a ludeme, a list, or an argument with its label. All of these work:
+
+\begin{clauses}
+(define "Size" 7)
+(define "FreeSites" (sites Empty))
+(define "CapturesOnly" if:("IsEnemyAt" (to)))
+(board (square "Size"))
+(piece "Disc" Each
+    (or
+        (move Step (to if:(is In (to) "FreeSites")))
+        (move Step (to "CapturesOnly" (apply (remove (to)))))
+    )
+)
+\end{clauses}
+
+Defines are written before the game, in any order, and can use one another.
+
+\section{Parameters}
+
+\ix{\#1}\index{parameter}Inside a define, |#1| stands for the first thing that follows the name, |#2| for the second, and so on. When a define has arguments, name and arguments go in parentheses:
+
+\begin{clauses}[(piece "Disc" Each)]
+(define "Majority"                       // does #1 have more than half of the region #2?
+    (> (* 2 (count Sites in:(intersection (sites Occupied by:#1) #2))) (count Sites in:#2))
+)
+(end (if ("Majority" Mover (sites Centre)) (result Mover Win)))
+\end{clauses}
+
+A parameter that is not given is simply left out, with nothing in its place. In Checkers we used this for a jump with and without a consequence. The arguments of an argument are not counted: |("Jump" (last To) Diagonal)| has two arguments.
+
+Parameters are also the answer to the problem of Section~\ref{sec:iterate}. In a loop inside a loop, there is only one |(site)|. A define takes the outer one as text, so the text is put into the inner loop, where it would mean the inner site. Watch out for this: |#1| is not a value that was worked out, only words. What helps is that the ludemes for regions use different words: |(sites Around (site) if:...)| calls the neighbour |(to)|, so an inner condition can speak of both.
+
+\begin{evals}[demo]
+(forEach (sites Empty) if:(= (count Sites in:(sites Around (site) Own)) 2))
+=> {B3 D4}
+\end{evals}
+
+\section{Two traps}
+
+\index{recursion}\paragraph{A define cannot use itself.} Text that contains its own name would never be finished. Ludii notices after a while:
+
+\begin{broken}{Define has more than 1000 expansions}
+(define "Forever" (+ 1 "Forever"))
+(end (if (> "Forever" 3) (result Mover Win)))
+\end{broken}
+
+\paragraph{Names are replaced everywhere.} The rule ``wherever the name stands in quotes'' knows no exceptions. The name of a piece, a region, a phase or a variable is a string as well. If a define has the same name, the string is replaced, too. In this example, a variable and a define are both called \emph{Rear}. The define contains the string |"Rear"|, which is its own name:
+
+\begin{broken}{Define has more than 1000 expansions}
+(define "Rear" (var "Rear"))
+(end (if (= "Rear" 3) (result Mover Win)))
+\end{broken}
+
+So give every define a name that nothing else has.
+
+\section{Names that come with Ludii}
+
+\index{known defines}Ludii has more than 160 defines of its own. We have used |"IsEnemyAt"|, |"IsFriendAt"|, |"SameTurn"|, |"HandEmpty"|, |"HopCapture"| and |"IsPieceAt"|. They are not part of the language, only text. This is |"IsEnemyAt"|, for example:
+
+\begin{sketch}
+(define "IsEnemyAt" (is Enemy (who at:#1 #2)))
+\end{sketch}
+
+With them, a description can be very short. Here is a Breakthrough in which pieces move and capture like kings of Chess:
+
+\begin{shortscript}
+(game "Royal Race"
+    ("TwoPlayersNorthSouth")
+    (equipment {
+        (board (square 8))
+        ("ChessKing" "King")
+        (regions "Goal" P1 (sites Top))
+        (regions "Goal" P2 (sites Bottom))
+    })
+    (rules
+        (start {
+            (place "King1" (sites Bottom))
+            (place "King2" (sites Top))
+        })
+        (play (forEach Piece))
+        (end {
+            ("ReachWin" (sites Mover "Goal") Mover)
+            ("BlockWin")
+        })
+    )
+)
+\end{shortscript}
+
+Appendix~\ref{app:defines} lists the most useful ones. If you write a define with the name of one of these, yours counts.
+
+\section{Phases}\label{sec:phases}
+
+\ix{phases:}\ix{phase}\ix{nextPhase}In many games the players first put their pieces on the board and then move them. Nine Stones is of this kind. Each player drops nine stones, one per turn, and then moves them. Four in a row wins.
+
+\wholegamesmall{nine-stones}
+
+\ix{hand}\ix{handSite}\ix{HandEmpty}A \term{hand} is a small container beside the board. |(hand Each)| gives one to each player, and |(place "Marker" "Hand" count:9)| fills it. In the first phase, a move takes a piece |(from (handSite Mover))|. This move needs no word after |move|: with |from| and |to| it can describe any transfer of a piece.
+
+\begin{itemize}
+\item |phases:{...}| replaces the single |play|. Each |phase| has a name and a |play|, and it may have an |end| of its own, for endings that only count there.
+\item |(nextPhase Mover condition "Moving")| is tried after every move. When the condition holds, the player who has just moved goes over to the phase \emph{Moving}. Every player has a phase of their own, so one can be moving while the other still drops.
+\item Without |Mover|, all players go over together. Without a condition, the change happens after the first move, as in Pente (Section~\ref{sec:pente}).
+\item Without a name, |(nextPhase condition)| leads to the next phase in the list.
+\end{itemize}
+
+The end has three rules. The last one, |(> (count Moves) 100)|, ends games that go nowhere. |(result Mover Draw)|\ix{Draw} is a draw, and it does not matter which player is named.
+
+\begin{note}[Endless games]
+Ludii stops every game after a certain number of turns, 1250 per player unless told otherwise, and calls it a draw. A rule of your own is better, since random games, which the computer players rely on, take very long otherwise.
+\end{note}
+
+\section{Writing for readers}
+
+\begin{itemize}
+\item Give a define to every idea of the rules that has a name when you explain the game: ``jump'', ``crown'', ``goal''.
+\item Say with a comment what |#1|, |#2| and |#3| are.
+\item Put numbers such as the size of the board at the top.
+\item A define used only once is fine if its name explains more than its text.
+\item If a define is a question, call it by the statement that it tests: |"FullBox"|, |"SameTurn"|.
+\end{itemize}
+
+\begin{learned}
+Defines are text; parameters |#1|, |#2|; missing parameters vanish; no recursion, and no name twice; the known defines; hands; phases with |nextPhase|, for one player or for all.
+\end{learned}

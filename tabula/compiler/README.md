@@ -60,6 +60,32 @@ is written there. The training has four parts:
    moves, instead of random games, in alpha-beta, and so on. Which way is best differs from game to game, so ten of them and the untrained
    player meet each other. After each of five rounds the strength of all is estimated from all games so far, and the weakest leave.
 
+### Connections
+
+If the script uses groups of connected sites (the library modules `connection`, `enclosure` and `territory`, or `flood` itself), what is learned
+can also build on them. `players/src/general_groups.h` asks the script's own rules which sites touch, and works out three things:
+
+* **Groups and sides.** Which stones form a group, how large it is, and which sides of the board it touches. A pick is then also described
+  by the groups it joins or cuts, and a position by the groups that reach two sides or more, their number, and the sizes of the largest two.
+* **Safe links.** Two stones with two free sites between them, both of which join them (a bridge in Hex), count as linked: if the opponent takes one
+  of the sites, the other is still there. The same goes for a stone and a side.
+* **Distance.** How many more stones a player needs to join one side to another, where safe links cost nothing, and which sites are on such a shortest way.
+
+All this only describes the position. Whether a large group or a short distance is good or bad is learned from the games, as with everything else.
+Distances are left out in scripts that don't use sides, and all of it in scripts without groups and on boards of more than 400 sites.
+
+Groups take time to work out, and in some games they don't help. So two learners begin, one that sees connections and one that does not. They
+play a match after a quarter of the quick games, and the better one goes on. The output says how that went.
+
+Results of 40 games for each script against the players of the version without this, at 0.1 seconds a move and with the same training time for both (4 minutes; Hex 8):
+
+| Clearly better | Better, or a little | About the same |
+| --- | --- | --- |
+| Onyx 40-0, Hex 38-2, Havannah 37-3, Lines of Action 32-8 | Ayu 28-12, Unlur 27-13, Catchup 25-15 | Go 9x9 20-20, Bluestone 19-21, Y 18-22 |
+
+In Ayu, Unlur and Go the training chose to do without, so those three results only show how much two trainings differ. The board of Y in `games/` is small, and most openings
+decide the game. The dedicated `players/dedicated/hex.wasm` is still much stronger in Hex: it won 39 of 40 games.
+
 In long games such as chess only a few hundred games with some thought fit into 10 minutes, and that can make the value worse instead of better. So
 alpha-beta also takes part with the value from the quick games, and once with nothing but the worth of the pieces, which
 is worked out from the moves that each kind of piece has. If chance has a part in the moves of a game, alpha-beta stays out.

@@ -3,90 +3,38 @@
 ; Place one or two stones; the second may not touch the group of the first. A group scores the
 ; blue stones that it touches at the rim. A group that can no longer reach four of them is
 ; captured. The best group wins; if the best are equal, the second best decide, and so on.
-(module (pentagon n)                       ; five triangles around a centre, in rings
-  ; A site is (ring place). Ring r has 5r points, numbered clockwise from the top. The blue
-  ; stones are the ring outside the last one; each lies between two points of the rim.
-  (def points
-    (union (set (tuple 0 0))
-           (for (ring (range 1 (+ n 1))) (place (range (* 5 ring))) (tuple ring place))))
-  (def blue-sites (for (place (range (* 5 n))) (tuple (+ n 1) place)))
-  (def sites (union points blue-sites))
-  (def (point-at ring place)
-    (if (= ring 0) (tuple 0 0) (tuple ring (mod place (* 5 (min ring n))))))
-  (def (beside ring place)                 ; the neighbours in the same ring
-    (if (in? ring (set 0 (+ n 1)))
-        (set)
-        (set (point-at ring (+ place 1)) (point-at ring (- place 1)))))
-  (def (inward ring place)                 ; in the ring before
-    (let (triangle (quot place (max ring 1))) (offset (mod place (max ring 1)))
-         (here (+ (* triangle (- ring 1)) offset))
-      (cond ((= ring 0) (set))
-            ((= ring (+ n 1)) (set (point-at n place) (point-at n (+ place 1))))
-            ((= offset 0) (set (point-at (- ring 1) here)))
-            (true (set (point-at (- ring 1) here) (point-at (- ring 1) (- here 1)))))))
-  (def (outward ring place)                ; in the next ring
-    (let (triangle (quot place (max ring 1))) (offset (mod place (max ring 1)))
-         (here (+ (* triangle (+ ring 1)) offset))
-      (cond ((= ring 0) (for (i (range 5)) (tuple 1 i)))
-            ((= ring n) (set (point-at (+ n 1) place) (point-at (+ n 1) (- place 1))))
-            ((> ring n) (set))
-            ((= offset 0) (for (i (range -1 2)) (point-at (+ ring 1) (+ here i))))
-            (true (for (i (range 0 2)) (point-at (+ ring 1) (+ here i)))))))
-  (def (neighbours site)
-    (let (ring (nth site 0)) (place (nth site 1))
-      (union (beside ring place) (union (inward ring place) (outward ring place)))))
-  (def orth (range 6))                     ; the directions only count the neighbours
-  (def diag (set))
-  (def (step direction site)
-    (the (for (next (neighbours site))
-           (when (= direction (size (only (other (neighbours site)) (< other next)))) next))))
-  (def corner-directions                   ; for the IDE: where the corners of the pentagon are
-    (tuple (tuple 0 1) (tuple 0.951 0.309) (tuple 0.588 -0.809) (tuple -0.588 -0.809)
-           (tuple -0.951 0.309)))
-  (def (between a b part) (+ (* a (- 1 part)) (* b part)))
-  (def (position ring place axis)          ; axis 0 is x, axis 1 is y
-    (let (triangle (quot place (max ring 1)))
-      (* ring (between (nth (nth corner-directions (mod triangle 5)) axis)
-                       (nth (nth corner-directions (mod (+ triangle 1) 5)) axis)
-                       (* (mod place (max ring 1)) (nth parts-of-one ring))))))
-  (def parts-of-one (tuple 1 1 0.5 0.33333 0.25 0.2 0.16667 0.14286 0.125 0.11111))
-  (def (coordinate site axis)
-    (let (ring (nth site 0)) (place (nth site 1))
-      (if (<= ring n)
-          (position ring place axis)
-          (* (between (position n place axis) (position n (mod (+ place 1) (* 5 n)) axis) 0.5)
-             (+ 1 (* 0.9 (nth parts-of-one n)))))))
-  (def (outline site) (tuple (coordinate site 0) (coordinate site 1)))
-  (def edge-count 0)
-  (def (side i) (set)))
 (game bluestone
-  (def side-length 5)                      ; or 6, 7, 8, 9
+  (def side-length 5)                      ; or 6, 7, 8, 9: the blue stones along each side
   (def enough 4)
-  (use (pentagon side-length))
-  (use connection)                         ; gives flood, group, groups and regions
+  (board pentagonal (pentagon (+ side-length 1)))
+  (def points shape)
+  ; The blue stones stand on the next ring, without its corners. Each touches two points of the rim.
+  (def blue-sites
+    (let (ring (+ side-length 1))
+      (for (place (range (* 5 ring))) (when (!= (mod place ring) 0) (tuple ring place)))))
+  (change sites (union old blue-sites))
+  (def board-lines                         ; for the IDE: no lines between blue stones
+    (for (point points) (next (adj point)) (set point next)))
+  (use connection)                         ; gives flood, groups and regions
+  (use restrict-placement)                 ; the stones of a turn stay in different groups
+  (use (progressive 2))                    ; one stone in the first turn, then two
   (state (at (point sites)) (if (in? point blue-sites) :blue empty))
   (state (passes) 0)
-  (turn-state (first-stone) none)
 
   (def (blue-stones area) (meet (joined (point area) (adj point)) blue-sites))
   (def (open-to player) (minus points (stones (other player))))
   (def (lost? area) (< (size (blue-stones area)) enough))
-  (def (place-stone allowed)
-    (pick (point allowed)
+  (def place-stone
+    (pick (point empties)
       (do (put (at point) me)
           (clear (joined (area (regions (open-to opp)))
                    (when (lost? area) (meet area (stones opp)))))
           (require (not (lost? (flood point (open-to me)))))
-          (put (first-stone) point))))
-  (def second-places
-    (minus empties (joined (stone (group (first-stone))) (adj stone))))
-  (move
-    (if (= (first-stone) none)
-        (either (named :pass (put (passes) (+ (passes) 1)))
-                (do (place-stone empties)
-                    (put (passes) 0)
-                    (if (or (= ply 0) (null? (after (place-stone second-places)))) (do) (again))))
-        (either (place-stone second-places) (named :done))))
+          (put (passes) 0))))
+  (move (either place-stone
+                (if (null? (placed))       ; no stone yet in this turn
+                    (named :pass (put (passes) (+ (passes) 1)))
+                    (named :done))))
 
   (def (score player)                      ; the best group
     (fold (most 0) (stones-together (groups player)) (max most (size (blue-stones stones-together)))))

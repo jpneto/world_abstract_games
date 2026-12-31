@@ -1,0 +1,208 @@
+\chapter{Turns with several steps: Checkers and Dots and Boxes}\label{ch:checkers}
+
+A move in Checkers can be a chain of jumps, and in Dots and Boxes a good move earns another turn. This chapter is about turns that do not have a fixed length.
+
+\section{Men and kings}
+
+\ix{piece}\ix{kind}\ix{:man}Now stones are no longer enough: |(piece Black :man)| and |(piece Black :king)| have an owner and a kind. The starting position uses the dark squares of the first three rows on each side:
+
+\begin{excerpt}{games/movement/checkers.tbl}
+  (state (at (square sites))
+    (cond ((= (mod (+ (nth square 0) (nth square 1)) 2) 1) empty)  ; light squares
+          ((< (nth square 1) 3) (piece Black :man))
+          ((> (nth square 1) 4) (piece White :man))
+          (true empty)))
+\end{excerpt}
+
+|(stones me)|, |mine?| and |theirs?| go by owner and see men and kings alike. The directions depend on the kind:
+
+\begin{excerpt}{games/movement/checkers.tbl}
+  (def (ways square)                       ; kings go all ways, men forward
+    (if (= (kind (at square)) :king)
+        diag
+        (only (direction diag) (= (nth direction 1) forward))))
+\end{excerpt}
+
+\section{State that lasts one turn}
+
+\ix{turn-state}During a chain of jumps the same piece must continue, so we have to remember which one it is. That is state, but only for the length of a turn. |turn-state| is declared like |state| and goes back to its starting value by itself as soon as the turn passes to the other player:
+
+\begin{sketch}
+(turn-state (mover) none)        ; the piece that is moving, kept during a chain
+\end{sketch}
+
+One jump with the moving piece looks for a direction in which an enemy stands next to it with an empty square behind:
+
+\begin{excerpt}{games/movement/checkers.tbl}
+  (def jump                                ; one jump with the moving piece
+    (pick (direction (only (direction (ways (mover)))
+                       (and (theirs? (step direction (mover)))
+                            (empty? (walk (mover) direction 2)))))
+      (let (from (mover)) (to (walk from direction 2))
+        (do (shift from to)
+            (put (at (step direction from)) empty)     ; remove the jumped piece
+            (put (mover) to)))))
+\end{excerpt}
+
+|jump| is a definition that stands for an action. It is used like |place| or |pass|, and it needs no parameters because |(mover)| tells it where to start.
+
+\section{Repeating an action}
+
+\ix{repeat}\ix{exhaust}|(repeat action)| does an action zero or more times, as often as the player likes. In Checkers a chain must be finished, though. |(exhaust action)| repeats until the action is no longer possible, and does not accept stopping earlier:
+
+\begin{excerpt}{lib/prelude.tbl}
+(macro (exhaust a) (do (repeat a) (require (null? (after a)))))
+\end{excerpt}
+
+A capture picks a piece, makes one jump and then as many more as there are:
+
+\begin{excerpt}{games/movement/checkers.tbl}
+  (def capture                           ; jump, and go on until no jump is left
+    (pick (from (stones me)) (do (put (mover) from) jump (exhaust jump))))
+\end{excerpt}
+
+\board{checkers}{The only legal move for Black: three jumps with one piece, which ends on the far row and becomes a king. The other black man may not move, because capturing is compulsory.}
+
+\begin{evals}[checkers]
+(size (after move))
+=> 1
+\end{evals}
+
+\section{Forced captures}
+
+A quiet move, one step to an empty square, is allowed only when no capture is possible. That is |orelse| again, and the crowning comes after either of them:
+
+\begin{excerpt}{games/movement/checkers.tbl}
+  (def crown                     ; a man that ends on the far row becomes a king
+    (if (in? (mover) (side (if (= me Black) 0 2)))
+        (put (at (mover)) (piece me :king))
+        (do)))
+  (move (do (orelse capture quiet)  ; a quiet move only if nothing can be captured
+            crown))
+\end{excerpt}
+
+\ix{do}|if| works for actions as it does for values. An |if| in a move needs both branches, and |(do)|, which does nothing, is the one to use when there is nothing to do. |none| would make the move impossible instead.
+
+The rest of the game contains nothing new:
+
+\begin{script}
+(game checkers
+  (board square (rect 8 8))
+  (state (at (square sites))
+    (cond ((= (mod (+ (nth square 0) (nth square 1)) 2) 1) empty)
+          ((< (nth square 1) 3) (piece Black :man))
+          ((> (nth square 1) 4) (piece White :man))
+          (true empty)))
+  (turn-state (mover) none)
+  (def forward (if (= me Black) 1 -1))
+  (def (ways square)
+    (if (= (kind (at square)) :king)
+        diag
+        (only (direction diag) (= (nth direction 1) forward))))
+  (def jump
+    (pick (direction (only (direction (ways (mover)))
+                       (and (theirs? (step direction (mover)))
+                            (empty? (walk (mover) direction 2)))))
+      (let (from (mover)) (to (walk from direction 2))
+        (do (shift from to)
+            (put (at (step direction from)) empty)
+            (put (mover) to)))))
+  (def capture
+    (pick (from (stones me)) (do (put (mover) from) jump (exhaust jump))))
+  (def quiet
+    (pick (from (stones me))
+          (to (only (to (for (direction (ways from)) (step direction from))) (empty? to)))
+      (do (shift from to) (put (mover) to))))
+  (def crown
+    (if (in? (mover) (side (if (= me Black) 0 2)))
+        (put (at (mover)) (piece me :king))
+        (do)))
+  (move (do (orelse capture quiet) crown))
+  (end (when (stuck? opp) me)))
+\end{script}
+
+\section{Another turn: Dots and Boxes}
+
+\ix{again}In Dots and Boxes you draw a line between two dots. Whoever draws the fourth side of a box owns it and has another turn. Here the length of the turn is open, and each step should appear on the board before the next one is chosen. The action |(again)| says that the same player also takes the next turn.
+
+The board is a trick with coordinates. On a square board of odd size, sites with two even coordinates are dots, those with two odd ones are boxes, and the others are the lines between dots:
+
+\begin{script}
+(game dots-and-boxes
+  (def boxes-across 5)
+  (def boxes-up 5)
+  (board square (rect (+ (* 2 boxes-across) 1) (+ (* 2 boxes-up) 1)))
+  (def (odd-coordinates site) (+ (mod (nth site 0) 2) (mod (nth site 1) 2)))
+  (def dots (only (site sites) (= (odd-coordinates site) 0)))
+  (def lines-to-draw (only (site sites) (= (odd-coordinates site) 1)))
+  (def boxes (only (site sites) (= (odd-coordinates site) 2)))
+  (state (at (site (union lines-to-draw boxes))) empty)  ; who drew it, or owns it
+
+  (def free-lines (only (line lines-to-draw) (empty? line)))
+  (def (completed-by line)                 ; one box, two boxes or none
+    (only (box (meet (adj line) boxes))
+      (every (edge (adj box)) (not (empty? edge)))))
+  (move
+    (pick (line free-lines)
+      (do (put (at line) me)
+          (let (completed (completed-by line))
+            (if (null? completed)
+                (do)
+                (do (put (at box) me (box completed)) (again)))))))
+
+  (def (score player) (size (meet (stones player) boxes)))
+  (end (when (null? free-lines) (higher (score Black) (score White)))))
+\end{script}
+
+\boards{dots-before}{dots-after}{White draws the top of the box at the lower left, owns it, and moves again.}{dots}
+
+\ix{dots}The state |at| has values only for lines and boxes, not for the dots: the set in a |state| clause can be any set. Reading |at| for a site outside it gives |none|. The definition |dots| is a hint for the IDE, which then draws dots and lines instead of squares.
+
+\section{Counting turns}\label{sec:counting}
+
+\ix{turn-to}\ix{ply}\ix{turn-number}|(again)| is short for |(turn-to me)|. |(turn-to player)| names any player as the next one to move, whatever the usual order.
+
+A step after |(again)| counts as a turn of its own in most respects: |end| is checked, and the position is added to |past|. But the turn has not passed to anyone else, so each |turn-state| keeps its value. There are two ways to count:
+
+\begin{description}
+\item[\code{ply}] counts every step.
+\item[\code{turn-number}] goes up only when another player moves.
+\end{description}
+
+Both begin at 0. If Black plays one stone and then each player plays two in a turn, with |(again)| after the first of the two, then |ply| runs 0, 1, 2, 3, 4 while |turn-number| runs 0, 1, 1, 2, 2.
+
+\begin{shortscript}
+(game connect-six
+  (board square (rect 13 13))
+  (use lines)
+  (state (at (point sites)) empty)
+  (turn-state (first-done) false)
+  (move (do (place me empties)
+            (if (or (= turn-number 0) (first-done))
+                (do)
+                (do (put (first-done) true) (again)))))
+  (end (cond ((line? me 6) me)
+             ((null? empties) :draw))))
+\end{shortscript}
+
+\section{One long move or several short ones?}\label{sec:long}
+
+The two stones of the last game could also be written as one move, |(do (place me empties) (place me empties))|. The rules are the same, yet the list of moves is not: on an empty board of 169 points there are 169 choices for the first stone and 168 for the second, together 28,392 moves, and all of them are listed before anyone can click. With |(again)| there are 169, and then 168.
+
+As a rule of thumb:
+
+\begin{itemize}
+\item If a later step decides whether an earlier one was legal, as with the compulsory chains in Checkers, it must be one move.
+\item If each step is legal by itself, and there are many choices, use |(again)| with a |turn-state|.
+\end{itemize}
+
+\ix{turn}In a game with |(again)| or |turn-to|, the next player is not always |opp|. In |end|, the name |turn| stands for whoever moves next, so the general way to end a game when the next player is blocked is |(stuck? turn)|:
+
+\begin{clauses}
+(move (do (place me empties) (if (= ply 0) (again) (do))))
+(end (when (stuck? turn) me))
+\end{clauses}
+
+\begin{learned}
+Pieces with kinds; |turn-state|; definitions that stand for actions; |repeat| and |exhaust|; |if| in a move, and |(do)|; |again| and |turn-to|; |ply|, |turn-number| and |turn|; state over a set that is not the whole board.
+\end{learned}

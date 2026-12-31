@@ -1,0 +1,230 @@
+\chapter{Outbound: two sides with different tasks}\label{ch:outbound}
+
+\section{The rules}
+
+Outbound, by Alek Erickson, is a race between a king and a net. The king starts in the centre of a board of 19 by 19 and wants to reach the edge. The other side has stones on the edge and tries to shut it in.
+
+Nobody knows at first how many stones on the edge make a fair game, so the players find out themselves:
+
+\begin{itemize}
+\item \emph{Setup.} The players take turns to place one to three stones on empty cells of the edge. Instead of placing, a player may stop the setup by declaring that these stones are enough. This player gets the stones and makes the first move, and the other player gets the king.
+\item \emph{The side with the net} moves one stone in a straight line, in any of the eight directions, over empty cells and its own stones, to an empty cell. If a single enemy stone now stands between the moved stone and another stone of the net, it changes colour. The stone with the crown never does.
+\item \emph{The side with the king} lets its groups grow. Every group may grow once in a turn, by one stone placed beside it; at least one group must. A stone that touches several groups uses up the growth of all of them. Groups are connected orthogonally.
+\item The \emph{king} is the group that contains the crown. After the turn, the crown sits on the last stone that was added to the king.
+\item The king wins when it reaches the edge. It loses when it has no liberty, that is, no empty cell beside it.
+\end{itemize}
+
+This game has three things that the games before it did not have: roles that are given out during play, a turn of several stones with a rule that spans all of them, and a piece that wanders from stone to stone.
+
+\section{Players and roles}
+
+In the rules on paper the net is White and the king is Black, and the players only find out in the setup who is who. In Tabula, |Black| and |White| are the players themselves. They sit on their chairs from beginning to end, and when |end| says |White|, the person on that chair has won. So the colours stay with the players, and the \emph{roles} are what changes. One state holds them:
+
+\begin{excerpt}{docs/user-guide/games/outbound.tbl}
+  (state (at (cell sites)) (if (= cell centre) (piece :neutral :king) empty))
+  (state (runner) none)                    ; the player with the king, after the setup
+\end{excerpt}
+
+As long as |runner| is |none|, the game is in its setup. The king belongs to |:neutral| then, and the stones on the edge are |:stone|, which has no owner either. That is honest, because nobody knows yet whose they will be.
+
+Stopping the setup gives everything an owner:
+
+\begin{excerpt}{docs/user-guide/games/outbound.tbl}
+  (def stop
+    (do (require (and (null? (placed)) (some (cell rim) (= (at cell) :stone))))
+        (put (at cell) me (cell (only (c rim) (= (at c) :stone))))
+        (put (at centre) (piece opp :king))
+        (put (runner) opp)
+        (again)))
+\end{excerpt}
+
+All stones on the edge become mine and the king goes to my opponent. |(again)| is there because whoever stops also makes the first move. |rim| comes from the module |connection| and contains all cells of the edge.
+
+\boards{set}{set2}{The setup on a board of 7 by 7. Black set two stones and White one. Then Black stops: the stones turn black, and White will run with the king.}{outset}
+
+\begin{evals}[set2]
+(runner)
+=> White
+(stones Black)
+=> {(0 0) (3 6) (6 2)}
+(stones White)
+=> {(3 3)}
+\end{evals}
+
+Tumbleweed solved the change of sides in the same way: the pieces change owner, not the people.
+
+\section{One to three stones}
+
+Both the setup and the growing need to know what has been placed \emph{in this turn}. A |turn-state| forgets by itself when the turn passes (Section~\ref{sec:turn}), and its value here is a set:
+
+\begin{excerpt}{docs/user-guide/games/outbound.tbl}
+  (turn-state (placed) (set))              ; the stones placed in this turn
+\end{excerpt}
+
+\begin{excerpt}{docs/user-guide/games/outbound.tbl}
+  (def set-stone
+    (pick (cell (meet rim empties))
+      (do (put (at cell) :stone)
+          (put (placed) (union (placed) (set cell)))
+          (if (or (= (size (placed)) most-stones) (null? (meet rim empties)))
+              (do)
+              (again)))))
+\end{excerpt}
+
+Each stone is a move of its own, followed by |(again)|. After the third stone, or when the edge is full, there is no |(again)| and the turn passes. |(size (placed))| and |empties| already count the new stone, since both |put| forms stand before the |if|.
+
+A player who wants fewer stones needs a way to finish:
+
+\begin{excerpt}{docs/user-guide/games/outbound.tbl}
+  (def done (do (require (not (null? (placed)))) (named :done)))
+\end{excerpt}
+
+|:done| changes nothing, and because it does not say |(again)|, the turn passes. The |require| keeps it from being a pass. In |stop| the same test is the other way round: you may stop the setup only \emph{instead} of placing.
+
+\section{The net moves}
+
+A stone of the net runs over empty cells and over its own stones. |slide| stops at any stone, so we need a line that stops only at the enemy:
+
+\begin{excerpt}{docs/user-guide/games/outbound.tbl}
+  (def (line-from stone direction)         ; over empty cells and own stones
+    (close (here (set stone))
+      (let (next (step direction here))
+        (when (and (!= next none) (not (theirs? next))) (set next)))))
+\end{excerpt}
+
+|close| wants a set of cells to add. When there is nothing to add, |when| gives |none|, and |close| takes that as nothing. The line contains the stone itself and other stones; the move will use only the empty cells in it.
+
+\boards{out}{out2}{The stone on \code{(6 1)} moves to \code{(4 1)}. It now encloses one black stone to its left and one above it. Both turn white.}{outflip}
+
+\begin{evals}[out]
+(line-from (tuple 6 1) (tuple -1 0))
+=> {(4 1) (5 1) (6 1)}
+(flanked (tuple 4 1))
+=> {(3 1) (4 2)}
+\end{evals}
+
+A stone is flanked if it lies next to the new cell and a stone of mine lies right behind it:
+
+\begin{excerpt}{docs/user-guide/games/outbound.tbl}
+  (def (flanked cell)                      ; a plain stone: a crown is a piece
+    (for (direction (union orth diag))
+      (let (next (step direction cell))
+        (when (and (= (at next) opp) (mine? (step direction next))) next))))
+\end{excerpt}
+
+Note the two ways of asking about a stone. |(mine? cell)| asks for the owner and is true for a plain stone and for a |piece|. |(= (at next) opp)| asks for the exact value, a plain stone of the opponent. The stone with the crown is |(piece White :king)| or |(piece Black :king)|, which is not equal to |White| or |Black|. So the crown is safe without a rule that says so.
+
+\begin{excerpt}{docs/user-guide/games/outbound.tbl}
+  (def move-stone
+    (pick (from (stones me))
+          (to (meet empties (joined (d (union orth diag)) (line-from from d))))
+      (do (shift from to)
+          (put (at cell) me (cell (flanked to))))))
+\end{excerpt}
+
+|flanked| is asked after the |shift|. That matters: the stone has left |from|, so it cannot serve as its own partner on the other side. The flipped stones are written all at once, and |flanked| was worked out before the first of them, so a stone that has just turned does not turn others.
+
+\section{Every group grows once}
+
+This is the hardest rule of the game. After some stones have been placed, which cells are still allowed? A group has grown if one of its stones was placed in this turn. So take the stones placed, find their groups, and remove these from my stones. What remains is fresh, and the empty cells beside it are allowed:
+
+\begin{excerpt}{docs/user-guide/games/outbound.tbl}
+  (def growing-cells                       ; beside a group that has not grown
+    (let (fresh (minus (stones me) (joined (stone (placed)) (group stone))))
+      (meet empties (joined (stone fresh) (adj stone)))))
+\end{excerpt}
+
+\boards{grow}{grow2}{Black has the king and a second group, one stone on \code{(1 3)}. After the king has grown on the ringed cell, only the cells beside the other group remain (green).}{outgrow}
+
+\begin{evals}[grow]
+growing-cells
+=> {(0 3) (1 2) (1 4) (2 2) (2 3) (3 4)}
+\end{evals}
+
+\begin{evals}[grow2]
+(placed)
+=> {(3 4)}
+growing-cells
+=> {(0 3) (1 2) (1 4) (2 3)}
+\end{evals}
+
+The cell |(2 3)| touches both groups. It is still allowed, because the stone on |(1 3)| has not grown, and it would join the two. After that, |group| finds one large group with a placed stone in it, and nothing is fresh any more. The sentence ``uses up the growth of every group it touches'' does not appear in the script. It follows from working out the groups anew each time, instead of keeping a list of groups that have grown.
+
+\section{The crown wanders}
+
+\begin{excerpt}{docs/user-guide/games/outbound.tbl}
+  (def crown (the (only (cell sites) (= (kind (at cell)) :king))))
+  (def king (group crown))
+\end{excerpt}
+
+There is exactly one crown, so |the| may take it out of its set. The king is not a piece but the group around the crown. |group| goes by the owner, and so it passes from the |piece| to plain stones.
+
+The rule moves the crown at the end of the turn, to the last stone placed that belongs to the king. The script moves it at once, whenever a new stone belongs to the king:
+
+\begin{excerpt}{docs/user-guide/games/outbound.tbl}
+  (def grow
+    (pick (cell growing-cells)
+      (do (put (at cell) me)
+          (put (placed) (union (placed) (set cell)))
+          (if (in? cell king)
+              (do (put (at crown) me) (put (at cell) (piece me :king)))
+              (do))
+          (if (null? growing-cells) (do) (again)))))
+\end{excerpt}
+
+Is that the same? A stone that joins another group to the king is itself in the king, and gets the crown. A stone placed later beside a different group is not in the king, and leaves the crown alone. So when the turn ends, the crown is on the last stone of the king, as the rule says. The early move saves us from keeping the order of the stones, which a set does not know.
+
+The two |put| forms must come in this order. After |(put (at crown) me)| there is no crown on the board for a moment, which does no harm, because the next line does not ask for it.
+
+\begin{evals}[grow2]
+crown
+=> (3 4)
+king
+=> {(3 2) (3 3) (3 4)}
+\end{evals}
+
+At the end of |grow|, |(again)| is said only if some group can still grow. Otherwise the turn is over without a click on \menu{Done}.
+
+\section{One move clause for three phases}
+
+\begin{excerpt}{docs/user-guide/games/outbound.tbl}
+  (move
+    (cond ((= (runner) none) (either set-stone (named :stop stop) done))
+          ((= (runner) me) (either grow done))
+          (true (orelse move-stone pass))))
+\end{excerpt}
+
+The roles decide what a turn is. All three definitions speak of |me| and |opp|, never of Black and White, and work for either player. The pass at the end covers a net that is completely stuck. This hardly ever happens, but a position without a legal move and without a result would stop the game.
+
+\section{The end}
+
+\begin{excerpt}{docs/user-guide/games/outbound.tbl}
+  (end (when (!= (runner) none)
+         (cond ((some (cell king) (in? cell rim)) (runner))
+               ((not (some (cell king) (next (adj cell)) (empty? next)))
+                (other (runner)))))))
+\end{excerpt}
+
+Here |me| would be wrong. The king can lose its last liberty by a move of the net, and also by its own growth, when the new stone fills it. The result depends on the role and not on who has just moved, so |end| names |(runner)| or the |other| one.
+
+A king that has no liberty left in the middle of its turn loses at once, although other groups could still grow. The result is the same, for no later stone could reach it: it would have to be placed on an empty cell beside the king.
+
+\section{Something to try}
+
+A board of 13 makes a game of a few minutes. It needs one change:
+
+\begin{shortscript}[with=outbound-script]
+(game small-outbound
+  (use outbound)
+  (change board-side 13))
+\end{shortscript}
+
+Or let the crowned stone flip like any other. Then the king needs a new crown, and you will have to invent a rule.
+
+\section{The whole script}
+
+\wholegame{outbound}
+
+\begin{learned}
+Players are not roles: a state for who does what; neutral pieces that get an owner later; a |turn-state| whose value is a set; asking for the owner or for the exact value; working out groups anew instead of keeping a list; |end| by role instead of by |me|.
+\end{learned}

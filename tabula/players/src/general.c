@@ -434,10 +434,14 @@ static i32 choose_from(const Node *a, i32 i, State *S, V me, Env *env, Then *the
     #ifndef __wasm__
     Decision *d = recording && n > 1 ? decision(player_index(me), n) : 0;
     #endif
-    i32 who = player_index(me), before = previous_site(); u32 tag = pick_tag[pick_count] = a->index * 8 + i; f32 sum = 0; f32 mine[n];
-    if (n > 1) for (i32 k = 0; k < n; k++) { f32 x = POLICY * pick_score(who, tag, left[k], before); if (HABIT > 0) { const f32 *h = habit[habit_of(left[k], me)]; x += HABIT * (h[1] + 1) / (h[0] + 2); } sum += mine[k] = power_of_e(x); }
+    i32 who = player_index(me), before = previous_site(); u32 tag = pick_tag[pick_count] = a->index * 8 + i; f32 sum = 0, last_score; f32 mine[n];
+    if (n > 1) for (i32 k = 0; k < n; k++) { 
+      #ifndef __wasm__
+      if (d) { u32 part[PICK_PARTS]; Option *o = &options[d->first + k]; o->parts = parts_of_pick(tag, left[k], before, part); last_score = 0; for (i32 j = 0; j < o->parts; j++) last_score += pick_weight[who][o->part[j] = part[j]]; } else
+      #endif
+      last_score = pick_score(who, tag, left[k], before); f32 x = POLICY * last_score; if (HABIT > 0) { const f32 *h = habit[habit_of(left[k], me)]; x += HABIT * (h[1] + 1) / (h[0] + 2); } sum += mine[k] = power_of_e(x); }
     #ifndef __wasm__
-    if (d) for (i32 k = 0; k < n; k++) { Option *o = &options[d->first + k]; o->parts = parts_of_pick(tag, left[k], before, o->part); o->chance = mine[k] / sum; }
+    if (d) for (i32 k = 0; k < n; k++) options[d->first + k].chance = mine[k] / sum;
     i32 nth[n]; for (i32 k = 0; k < n; k++) nth[k] = k;
     #endif
     while (n && !trouble) {

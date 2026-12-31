@@ -48,9 +48,9 @@ for path in paths:
                 print(json.dumps([n, seed, i, len(ms), text(t), ' '.join(sorted(text(k) + '=' + text(v) for f in s.f for k, v in s.f[f].items())), text(r), g.next(s, me), None if i else [text(c) for c in drawn]]))
                 S = g.commit(s); me = S.turn; i += 1
 `;
-  const cap = { posit: 20, connections: 40, onyx: 12, 'virus-wars': 20, locus: 6, 'tower-of-power': 5, gyges: 20, chase: 25, chikara: 32, guerilla: 40, palanquee: 6, gomoku: 30, pente: 12, 'lines-of-action': 40, epaminondas: 5, emergo: 50, chess: 14, court: 40, fanorona: 60, seega: 40, halma: 40, bashni: 60, dameo: 60, tanbo: 8, quax: 12, connect6: 12, nex: 3, iqishiqi: 20, oust: 25, product: 20, symple: 20, 'murus-gallicus': 40, ayu: 6, linage: 8, asli: 14, 'advanced-slither': 14, akimbo: 12, scaffold: 10, 'root-bound': 14, meridians: 16, sunspot: 16, bitesize: 30, lielow: 30, mimic: 40, sentinel: 40, spora: 16, 'cul-de-sac': 10, tumbleweed: 12, trike: 40, mattock: 16, cubeo: 24, blooms: 12, rampart: 12, catchup: 12, veletas: 14, cannon: 20, nonaga: 14, urbino: 7, 'ponte-del-diavolo': 8, twixt: 6, abalone: 30, focus: 40, irensei: 6, 'gomoku-ninuki': 12, oware: 60, dvonn: 60, gipf: 14, yinsh: 24, zertz: 16, quarto: 14, 'blokus-duo': 5, shogi: 12, triskelion: 30, triad: 24, 'yavalath-3': 40, chess960: 12, strands: 40,
+  const cap = { 'capturing-hex': 8, 'progressive-gomoku': 16, 'pair-gomoku': 24, 'distant-hex': 30, 'atomic-chess': 12, 'tired-lines-of-action': 20, 'patient-hex': 24, 'whimsical-gomoku': 24, 'late-pie-gomoku': 24, accumulation: 30, agros: 24, outbound: 12, xiangqi: 12, hnefatafl: 16, 'dablot-prejjesne': 40, konane: 60, awithlaknannai: 60, 'fox-and-geese': 60, posit: 20, connections: 40, onyx: 12, 'virus-wars': 20, locus: 6, 'tower-of-power': 5, gyges: 20, chase: 25, chikara: 32, guerilla: 40, palanquee: 6, gomoku: 30, pente: 12, 'lines-of-action': 40, epaminondas: 5, emergo: 50, chess: 14, court: 40, fanorona: 60, seega: 40, halma: 40, bashni: 60, dameo: 60, tanbo: 8, quax: 12, connect6: 12, nex: 3, iqishiqi: 20, oust: 25, product: 20, symple: 20, 'murus-gallicus': 40, ayu: 6, linage: 8, asli: 14, 'advanced-slither': 14, akimbo: 12, scaffold: 10, 'root-bound': 14, meridians: 16, sunspot: 16, bitesize: 30, lielow: 30, mimic: 40, sentinel: 40, spora: 16, 'cul-de-sac': 10, tumbleweed: 12, trike: 40, mattock: 16, cubeo: 24, blooms: 12, rampart: 12, catchup: 12, veletas: 14, cannon: 20, nonaga: 14, urbino: 7, 'ponte-del-diavolo': 8, twixt: 6, abalone: 30, focus: 40, irensei: 6, 'gomoku-ninuki': 12, oware: 60, dvonn: 60, gipf: 14, yinsh: 24, zertz: 16, quarto: 14, 'blokus-duo': 5, shogi: 12, triskelion: 30, triad: 24, 'yavalath-3': 40, chess960: 12, strands: 40,
     'kings-valley': 40, gorgon: 20, enso: 20, thrall: 20, tzaar: 10, 'church-in-town': 24, tide: 10, unlur: 12, atoll: 10, glaisher: 20, duplohex: 10, adere: 20, lynx: 12, volo: 6, quintus: 10, akron: 14, seekeh: 8, 'make-muster': 16, crosscontrol: 2, 'po-go': 14, 'shape-chess': 6,
-    margo: 14, carnac: 10, fendo: 5, bluestone: 8, 'natal-seas': 8, wunchunk: 10, terrana: 3, 'boom-and-zoom': 30, pilare: 20, abande: 16, tak: 14, volterra: 12, 'dots-and-boxes': 60, amazons: 6, 'go-9': 25, 'hex-11': 60, towers: 30, octagons: 30, bricks: 30, triangles: 30, hexhex: 30 };
+    margo: 14, carnac: 10, fendo: 5, bluestone: 8, 'odd-y': 40, 'cairo-corridor': 24, 'natal-seas': 8, wunchunk: 10, terrana: 3, 'boom-and-zoom': 30, pilare: 20, abande: 16, tak: 14, volterra: 12, 'dots-and-boxes': 60, amazons: 6, 'go-9': 25, 'hex-11': 60, towers: 30, octagons: 30, bricks: 30, triangles: 30, hexhex: 30 };
   const only = process.argv.slice(3), jobs = [...library, ...examples].filter(([n]) => !only.length || only.includes(n)).map(([, f]) => f);
   const want = execFileSync('python3', ['-c', py, root], { input: JSON.stringify([jobs, cap]), maxBuffer: 1e9, env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } }).toString().trim().split('\n').map(l => JSON.parse(l));
   const games = {}; let same = 0, wrong = 0;
@@ -67,7 +67,7 @@ if (on('ui')) { // clicks
   { // moves as text, for computer players: a game that is written down and said again must be the same game
     const { moveTexts } = require(root + '/engine/player.js'); let bad = [], twice = 0;
     for (const n of Object.keys(files)) {
-      const s = new T.Session(files[n], libs, n); for (let i = 0; i < 6 && s.random(); i++) if (i === 3) { const names = s.named(); twice += [...names.keys()].some(k => k.includes(' #')); if ([...moveTexts(T, s.g.moves(s.now.S, s.now.me)).keys()].join('\n') !== [...names.keys()].join('\n')) bad.push(n + ' names'); }
+      const s = new T.Session(files[n], libs, n); for (let i = 0; i < 6 && s.random(); i++) if (i === 3 && s.now.result === null) { const names = s.named(); twice += [...names.keys()].some(k => k.includes(' #')); if ([...moveTexts(T, s.g.moves(s.now.S, s.now.me)).keys()].join('\n') !== [...names.keys()].join('\n')) bad.push(n + ' names'); }
       const { draw, moves } = s.record(), c = new T.Session(files[n], libs, n); if (draw) { c.drawn = s.drawn; c.line[0] = { ...s.line[0] }; c.reset(); }
       if (!moves.every(m => c.say(m)) || c.record().moves.join() !== moves.join() || !T.eq(c.now.S, s.now.S)) bad.push(n);
     }
@@ -311,6 +311,27 @@ if (on('rules')) { // the larger games: known counts, scripted games and hand-ma
     check('lielow: without a king you lose', [late('lielow', [...stacks, [[0, 7], B, 7]], B, ['0,7', '7,7']).now.result, late('lielow', [[[1, 1], 'Black :king', 2], ...stacks.slice(1)], B, ['1,1', 'off-the-board']).now.result], [B, W]);
     check('lielow: only a stack that can reach the border leaves', late('lielow', stacks, B, ['2,2']).view().opts.length, 0); }
 
+  { const share = (a, b) => { const p = c => c.poly.map(([x, y]) => [c.x + x, c.y + y]); return p(a).filter(([x, y]) => p(b).some(([u, v]) => Math.hypot(x - u, y - v) < 1e-6)).length > 1; };
+    const s = new T.Session(files['cairo-corridor'], libs, 'cairo-corridor'), { cells } = s.geo, v = e => T.text(s.g.value(e));
+    check('cairo: neighbours are the cells whose drawings share an edge', cells.filter((c, i) => cells.some((d, j) => i !== j && share(c, d) !== c.adj.includes(j))).length, 0);
+    check('cairo: how many neighbours, and the length of the sides', [v('(for (k (range 6)) (tuple k (size (only (s sites) (= (size (adj s)) k)))))'), v('(for (i (range 4)) (size (side i)))')], ['{(0 0) (1 0) (2 4) (3 8) (4 20) (5 40)}', '{9}']);
+    const edge = i => { const c = i % 2 ? cells.map(c => c.x) : cells.map(c => c.y), low = i > 1, far = low ? Math.min(...c) : Math.max(...c); return cells.filter((_, j) => Math.abs(c[j] - far) < .75).map(c => c.label).sort().join(' '); };
+    check('cairo: the sides are top, right, bottom and left', [0, 1, 2, 3].filter(i => [...s.g.value(`(side ${i})`).s].map(x => x.a.join()).sort().join(' ') !== edge(i)), []);
+    let wrong = 0, ties = 0; for (let n = 0; n < 40; n++) {      // whole games against the rules written with the drawing alone
+      const g = new T.Session(files['cairo-corridor'], libs, 'cairo-corridor'), rims = [0, 1, 2, 3].map(i => new Set(edge(i).split(' ').map(k => cells.findIndex(c => c.label === k))));
+      const way = free => { for (const a of free) { const seen = new Set([a]); for (const x of seen) cells.forEach((c, j) => { if (free.has(j) && !seen.has(j) && nb[x].includes(j)) seen.add(j); }); if (rims.every(r => [...seen].some(x => r.has(x)))) return seen; } return null; }, nb = cells.map((c, i) => cells.map((d, j) => i !== j && share(c, d) ? j : -1).filter(j => j >= 0));
+      const free = () => new Set(g.view().cells.flatMap((c, i) => c.main.length ? [] : [i])), left = () => { const w = way(free()); return w && [...w].some(x => way(new Set([...w].filter(y => y !== x)))); };
+      if (n < 3) for (;;) { const over = !left(); if (over !== (g.now.result !== null)) { wrong++; break; } if (over || !g.random()) break; } else while (g.now.result === null && g.random());
+      const w = way(free()), by = g.now.by, points = p => g.view().cells.filter((c, i) => c.main.length && c.main[0].p === p && nb[i].some(j => w.has(j))).length, b = points(B), h = points(W); ties += b === h;
+      if (left() || g.now.result !== (b > h ? B : h > b ? W : by === B ? W : B)) wrong++;
+    }
+    check('cairo corridor: the end and the winner of 40 random games', [wrong, ties > 0], [0, true]);
+    const book = [['0,2,1 0,4,1 1,0,1 1,2,1 1,3,1 2,1,0 2,2,1 2,3,1 2,5,0 3,0,0 3,2,0 3,3,1 4,0,0 4,1,1 4,2,1 4,3,1 4,4,1 5,0,1 5,3,0', '0,1,1 0,2,0 0,3,1 1,2,0 1,4,1 2,0,1 2,1,1 3,0,1 3,1,1 3,3,0 3,4,1 3,5,1 4,2,0 4,3,0 4,5,1 5,0,0 5,1,1 5,5,1'], ['0,2,0 0,3,1 0,4,1 1,1,0 1,2,1 2,1,1 2,4,0 3,2,1 3,3,1 4,0,0 4,1,0 4,2,1 4,3,1 5,2,0 5,4,0 5,4,1', '0,2,1 0,5,0 0,5,1 1,0,1 1,5,1 2,0,0 2,0,1 2,2,1 2,3,1 2,4,1 3,2,0 3,3,0 3,5,1 4,4,0 5,1,0 5,2,1'], ['0,0,0 0,2,0 1,1,0 1,1,1 1,3,0 1,4,0 2,3,0 2,4,1 2,5,0 3,0,1 3,5,1 4,0,1 4,3,0 5,1,1 5,2,1', '0,3,0 1,0,0 1,0,1 1,2,0 2,1,0 2,2,1 2,4,0 2,5,1 3,2,0 3,3,1 4,1,0 4,2,1 4,4,0 4,5,0 5,0,0 5,2,0']];      // the three examples of the rulebook, seen in a mirror; its red is White here
+    check('cairo corridor: the examples of the rulebook', book.map(([b, w]) => { const { g, now } = late('cairo-corridor', [...cs(B, ...b.split(' ')), ...cs(W, ...w.split(' '))], B); return ['(score Black)', '(score White)', 'finished?'].map(e => g.value(e, now.S, B)); }), [[14, 11, true], [14, 13, true], [14, 15, false]]);
+    const o = (cells, me, ...c) => late('odd-y', cells, me, c).now.result, line = (r, a, b) => Array.from({ length: b - a }, (_, i) => `${r},${(a + i + r * 5) % (r * 5)}`);
+    check('odd-y: three sides in a row are not enough; a corner more makes four', [o(cs(B, ...line(6, 1, 12)), B, '6,12'), o(cs(B, ...line(6, 1, 13)), B, '6,0'), o(cs(W, ...line(6, 7, 18)), W, '6,18')], [null, B, null]);
+    check('odd-y: the second player may take the first stone', whole(session(files['odd-y'], 'odd-y', ['2,1', 'swap'])), ['2,1 w']); }
+
   { const lv = cells => cells.map(([k, p]) => [[...k, 0], p]), m = (cells, me, ...c) => late('mimic', lv(cells), me, c), far = [...cs(B, '9,1'), ...cs(W, '8,6')];
     { const s = m([...far, ...cs(B, '4,4'), ...cs(W, '4,7')], B, '4,4', '5,5'); check('mimic: the enemy copies the move, turned round', [at(s, '5,5'), at(s, '3,6'), at(s, '4,7')], ['B', 'W', '']); }
     { const s = m([...far, ...cs(B, '4,4'), ...cs(W, '4,6')], B, '4,4', '4,5'); check('mimic: it may land on top', at(s, '4,5'), 'BW'); for (const k of ['8,6', '8,7']) s.choose(s.geo.cells.findIndex(c => c.label === k)); check('mimic: a covered piece cannot move', next(s), ['9,1']); }
@@ -427,7 +448,7 @@ if (on('rules')) { // the larger games: known counts, scripted games and hand-ma
   { const want = { abalone: 52, focus: 68, irensei: 361, 'gomoku-ninuki': 1 }, count = n => { const g = make(n); return new Set(g.moves(g.start(), g.starts).map(([, s]) => T.stateKey(s))).size; }; check('first moves of Abalone, Focus, Irensei and Gomoku-Ninuki', Object.fromEntries(Object.keys(want).map(n => [n, count(n)])), want); }
   { const push = (blacks, whites, ...c) => { const s = late('abalone', cs(B, ...blacks).concat(cs(W, ...whites, '-4,4')), B, c); return s; };
     check('abalone: three push two, two do not push two', [has(push(['-1,0', '0,0', '1,0'], ['2,0', '3,0'], '-1,0'), '2,0'), has(push(['0,0', '1,0'], ['2,0', '3,0'], '0,0'), '2,0')], [[true], [false]]);
-    { const s = push(['0,0', '1,0', '2,0'], ['3,0', '4,0'], '0,0', '3,0'); check('abalone: the last one falls off', [whole(s), st(s, 'ejected')], [['-4,4 w', '1,0 b', '2,0 b', '3,0 b', '4,0 w'], [1, 0]]); }
+    { const s = push(['0,0', '1,0', '2,0'], ['3,0', '4,0'], '0,0', '3,0'); check('abalone: the last one falls off', [whole(s), st(s, 'captured')], [['-4,4 w', '1,0 b', '2,0 b', '3,0 b', '4,0 w'], [1, 0]]); }
     { const s = push(['0,0', '1,0', '2,0'], [], '0,0', '2,0', '2,1'); check('abalone: three marbles sideways', whole(s), ['-4,4 w', '0,1 b', '1,1 b', '2,1 b']); }
     check('abalone: your own marble blocks a push', has(push(['0,0', '1,0', '3,0'], ['2,0'], '0,0'), '2,0'), [false]); }
   { const s = session(files.focus, 'focus', ['2,1', '2,0']); check('focus: White may not mirror the first move', [has((s.choose(s.geo.cells.findIndex(c => c.label === '5,6')), s), '5,7', '4,6'), s.now.me], [[false, true], W]); }
@@ -528,6 +549,20 @@ if (on('rules')) { // the larger games: known counts, scripted games and hand-ma
     const r = session(files.chess960, 'chess960', []), first = r.S0; r.random(); r.random(); r.go(0); const kept = r.now.S === first; r.random(); r.redraw(); check('restart keeps the setup, a new setup starts again', [kept, r.S0 !== first, r.ply, r.line.length, r.info().random, session(files.chess, 'chess', []).info().random], [true, true, 0, 1, true, false]);
     const q = session(files.strands, 'strands', []), num = i => q.now.S.v.number[i], open = () => [...q.offer().sites].map(num); const o = open(); q.choose([...q.offer().sites][0]); const w = q.now.me; q.choose([...q.offer().sites].find(i => num(i) === 4)); const f = open();
     check('strands: Black covers a 2, then up to that many of one number', [o.every(n => n === 2), w, f.every(n => n === 4) && f.length > 1, q.view().opts.map(x => x.label), q.now.me], [true, 'White', true, ['done'], 'White']); }
+  { // six old games; whole games were compared with João's pages when they were added
+    const cs = (v, ...l) => l.map(c => [c.split(',').map(Number), v]), after = (...a) => { const s = late(...a); return s.now.result; }, can = (s, from) => { s.think(); return s.moves.filter(m => s.geo.cells[m.tok[0]].label === from).map(m => m.tok.slice(1).map(t => s.geo.cells[t].label).join('>')).sort(); };
+    const fox = late('fox-and-geese', [...cs(B, '3,3'), ...cs(W, '3,4', '4,4', '0,2', '6,4', '1,2')], B);
+    check('fox and geese: jumps may go on, or stop', can(fox, '3,3').filter(m => m.startsWith('3,5')), ['3,5', '3,5>5,3']);
+    check('fox and geese: a fox that cannot move has lost', after('fox-and-geese', [...cs(B, '3,6'), ...cs(W, '2,6', '4,6', '3,5', '2,5', '4,5', '2,4', '3,4', '4,3')], W, ['4,3', '4,4']), W);
+    check('awithlaknannai: capturing is compulsory and goes on', (s => [can(s, '10,0'), can(s, '2,0')])(late('awithlaknannai', [...cs(B, '10,0', '2,0'), ...cs(W, '12,0', '15,1', '16,0', '20,-1')], B)), [['14,0>18,0'], []]);
+    check('konane: several jumps, but in one direction', can(late('konane', [...cs(B, '0,0', '9,9'), ...cs(W, '1,0', '3,0', '2,1')], B), '0,0'), ['2,0', '4,0']);
+    const king = (...at) => [[at, 'White :king']];
+    check('hnefatafl: two warriors catch the king, but not next to his throne', [after('hnefatafl', [...king(2, 5), ...cs(B, '1,5', '3,8')], B, ['3,8', '3,5']), after('hnefatafl', [...king(4, 5), ...cs(B, '4,4', '4,8', '0,0')], B, ['4,8', '4,6'])], [B, null]);
+    check('hnefatafl: a corner is an escape', after('hnefatafl', [...king(0, 5), ...cs(B, '5,8')], W, ['0,5', '0,0']), W);
+    const kings = [[[4, 0], 'Black :king'], [[3, 9], 'White :king']];
+    check('xiangqi: a cannon takes over exactly one piece', can(late('xiangqi', [...kings, [[0, 0], 'Black :cannon'], [[0, 3], 'Black :pawn'], [[0, 6], 'White :pawn'], [[0, 8], 'White :rook']], B), '0,0'), ['0,1', '0,2', '0,6', '1,0', '2,0', '3,0']);
+    check('xiangqi: a king may not step in front of the other', can(late('xiangqi', kings, B), '4,0'), ['4,1', '5,0']);
+  }
 }
 if (on('reference')) { // every example in the reference runs; --write stores the results that the page shows
   const file = root + '/docs/reference.txt', lines = get(file).split('\n'), out = []; let n = 0, wrong = 0;

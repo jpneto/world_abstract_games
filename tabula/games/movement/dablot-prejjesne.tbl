@@ -1,0 +1,80 @@
+; Dablot Prejjesne
+;
+; A Sami game from Lapland. Each side has a leader (the king), an heir (the prince) and 28
+; soldiers (the plain stones). Move one step along a line, or jump over an enemy to the empty
+; point behind it and take it. A piece never takes one of a higher rank. Captures are optional,
+; and a piece may go on capturing. Whoever cannot move loses.
+
+; Two grids of points, one in the middle of the squares of the other. Both numbers of a point
+; are even, or both are odd. Only the even points have straight lines, two units long.
+(module (double-grid columns rows)
+  (def shape
+    (for (x (range (- (* 2 columns) 1))) (y (range (- (* 2 rows) 1)))
+      (when (= (mod x 2) (mod y 2)) (tuple x y))))
+  (def sites shape)
+  (def straight (set (tuple 0 2) (tuple 2 0) (tuple 0 -2) (tuple -2 0)))
+  (def slanted (set (tuple 1 1) (tuple 1 -1) (tuple -1 -1) (tuple -1 1)))
+  (def orth (union straight slanted))
+  (def diag (set))
+  (def (step direction site)
+    (let (to (+ site direction))
+      (when (and (in? to sites)
+                 (or (in? direction slanted) (= (mod (nth site 0) 2) 0)))
+        to)))
+  (def edge-count 4)
+  (def (side i)
+    (only (site sites)
+      (cond ((= i 0) (= (nth site 1) (* 2 (- rows 1))))
+            ((= i 1) (= (nth site 0) (* 2 (- columns 1))))
+            ((= i 2) (= (nth site 1) 0))
+            (true    (= (nth site 0) 0)))))
+  (def (outline site)                      ; for the IDE: where it draws a point
+    (tuple (* 0.8 (nth site 0)) (* 0.8 (nth site 1)))))
+
+(game dablot-prejjesne
+  (use (double-grid 6 7))
+  (use repetition)                         ; gives earlier-times
+  (use (quiet-limit 100))                  ; a draw after 50 moves by each player without a capture
+  (state (at (point sites))
+    (let (row (nth point 1))
+      (cond ((< row 5) Black)
+            ((> row 7) White)
+            ((= point (tuple 10 6)) (piece Black :king))     ; at the right end of the middle row
+            ((= point (tuple 9 5)) (piece Black :prince))
+            ((= point (tuple 0 6)) (piece White :king))
+            ((= point (tuple 1 7)) (piece White :prince))
+            (true empty))))
+  (turn-state (jumper) none)               ; the piece that captures in this turn
+
+  (def (rank site)
+    (cond ((= (kind (at site)) :king) 2) ((= (kind (at site)) :prince) 1) (true 0)))
+
+  (def step-move
+    (pick (from (stones me)) (to (only (next (adj from)) (empty? next)))
+      (shift from to)))
+
+  (def (ways-to-jump from)
+    (only (way orth)
+      (let (enemy (walk from way 1))
+        (and (theirs? enemy)
+             (empty? (walk from way 2))
+             (<= (rank enemy) (rank from))))))
+  (def (landings from)
+    (for (way (ways-to-jump from)) (walk from way 2)))
+  (def (jump from)
+    (pick (to (landings from))
+      (let (taken (the (for (way (ways-to-jump from))
+                         (when (= (walk from way 2) to) (step way from)))))
+        (do (shift from to)
+            (put (at taken) empty)
+            (put (jumper) to)))))
+  (def capture
+    (do (pick (from (stones me)) (jump from))
+        (repeat (jump (jumper)))))         ; going on is allowed, not compulsory
+
+  (move (either capture step-move))
+  (def (only-king? player) (= (stones player) (pieces player :king)))
+  (end (cond ((null? (stones opp)) me)
+             ((and (only-king? me) (only-king? opp)) :draw)
+             ((stuck? opp) me)
+             ((>= earlier-times 2) :draw))))                 ; the third time

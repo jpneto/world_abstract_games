@@ -1,0 +1,45 @@
+; Bluestone
+;
+; Place one or two stones; the second may not touch the group of the first. A group scores the
+; blue stones that it touches at the rim. A group that can no longer reach four of them is
+; captured. The best group wins; if the best are equal, the second best decide, and so on.
+(game bluestone
+  (def side-length 5)                      ; or 6, 7, 8, 9: the blue stones along each side
+  (def enough 4)
+  (board pentagonal (pentagon (+ side-length 1)))
+  (def points shape)
+  ; The blue stones stand on the next ring, without its corners. Each touches two points of the rim.
+  (def blue-sites
+    (let (ring (+ side-length 1))
+      (for (place (range (* 5 ring))) (when (!= (mod place ring) 0) (tuple ring place)))))
+  (change sites (union old blue-sites))
+  (def board-lines                         ; for the IDE: no lines between blue stones
+    (for (point points) (next (adj point)) (set point next)))
+  (use connection)                         ; gives flood, groups and regions
+  (use restrict-placement)                 ; the stones of a turn stay in different groups
+  (use (progressive 2))                    ; one stone in the first turn, then two
+  (state (at (point sites)) (if (in? point blue-sites) :blue empty))
+  (state (passes) 0)
+
+  (def (blue-stones area) (meet (joined (point area) (adj point)) blue-sites))
+  (def (open-to player) (minus points (stones (other player))))
+  (def (lost? area) (< (size (blue-stones area)) enough))
+  (def place-stone
+    (pick (point empties)
+      (do (put (at point) me)
+          (clear (joined (area (regions (open-to opp)))
+                   (when (lost? area) (meet area (stones opp)))))
+          (require (not (lost? (flood point (open-to me)))))
+          (put (passes) 0))))
+  (move (either place-stone
+                (if (null? (placed))       ; no stone yet in this turn
+                    (named :pass (put (passes) (+ (passes) 1)))
+                    (named :done))))
+
+  (def (score player)                      ; the best group
+    (fold (most 0) (stones-together (groups player)) (max most (size (blue-stones stones-together)))))
+  (def (scoring-groups player)
+    (only (stones-together (groups player)) (not (null? (blue-stones stones-together)))))
+  (end (when (or (= (passes) 2) (null? empties))
+         (leaders (player players) (stones-together (scoring-groups player))
+           (size (blue-stones stones-together))))))

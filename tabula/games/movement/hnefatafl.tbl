@@ -1,0 +1,64 @@
+; Hnefatafl
+;
+; The Viking game. White's king wants to escape to a corner, and Black's warriors try to catch
+; him. All pieces move like a rook. Only the king may enter or cross the throne in the centre
+; and the corners. Enclose an enemy between two of your pieces to take it: the throne and the
+; corners help both sides. A piece shut in on all four sides is taken too, and near his throne
+; that is the only way to catch the king.
+(game hnefatafl
+  (def board-size 11)
+  (def last-index (- board-size 1))
+  (board square (rect board-size board-size))
+  (use repetition)                         ; gives earlier-times
+  (def middle (quot board-size 2))
+  (def throne (tuple middle middle))
+  (def havens                              ; the corners
+    (set (tuple 0 0) (tuple 0 last-index) (tuple last-index 0) (tuple last-index last-index)))
+  (def special (union havens (set throne)))
+  (def (cell-colour cell) (if (in? cell special) :red none))           ; for the IDE
+
+  ; --- the start is the same from all four sides: how far a cell is from the two middle lines
+  (def (distance a b) (max (- a b) (- b a)))
+  (state (at (cell sites))
+    (let (x (distance (nth cell 0) middle)) (y (distance (nth cell 1) middle))
+      (let (far (max x y)) (near (min x y))
+        (cond ((= far 0) (piece White :king))
+              ((<= (+ far near) 2) White)
+              ((and (= far 5) (<= near 2)) Black)
+              ((and (= far 4) (= near 0)) Black)
+              (true empty)))))
+  (state (turns) 0)
+
+  ; --- moving
+  (def (king? cell) (= (kind (at cell)) :king))
+  (def (path from way)
+    (close (here (set from))
+      (only (next (set (step way here)))
+        (and (empty? next) (or (king? from) (not (in? next special)))))))
+  (def (targets from) (minus (joined (way orth) (path from way)) (set from)))
+
+  ; --- capturing. Only the player who moves captures, and only next to the piece that moved.
+  (def (helps? cell) (or (mine? cell) (in? cell special)))
+  (def (near-throne? cell) (in? cell (union (set throne) (adj throne))))
+  (def (shut-in? cell)                     ; on each side a piece of mine, a special cell or the edge
+    (every (next (adj cell)) (helps? next)))
+  (def (taken-from to)
+    (only (enemy (only (next (adj to)) (theirs? next)))
+      (or (shut-in? enemy)
+          (let (behind (step (- enemy to) enemy))
+            (cond ((not (king? enemy)) (helps? behind))
+                  ((near-throne? enemy) false)
+                  (true (or (mine? behind) (in? behind havens))))))))
+
+  (move
+    (pick (from (stones me)) (to (targets from))
+      (do (shift from to)
+          (clear (taken-from to))
+          (put (turns) (+ (turns) 1)))))
+  (def king-place (pieces White :king))    ; a set, empty when he is caught
+  (end (cond ((null? king-place) Black)
+             ((not (null? (meet king-place havens))) White)
+             ((null? (stones Black)) White)
+             ((stuck? opp) :draw)
+             ((>= earlier-times 2) :draw)                    ; the third time
+             ((>= (turns) 400) :draw))))

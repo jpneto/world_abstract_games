@@ -1,0 +1,349 @@
+\chapter{Rows and captures: Gomoku and Pente}\label{ch:lines}
+
+Tic-tac-toe borrowed |line?| from a module. In this chapter we write it ourselves, which introduces directions, and then build a game with captures on top.
+
+\section{Your own definitions}
+
+\ix{def}Gomoku is five in a row on a board of 15 by 15. The size appears twice, so it deserves a name:
+
+\begin{clauses}
+(def board-size 15)
+(board square (rect board-size board-size))
+\end{clauses}
+
+|def| names a value, a formula or an action. With parameters it is written like the call it defines:
+
+\begin{clauses}
+(def (own-neighbours site) (meet (adj site) (stones me)))
+\end{clauses}
+
+Definitions can come in any order and can use each other, but a definition cannot use itself, directly or through others. Recursion is replaced by |for|, |fold| and |close|, which always go through a set. Names of the library, such as |empties|, and built-in names, such as |size|, cannot be defined again; if you try, the message is ``size is defined twice''.
+
+\section{Directions and steps}
+
+\ix{orth}\ix{diag}\ix{step}\ix{north}\ix{south}\ix{east}\ix{west}\ix{adj}A \term{direction} is a value that the board understands. On the square tiling it is a tuple such as |(tuple 1 0)|, one column to the right. The set |orth| holds the directions across an edge and |diag| those across a corner. Four of them also have names: |north|, |south|, |east| and |west|.
+
+\board{directions}{The four directions of \code{orth} and the four of \code{diag}.}
+
+|(step direction site)| gives the next site that way, or |none| beyond the edge. |(adj site)| is the set of neighbours across an edge, that is, one step in every direction of |orth|.
+
+\begin{evals}[row]
+(step north (tuple 0 0))
+=> (0 1)
+(step south (tuple 0 0))
+=> none
+orth
+=> {(-1 0) (0 -1) (0 1) (1 0)}
+(adj (tuple 0 0))
+=> {(0 1) (1 0)}
+(size (union orth diag))
+=> 8
+\end{evals}
+
+\ix{walk}|(walk site direction count)| takes several steps:
+
+\begin{evals}[row]
+(walk (tuple 1 2) east 3)
+=> (4 2)
+(walk (tuple 1 2) east 9)
+=> none
+\end{evals}
+
+\section{Five in a row, step by step}\label{sec:five}
+
+A player wins with five stones side by side, in a row, a column or a diagonal. How does one say that in Tabula? We cannot walk over the board with a counter, because there are no variables that change. Instead we ask a question that is easy, and build the larger one from it.
+
+\subsection*{The easy question: does a row start here?}
+
+Take one site, one direction and a number. Do that many stones of mine lie side by side, beginning at this site and going in this direction?
+
+\begin{clauses}
+(def (row-from? site direction count)
+  (every (i (range count))
+    (mine? (walk site direction i))))
+\end{clauses}
+
+Read it from the inside to the outside.
+
+\begin{enumerate}
+\item |(walk site direction i)| is the site that is |i| steps away.
+\item |(mine? ...)| asks whether a stone of mine is there.
+\item |(range count)| is the set of the numbers from 0 to |count| \(-\) 1. For a |count| of 5 these are 0, 1, 2, 3 and 4.
+\item |(every (i (range count)) ...)| says yes only if the answer is yes for each of these numbers.
+\end{enumerate}
+
+In words: \emph{for every number \(i\) from 0 to 4, the site \(i\) steps away holds a stone of mine}. The letter |i| is only a name for ``one of these numbers''. The question mark at the end of |row-from?| has no effect. It is a custom for definitions that answer yes or no.
+
+The count begins with 0 because the first stone belongs to the row. Zero steps from a site is the site itself:
+
+\begin{evals}[five]
+(walk (tuple 1 2) east 0)
+=> (1 2)
+(range 5)
+=> {0 1 2 3 4}
+\end{evals}
+
+\board{row}{\code{row-from?} looks from the marked stone to the east. There are four black stones, so a row of 4 starts here but not a row of 5.}
+
+Let us follow |(row-from? (tuple 1 2) east 5)| for Black in Figure~\ref{fig:row}. These are the five questions that |every| asks:
+
+\begin{center}
+\small
+\begin{tabular}{@{}cll@{}}
+\toprule
+\code{i} & \code{(walk (tuple 1 2) east i)} & \code{(mine? ...)}\\
+\midrule
+0 & \code{(1 2)} & \code{true}\\
+1 & \code{(2 2)} & \code{true}\\
+2 & \code{(3 2)} & \code{true}\\
+3 & \code{(4 2)} & \code{true}\\
+4 & \code{(5 2)} & \code{false}, the point is empty\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+One answer is no, so |every| says no. If we ask for four stones, the last line is not asked, and the answer is yes:
+
+\begin{evals}[five]
+(row-from? (tuple 1 2) east 4)
+=> true
+(row-from? (tuple 1 2) east 5)
+=> false
+(row-from? (tuple 2 2) east 4)
+=> false
+\end{evals}
+
+The last example shows that the row must \emph{start} at the site. From the second stone there are only three to the east.
+
+What if the row would leave the board? Then |walk| gives |none|. There is no stone of mine on |none|, so |mine?| says no and |every| fails. No test for the edge is needed.
+
+\subsection*{The larger question: is there a row anywhere?}
+
+We do not know where a row might start, or in which direction it runs. So we try all possibilities. A row of mine must start at one of my stones, and there are eight directions:
+
+\begin{clauses}
+(def (row-from? site direction count)
+  (every (i (range count))
+    (mine? (walk site direction i))))
+(def (five? player)
+  (as player
+    (some (site (stones me)) (direction (union orth diag))
+      (row-from? site direction 5))))
+\end{clauses}
+
+Again from the inside:
+
+\begin{enumerate}
+\item |(row-from? site direction 5)| is the question above, for one stone and one direction.
+\item |(some (site (stones me)) (direction (union orth diag)) ...)| tries it for each of my stones together with each of the eight directions. It says yes as soon as one pair gives yes.
+\item |(as player ...)| says whose stones are meant.
+\end{enumerate}
+
+|some| with two names works like one loop inside another. For the four black stones of the figure there are \(4\times 8=32\) pairs to try. None of them gives a row of five:
+
+\begin{evals}[five]
+(size (stones Black))
+=> 4
+(five? Black)
+=> false
+\end{evals}
+
+When Black adds a stone on \code{(5 2)}, the pair of \code{(1 2)} and |east| succeeds, and so does \code{(5 2)} with |west|. Every row is found twice, once from each end. This does no harm, since |some| wants only one:
+
+\begin{evals}[five2]
+(row-from? (tuple 1 2) east 5)
+=> true
+(row-from? (tuple 5 2) west 5)
+=> true
+(five? Black)
+=> true
+\end{evals}
+
+Note how the two definitions share the work. The row needs |every|, because all five stones must be there. The search needs |some|, because one row is enough. ``There is a place from which all are mine'' is the pattern of many rules about lines and shapes.
+
+\subsection*{What \texorpdfstring{\code{as}}{as} does}
+
+\ix{as}The words |me|, |opp|, |mine?| and |(stones me)| always refer to one player, normally the one whose turn it is. |(as player value)| works out a value as if that player were to move. So |(five? White)| looks at the white stones, although |row-from?| says |mine?|, and it does so without a parameter for the player in |row-from?|:
+
+\begin{evals}[five]
+(stones me)
+=> {(1 2) (2 2) (3 2) (4 2)}
+(as White (stones me))
+=> {(2 1) (3 0) (4 3)}
+\end{evals}
+
+In Gomoku we only ever ask |(five? me)|, so the rules would work without |as|. With it, |five?| can answer for either player.
+
+\subsection*{The whole game}
+
+\begin{shortscript}
+(game my-gomoku
+  (def board-size 15)
+  (def (row-from? site direction count)    ; do count stones of mine start here?
+    (every (i (range count))
+      (mine? (walk site direction i))))
+  (def (five? player)                      ; from any stone, in any direction
+    (as player
+      (some (site (stones me)) (direction (union orth diag))
+        (row-from? site direction 5))))
+  (board square (rect board-size board-size))
+  (state (at (point sites)) empty)
+  (move (place me empties))
+  (end (cond ((five? me) me)
+             ((null? empties) :draw))))
+\end{shortscript}
+
+The other clauses are those of Tic-tac-toe on a larger board. |end| is worked out after each move, and |me| is then the player who has just placed a stone. Only that player can have made a new row, so |(five? me)| is the only question needed. If there is no row and no empty point is left, the game is a draw. Otherwise |cond| finds nothing that holds, and the game goes on.
+
+A row of six contains a row of five, so |five?| says yes to it, too. That is the rule of free-style Gomoku. The next section shows how to ask for exactly five.
+
+The state is written |(at (point sites))| instead of |(square sites)|. The name makes no difference to the rules, but the IDE takes the word |point| as a hint and draws the board as a grid with stones on the intersections.
+
+\section{The lines module}
+
+\ix{line?}\ix{lines}The library module |lines| contains the same idea in one definition. |s| is a stone, |d| a direction and |i| a number of steps. Instead of |as| and |mine?| it compares the owner of each stone with the player |p|:
+
+\begin{excerpt}{lib/modules.tbl}
+(module (lines (dirs (union orth diag)))
+  (def (line? p n)
+    (some (s (stones p))
+      (some (d dirs)
+        (every (i (range n)) (= (owner (at (walk s d i))) p)))))
+\end{excerpt}
+
+|(dirs (union orth diag))| is a parameter with a value to use if you give none. |(use (lines orth))| only counts horizontal and vertical rows. So Gomoku becomes:
+
+\begin{shortscript}
+(game gomoku
+  (def board-size 15)
+  (board square (rect board-size board-size))
+  (use lines)
+  (state (at (point sites)) empty)
+  (move (place me empties))
+  (end (cond ((line? me 5) me)
+             ((null? empties) :draw))))
+\end{shortscript}
+
+|line?| asks for \emph{at least} that many. If a longer row should not count, use |row|\ix{row}, which gives the whole unbroken row of a player through a site, in both directions, and |axes|\ix{axes}, which has one of each two opposite directions:
+
+\begin{evals}[row]
+(row (tuple 2 2) east Black)
+=> {(1 2) (2 2) (3 2) (4 2)}
+(size axes)
+=> 4
+(size (row (tuple 5 2) east Black))
+=> 5
+\end{evals}
+
+The site you name always counts as if it belonged to the player, even when it is empty. So the last answer says: a black stone on \code{(5 2)} would make a row of five. That lets a rule judge a move before it is played. This version of the game wins with exactly five:
+
+\begin{shortscript}
+(game exact-gomoku
+  (board square (rect 15 15))
+  (use lines)
+  (state (at (point sites)) empty)
+  (def (exactly-five? site)
+    (some (direction axes) (= (size (row site direction me)) 5)))
+  (move (place me empties))
+  (end (cond ((some (site (stones me)) (exactly-five? site)) me)
+             ((null? empties) :draw))))
+\end{shortscript}
+
+\section{Pente: doing two things in one move}
+
+Pente adds captures to five in a row. If you enclose exactly two enemy stones between two of yours, in any direction, they are removed. Five captured pairs also win. White begins, in the centre.
+
+The game must remember how many stones each player has captured. That is more state, this time with one value per player instead of one per site:
+
+\begin{clauses}
+(state (captured (player players)) 0)
+(end (cond ((>= (captured me) 10) me)))
+\end{clauses}
+
+\ix{players}|players| is the tuple of players, |(Black White)|. |(captured me)| reads a value just as |(at site)| does.
+
+Which stones would a stone on |point| capture? Look in one direction first:
+
+\begin{excerpt}{docs/user-guide/games/pente.tbl}
+  (def (trapped-pair point direction)
+    (let (near (walk point direction 1))
+         (far (walk point direction 2))
+         (closing (walk point direction 3))
+      (if (and (theirs? near) (theirs? far) (mine? closing))
+          (set near far)
+          (set))))
+  (def (trapped point)
+    (joined (direction (union orth diag)) (trapped-pair point direction)))
+\end{excerpt}
+
+|trapped| unites the pairs of all eight directions. In Figure~\ref{fig:pente} the marked point encloses one pair above it. The single white stone on its left is not a pair, so it is safe.
+
+\begin{evals}[pente]
+(trapped (tuple 3 2))
+=> {(3 3) (3 4)}
+\end{evals}
+
+\boards{pente-before}{pente-after}{Black plays on the marked point and captures the pair above it. The single stone to the left stays.}{pente}
+
+\ix{pick}\ix{do}\ix{put}\ix{clear}So far |place| did the whole move. It is itself a definition, made from two actions of the language:
+
+\begin{excerpt}{lib/prelude.tbl}
+(def (place v S) (pick (s S) (put (at s) v)))
+\end{excerpt}
+
+|(pick (s S) action)| lets the player choose a member of the set |S|, calls it |s|, and goes on with the action. |(put (at s) v)| changes one piece of state. When more has to happen after the choice, write the |pick| yourself and join several actions with |do|:
+
+\begin{excerpt}{docs/user-guide/games/pente.tbl}
+  (move (pick (point (if (= ply 0) (set centre) empties))
+          (let (taken (trapped point))
+            (do (put (at point) me)
+                (clear taken)
+                (put (captured me) (+ (captured me) (size taken)))))))
+\end{excerpt}
+
+|do| performs its actions one after another, each on the result of the one before. |(clear taken)| empties a set of sites. |let| works around actions as it does around values.
+
+There is one trap here, and |let| avoids it. |taken| is worked out \emph{before} the stones are removed. Had we written |(size (trapped point))| in the last line, after |clear|, it would have looked at a board on which the pair is already gone, and counted 0.
+
+\ix{ply}The set to pick from can be any expression. |ply| counts the moves played so far, starting with 0, so the first move has only the centre to choose.
+
+Here is the whole game:
+
+\begin{script}
+(game pente
+  (def board-size 19)
+  (def middle (quot board-size 2))
+  (def centre (tuple middle middle))
+  (first White)
+  (board square (rect board-size board-size))
+  (use lines)
+  (state (at (point sites)) empty)
+  (state (captured (player players)) 0)
+
+  (def (trapped-pair point direction)
+    (let (near (walk point direction 1))
+         (far (walk point direction 2))
+         (closing (walk point direction 3))
+      (if (and (theirs? near) (theirs? far) (mine? closing))
+          (set near far)
+          (set))))
+  (def (trapped point)
+    (joined (direction (union orth diag)) (trapped-pair point direction)))
+
+  (move (pick (point (if (= ply 0) (set centre) empties))
+          (let (taken (trapped point))
+            (do (put (at point) me)
+                (clear taken)
+                (put (captured me) (+ (captured me) (size taken)))))))
+  (end (cond ((line? me 5) me)
+             ((>= (captured me) 10) me)      ; ten stones are five pairs
+             ((null? empties) :draw))))
+\end{script}
+
+State that does not belong to a site, such as |captured|, is listed below the board during play.
+
+The Pente in the menu of the IDE is shorter. It plays the same game, but takes the captures and the second way to win from the library (Section~\ref{sec:selfmutators}).
+
+\begin{learned}
+|def| with and without parameters; directions, |step|, |walk|, |adj|, |orth|, |diag|; |as|; the module |lines| with |line?|, |row| and |axes|; state per player; the actions |pick|, |put|, |do| and |clear|; |ply|.
+\end{learned}

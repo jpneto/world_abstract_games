@@ -36,6 +36,63 @@
   (def (step d s)
     (let (t (if (= (nth s 2) 0) (+ s d) (- s d))) (when (in? t sites) t))))
 
+(module pentagonal                       ; five triangles around a centre, in rings, for (pentagon n)
+  ; A site is (ring place). Ring r has 5r places, numbered clockwise from the top.
+  (def sites shape)
+  (def (side i) (edge i))
+  (def (point-at ring place) (tuple ring (if (= ring 0) 0 (mod place (* 5 ring)))))
+  (def (neighbours s)
+    (let (ring (nth s 0)) (place (nth s 1)) (r (max ring 1))
+         (triangle (quot place r)) (offset (mod place r))
+         (in (- place triangle)) (out (+ place triangle))     ; the same offset, one ring in or out
+      (if (= ring 0)
+          (for (i (range 5)) (tuple 1 i))
+          (union (set (point-at ring (- place 1)) (point-at ring (+ place 1))
+                      (point-at (+ ring 1) out) (point-at (+ ring 1) (+ out 1))
+                      (point-at (- ring 1) in))
+                 (set (if (= offset 0) (point-at (+ ring 1) (- out 1)) (point-at (- ring 1) (- in 1))))))))
+  (def orth (range 6))                   ; the directions only count the neighbours
+  (def diag (set))
+  (def (step d s)
+    (the (for (t (neighbours s))
+           (when (and (in? t sites) (= d (size (only (u (neighbours s)) (< u t))))) t))))
+  (def corner-points                     ; for the IDE: the corners of ring 1
+    (tuple (tuple 0 1) (tuple 0.951 0.309) (tuple 0.588 -0.809) (tuple -0.588 -0.809)
+           (tuple -0.951 0.309)))
+  (def (outline s)
+    (let (ring (nth s 0)) (triangle (quot (nth s 1) (max ring 1))) (offset (mod (nth s 1) (max ring 1)))
+         (a (nth corner-points triangle)) (b (nth corner-points (mod (+ triangle 1) 5)))
+      (tuple (+ (* (- ring offset) (nth a 0)) (* offset (nth b 0)))
+             (+ (* (- ring offset) (nth a 1)) (* offset (nth b 1)))))))
+
+(module cairo                            ; pentagons in pairs, each pair a square: for (rect w h)
+  ; A site is (x y half). If x + y is even, half 0 is on the left and half 1 on the right;
+  ; if it is odd, half 0 is below and half 1 above.
+  (def (halves cells) (for (s cells) (k (range 2)) (tuple (nth s 0) (nth s 1) k)))
+  (def sites (halves shape))
+  (def (upright? s) (= (mod (+ (nth s 0) (nth s 1)) 2) 0))
+  (def (outward s)                       ; from the other half of the square to this one
+    (let (way (- (* 2 (nth s 2)) 1)) (if (upright? s) (tuple way 0) (tuple 0 way))))
+  (def (side i)                          ; without the halves that lie behind the other half
+    (let (away (nth (tuple (tuple 0 -1) (tuple -1 0) (tuple 0 1) (tuple 1 0)) i))
+      (only (s (halves (edge i))) (!= (outward s) away))))
+  (def orth (range 5))
+  (def diag (set))
+  (def (step d s)
+    (let (here (tuple (nth s 0) (nth s 1)))
+         (along (if (upright? s) (tuple 0 1) (tuple 1 0)))
+         (next (cond ((= d 0) here) ((< d 3) (+ here (outward s)))
+                     ((= d 3) (+ here along)) (true (- here along))))
+         (half (cond ((= d 0) (- 1 (nth s 2))) ((< d 3) (- d 1)) ((= d 3) 0) (true 1)))
+         (t (tuple (nth next 0) (nth next 1) half))
+      (when (in? t sites) t)))
+  (def (corner s along out)              ; for the IDE: a corner of the cell, seen from its square
+    (let (way (- (* 2 (nth s 2)) 1)) (far (+ 0.5 (* way out)))
+         (x (if (upright? s) far along)) (y (if (upright? s) along far))
+      (tuple (* 1.33 (+ (nth s 0) x)) (* 1.33 (+ (nth s 1) y)))))
+  (def (outline s)
+    (tuple (corner s 0.289 0) (corner s 0 0.5) (corner s 0.5 0.789) (corner s 1 0.5) (corner s 0.711 0))))
+
 ; --- shapes
 (module (rect w h)                       ; also the rhombus, on a hex tiling
   (def shape (for (x (range w)) (y (range h)) (tuple x y)))
@@ -81,6 +138,14 @@
     (only (s shape) (cond ((= i 0) (= (nth s 0) r))       ((= i 1) (= (z s) r))
                           ((= i 2) (= (nth s 1) r))       ((= i 3) (= (nth s 0) (- 0 r)))
                           ((= i 4) (= (z s) (- 0 r)))     (true    (= (nth s 1) (- 0 r)))))))
+
+(module (pentagon n)                     ; on the pentagonal tiling: n points on each side
+  (def shape (for (ring (range n)) (place (range (max 1 (* 5 ring)))) (tuple ring place)))
+  (def edge-count 5)
+  (def (edge i)
+    (let (last (- n 1))
+      (if (= last 0) shape
+        (for (k (range n)) (tuple last (mod (+ (* i last) k) (* 5 last))))))))
 
 (module (long-hexagon ends n)            ; two opposite sides of length ends, the other four of length n
   (def z-max (+ ends (* 2 n) -3))

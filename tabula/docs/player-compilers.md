@@ -284,6 +284,7 @@ For strength, play at least 100 games for each comparison, with both players beg
 | `players/src/general_search.h` | the search that plays many games (Monte Carlo tree search), and the functions of the API |
 | `players/src/general_deep.h` | the other search, alpha-beta; the training chooses one of the two for each game |
 | `players/src/general_learned.h` | what was learned: which weights belong to a pick and to a position |
+| `players/src/general_groups.h` | connected groups, safe links and distances between sides, as more patterns for what is learned |
 | `players/src/general_compiled.h` | the helpers that compiled code calls (`h_...`), and `attach()`, which puts the compiled functions into the trees |
 | `compiler/src/tabulac.c` | writes a WebAssembly function for every definition (`value()`, `truth()`), then the file (`compile_player()`), and `main` |
 | `compiler/src/train.h` | plays the game against itself and keeps what helps |

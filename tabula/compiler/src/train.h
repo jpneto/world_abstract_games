@@ -18,7 +18,7 @@ static void *shared_memory(size_t bytes) {
   void *p = calloc(1, bytes); if (!p) stop_now("there is not enough memory", 0); return p;
   #endif
 }
-typedef struct { f64 games, turns, finished, drawn, wins, loss, seen, all, chances; } Tally;
+typedef struct { f64 games, turns, finished, drawn, wins, loss, seen, all, chances, points, played; } Tally;
 static Tally *tally;                             // one for each process
 static f32 pick_rate = .05f, MEMORY = .97f; static i32 longest_game = 600;
 
@@ -88,6 +88,7 @@ static void start_pulling(f32 seen) { if (!site_seen) site_seen = shared_memory(
 static void pull_all(i32 turn, f32 g, f32 rate) { // the weights of the position last looked at
   pull(turn + 1, g, rate); for (i32 i = 0; i < site_count; i++) { pull(look_full[i] * 0x1b873593 + i, g, rate); pull(around(i) + turn * 0x3c6ef372, g, rate); pull(look[i] * 0x7fb5d329 + 7, g, rate); }
   for (i32 i = 0; i < counters; i++) pull(look_counters[i][0] * 1009 + look_counters[i][1] + 0x10000000, g, rate);
+  if (has_groups) { u32 part[GROUP_PARTS]; i32 n = parts_of_groups(turn, part); for (i32 i = 0; i < n; i++) pull(part[i], g, rate); }
 }
 static void teach_value(const State *S, f32 target, Tally *t) { i32 turn = player_index(S->turn); look_at(S); f32 g = target - squash(ahead(turn)); t->loss += g * g; t->seen++; pull_all(turn, g, weight_scale); }
 static i32 segment;                              // if games hardly ever end: learn after so many turns already, from the progress until then
@@ -124,18 +125,21 @@ static i32 quick_game(Tally *t, i32 learn) {
 }
 
 // ---------------------------------------------------------------- matches with the whole search
-enum { SETTINGS = 7 }; typedef struct { f32 v[SETTINGS]; const char *name; i32 of; } Style;      // of: which learned value it uses: 0: that of the quick games, 1: that of the games with some thought, 2: none, only the pieces
+enum { SETTINGS = 7 }; typedef struct { f32 v[SETTINGS]; const char *name; i32 of, trial; } Style;      // of: which learned value it uses: 0: that of the quick games, 1: that of the games with some thought, 2: none, only the pieces
 static const Style UNTRAINED = { { 0, 0, 0, 0, 1000 }, "untrained" };
 static f32 *values[2], steep_of[2] = { 1, 1 }, learned_pieces;
-static void use(const Style *s) { for (i32 i = 0; i < SETTINGS; i++) *learned_setting[i] = s->v[i]; if (values[1]) { site_weight = values[s->of % 2]; STEEP = s->of == 2 ? 0 : steep_of[s->of]; PIECES = s->of == 2 ? .2f : learned_pieces; } }
+// Two learners that compete for a while: one sees groups and distances (general_groups.h), the other does not.
+typedef struct { f32 *pick[2], *site, *seen; i32 groups; } Learner; static Learner learner[2];
+static void take_over(const Learner *l) { pick_weight[0] = l->pick[0]; pick_weight[1] = l->pick[1]; site_weight = l->site; site_seen = l->seen; has_groups = l->groups; }
+static void use(const Style *s) { if (s->trial) take_over(&learner[s->trial - 1]); for (i32 i = 0; i < SETTINGS; i++) *learned_setting[i] = s->v[i]; if (values[1]) { site_weight = values[s->of % 2]; STEEP = s->of == 2 ? 0 : steep_of[s->of]; PIECES = s->of == 2 ? .2f : learned_pieces; } }
 typedef struct { f32 learned, pieces, result; } Sample; enum { SAMPLES = 100000 };
 enum { LONGEST_MATCH = 240 }; static Sample *samples; static i32 sample_count;                             // of this process, if wanted: positions of these games
 static f32 match_game(const Style *a, const Style *b, f64 ms, i32 k) {       // the share of a; in odd games b begins
-  static f32 (*own[2])[2]; for (i32 i = 0; i < 2; i++) { if (!own[i]) own[i] = malloc(8 * HABITS); memset(own[i], 0, 8 * HABITS); } f32 (*kept_habit)[2] = habit; Mark m = mark(); seed_rng(k / 2 * 7919 + 17); State *S = deal(0); i32 last = -1; set_reward(v_draw); static char text[4000]; i32 first_sample = sample_count, n = 0;
+  static f32 (*own[2])[2]; for (i32 i = 0; i < 2; i++) { if (!own[i]) own[i] = malloc(8 * HABITS); memset(own[i], 0, 8 * HABITS); } f32 (*kept_habit)[2] = habit; Mark m = mark(); seed_rng(k / 2 * 7919u + 17); State *S = deal(0); i32 last = -1; set_reward(v_draw); static char text[4000]; i32 first_sample = sample_count, n = 0;
   for (; n < LONGEST_MATCH && !trouble; n++) {
     V me = S->turn, r; State *T; i32 mine = (player_index(me) + k) % 2 == 0;
     if (samples && n > 3 && sample_count < SAMPLES - 1) { look_at(S); weigh(S); samples[sample_count++] = (Sample){ ahead(player_index(me)), pieces[0] - pieces[1], 0 }; }
-    if (n < 2) { use(&UNTRAINED); T = random_move(S, me); if (!T) break; last = pick_count ? site_of(picks[pick_count - 1]) : -1; if (n == 1) seed_rng(k * 104729 + 5); }
+    if (n < 2) { use(&UNTRAINED); T = random_move(S, me); if (!T) break; last = pick_count ? site_of(picks[pick_count - 1]) : -1; if (n == 1) seed_rng(k * 104729u + 5); }
     else {
       use(mine ? a : b); habit = own[mine]; Mark before = mark(); position = S; last_of_request = last; Child *c = think(now(), ms); if (!c || trouble) break; Text w = { text, text + sizeof text - 1 }; Move move = { 0, c->pick, c->picks, c->nth }; write_move(&w, &move); *w.at = 0; back_to(before);
       out_of_time = 1e300; T = named_move(S, me, text); if (!T) { fail("a move was lost"); break; } last = named_last;
@@ -166,10 +170,11 @@ static void wait_for_all(void) {
 }
 static f64 began, learning_time, usual_length; static f32 value_rate = .017f; static f32 *all_weights[17], *mean[17]; static i32 weight_count[17], tables, averaged;
 static void average(void) { averaged++; for (i32 i = 0; i < tables; i++) for (i32 k = 0; k < weight_count[i]; k++) mean[i][k] += (all_weights[i][k] - mean[i][k]) / averaged; }
+static f32 part_from, part_to = 1;                // which part of the quick games this is: the steps become smaller and smaller
 static void learn(i32 me) {
   seed_rng(me * 77 + 5); f32 r = pick_rate, w = weight_scale; f64 next = began + learning_time / 2; Tally *t = &tally[me];
   while (now() < deadline) {
-    f64 part = (now() - began) / learning_time; pick_rate = r * (f32)(1 - .9 * part); weight_scale = w * (f32)(1 - .9 * part); quick_game(t, 1);
+    f64 part = part_from + (part_to - part_from) * (now() - began) / learning_time; pick_rate = r * (f32)(1 - .9 * part); weight_scale = w * (f32)(1 - .9 * part); quick_game(t, 1);
     if (processes == 1 && now() > next) { average(); next += learning_time / 100; }
     if ((i32)t->games % 20 == 0) { segment = t->finished < t->games / 2 ? 80 : 0; judge_draws = t->drawn > t->finished / 2; if (t->games > 1000) { t->games *= .5; t->finished *= .5; t->drawn *= .5; } }
   }
@@ -251,11 +256,25 @@ static void learn_deep(i32 me) {
   }
   deep_most = 0;
 }
+static Style trial_of(i32 k, i32 deep_) { return deep_ ? (Style){ { 0, 0, 0, 0, 1000, 0, 1 }, "", 0, k + 1 } : (Style){ { 1, 2, 1, 3, 1000 }, "", 0, k + 1 }; }
+static void compete_eyes(i32 me) { i32 done_ = 0; while (now() < deadline || !done_) { done_ = 1; i32 k = take_pair(); Style a = trial_of(0, k & 1), b = trial_of(1, k & 1); for (i32 j = 0; j < 2; j++) { f32 x = match_game(&a, &b, think_time, 2 * (k + 700000) + j); tally[me].points += x; tally[me].played++; } } }
+static void choose_eyes(void) {           // does it help to see groups? Two learners begin, one with it and one without, and play each other. The better one goes on
+  f64 all = learning_time; part_from = 0; part_to = .25f; naming = 1; { Mark m = mark(); State *S = deal(0); for (i32 i = 0; i < 200; i++) { look_at(S); State *T = random_move(S, S->turn); if (!T || trouble || result_of(T, S->turn)) break; S = commit(T, S->turn); } trouble = 0; back_to(m); } naming = 0;
+  for (i32 k = 0; k < 2; k++) {
+    if (k) { for (i32 i = 0; i < 2; i++) pick_weight[i] = shared_memory(4 * PICK_WEIGHTS); site_weight = shared_memory(4 * SITE_WEIGHTS); site_seen = 0; start_pulling(1); has_groups = 0; } learner[k] = (Learner){ { pick_weight[0], pick_weight[1] }, site_weight, site_seen, has_groups };
+    for (i32 i = 0; i < 2; i++) all_weights[i] = pick_weight[i]; all_weights[2] = site_weight; averaged = 0; for (i32 i = 0; i < tables; i++) memset(mean[i], 0, 4 * weight_count[i]); learning_time = all * .14; f32 r = pick_rate, w = weight_scale; teach_all(learn); pick_rate = r; weight_scale = w;
+    for (i32 i = 0; i < processes; i++) tally[i].finished = tally[i].drawn = tally[i].games = 0;
+  }
+  STEEP = .5f; PIECES = 0; think_time = 40; next_pair = shared_memory(4); deadline = now() + all * .16; everywhere(compete_eyes); wait_for_all(); f64 n = 0, x = 0; for (i32 i = 0; i < processes; i++) { n += tally[i].played; x += tally[i].points; tally[i].played = tally[i].points = 0; }
+  i32 best = x < n * .45; take_over(&learner[best]); want_groups = has_groups; for (i32 i = 0; i < 2; i++) all_weights[i] = pick_weight[i]; all_weights[2] = site_weight; averaged = 0; for (i32 i = 0; i < tables; i++) memset(mean[i], 0, 4 * weight_count[i]);
+  printf("  seeing which stones are connected%s wins %.0f%% of %.0f games: %s\n", sides ? ", and the distance between sides," : "", 100 * x / n, n, best ? "the player does without" : "the player gets it"); part_to = 1; learning_time = all;
+}
 static void learn_quickly(f64 minutes) {         // the first part: quick games
   learning_time = minutes * 60000; tables = averaged = 0; notes = 0; find_neighbors(); ready = mark(); out_of_time = 1e300; POLICY = 1;
   for (i32 i = 0; i < player_count; i++) { pick_weight[i] = all_weights[tables] = shared_memory(4 * PICK_WEIGHTS); weight_count[tables++] = PICK_WEIGHTS; } site_weight = all_weights[tables] = shared_memory(4 * SITE_WEIGHTS); weight_count[tables++] = SITE_WEIGHTS;
-  for (i32 i = 0; i < tables; i++) mean[i] = calloc(4, weight_count[i]); weight_scale = value_rate; start_pulling(1); tally = shared_memory(sizeof(Tally) * processes);
-  teach_all(learn);
+  weight_scale = value_rate; site_seen = 0; start_pulling(1); tally = shared_memory(sizeof(Tally) * processes); for (i32 i = 0; i < tables; i++) mean[i] = calloc(4, weight_count[i]);
+  if (has_groups && player_count == 2) { choose_eyes(); part_from = .25f; learning_time *= .56; }
+  teach_all(learn); part_from = 0;
   f64 recent = 0, turns = 0, done = 0; played_games = 0; for (i32 i = 0; i < processes; i++) { recent += tally[i].games; done += tally[i].finished; turns += tally[i].turns; played_games += tally[i].all; chance_moves |= tally[i].chances > 0; } usual_length = turns / played_games;
   printf("  %.0f quick games, %.0f moves each; %.0f%% of the last ones came to an end\n", played_games, usual_length, 100 * done / recent);
 }
@@ -289,7 +308,7 @@ static f32 largest(const f32 *w, i32 n) { f32 top = 1e-6f; for (i32 i = 0; i < n
 static u8 *learned_data(const Style *s, u32 *bytes) {     // a Learned, for read_learned() in general_learned.h; only the weights that this style uses
   use(s); i32 picks_ = s->v[0] > 0 || s->v[2] > 0 || s->v[6] > 0, sites_ = s->v[3] > 0 || s->v[4] < 1000 || s->v[5] > 0 || s->v[6] > 0 && s->of < 2; if (!picks_ && !sites_) { *bytes = 0; return 0; }
   *bytes = sizeof(Learned) + 2 * (picks_ * player_count * PICK_WEIGHTS + sites_ * SITE_WEIGHTS); Learned *l = calloc(1, *bytes); if (!l) stop_now("there is not enough memory", 0); i16 *at = (i16 *)(l + 1);
-  for (i32 i = 0; i < SETTINGS; i++) l->setting[i] = s->v[i]; l->setting[SETTINGS] = STEEP; l->setting[SETTINGS + 1] = PIECES; l->games = (f32)played_games;
+  for (i32 i = 0; i < SETTINGS; i++) l->setting[i] = s->v[i]; l->setting[SETTINGS] = STEEP; l->setting[SETTINGS + 1] = PIECES; l->games = (f32)played_games; l->groups = has_groups; for (i32 i = 0; i < 2; i++) l->color_name[i] = color_name[i];
   if (picks_) { f32 top = 0; for (i32 i = 0; i < player_count; i++) { f32 x = largest(pick_weight[i], PICK_WEIGHTS); if (x > top) top = x; } for (i32 i = 0; i < player_count; i++, at += PICK_WEIGHTS) l->pick_scale = rounded(pick_weight[i], PICK_WEIGHTS, top, at); }
   if (sites_) l->site_scale = rounded(site_weight, SITE_WEIGHTS, largest(site_weight, SITE_WEIGHTS), at); return (u8 *)l;
 }

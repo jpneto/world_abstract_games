@@ -1,0 +1,207 @@
+\chapter{Chess}\label{ch:chess}
+
+Chess is the game that tests a language: six kinds of pieces, four special moves, and a rule, check, that speaks about what could happen next. It also shows how the parts of a long description are kept apart.
+
+This version has all the rules for moving, with castling, the capture en passant and promotion, as well as checkmate, stalemate and the rule of fifty moves. Repeating a position three times is \emph{not} a draw here, for a reason explained at the end.
+
+\section{Pieces with names}
+
+Each kind of piece is a line in the equipment, with its own moves:
+
+\begin{excerpt}{games/chess.lud}
+        (piece "Pawn" Each "PawnMoves")
+        (piece "Rook" Each (move Slide Orthogonal "Take" "Moved"))
+        (piece "Bishop" Each (move Slide Diagonal "Take"))
+        (piece "Queen" Each (move Slide All "Take"))
+        (piece "Knight" Each (move Leap "KnightWalk" "HopTo"))
+        (piece "King" Each (move Step All "HopTo" "Moved"))
+\end{excerpt}
+
+\ix{Leap}\index{KnightWalk}Three pieces slide, the king steps, and the knight leaps. |(move Leap walk ...)| goes to the end of a \term{walk}, a short path described with |F| for forward and |R| and |L| for turns. |"KnightWalk"| is a known define for |{{F F R F} {F F L F}}|.
+
+\section{Capturing}
+
+There are two defines for what may happen on the target, because the two kinds of moves treat |to| differently. A |Slide| goes over empty squares by itself, and its |to| is only for the piece that stops it. A |Step| or a |Leap| has one target, empty or not.
+
+\begin{excerpt}{games/chess.lud}
+(define "Take" (to if:("IsEnemyAt" (to)) (apply (remove (to) (then (set Counter))))))
+(define "HopTo" (to if:(not ("IsFriendAt" (to))) (apply (if ("IsEnemyAt" (to)) (remove (to) (then (set Counter)))))))
+\end{excerpt}
+
+\ix{set Counter}\ix{counter}The \term{counter} is a number that Ludii increases with every move. |(set Counter)| sets it back to zero. The rule of fifty moves needs to know how long ago the last capture or pawn move was, so both reset it. In |"HopTo"|, the |if| inside |apply| makes sure that only a real capture does.
+
+\section{The pawn}
+
+\begin{excerpt}{games/chess.lud}
+(define "PawnMoves"
+    (or
+        {
+            (move Step Forward (to if:(is Empty (to))))
+            (move Step (directions {FL FR}) "Take")
+            (if (is In (from) (sites Mover "PawnRow"))          // two squares from the first row
+                (move Slide Forward
+                    (between (exact 2) if:(is Empty (between)))
+                    (then (set Pending (ahead (last To) Backward)))
+                )
+            )
+            (move Step (directions {FL FR})                     // en passant
+                (to if:(is In (to) (sites Pending)))
+                (then (remove (ahead (last To) Backward)))
+            )
+        }
+        (then
+            (and
+                (set Counter)
+                (if (is In (last To) (sites Mover "LastRow")) (moveAgain))
+            )
+        )
+    )
+)
+\end{excerpt}
+
+Four kinds of moves are joined by |or|, and the |then| at the end belongs to all of them.
+
+\paragraph{The first two} are those of Breakthrough, but this pawn must stop when it meets a piece and can only capture diagonally.
+
+\paragraph{Two squares.} From the second row a pawn may slide exactly two squares, over empty squares only.
+
+\paragraph{En passant.}\ix{set Pending}\ix{Pending}If a pawn has just moved two squares, an enemy pawn may capture it as if it had moved one. The square that it passed must be remembered, and only for one move. Ludii has a place for this, the \term{pending} sites: |(set Pending site)| marks a site, and |(sites Pending)| gives the marked ones, in the next move only. The third kind of move marks the square behind the pawn, and the fourth may step on it, and then removes the pawn that stands one square back.
+
+\board{chess}{The black pawn has just gone from D7 to D5. The white pawn on E5 may take it by moving to D6.}
+
+\begin{evals}[chess]
+(sites Pending)
+=> {D6}
+=moves E5
+=> E5-D6 E5-E6
+\end{evals}
+
+\paragraph{Promotion.}\ix{Promote}The rules say that a pawn on the last row becomes another piece, in the same turn. Which piece is a choice, so it needs a move of its own: |(moveAgain)|, and then the play offers four moves:
+
+\begin{excerpt}{games/chess.lud}
+            (if ("SameTurn")
+                (move Promote (last To) (piece {"Queen" "Rook" "Bishop" "Knight"}) Mover)
+\end{excerpt}
+
+\begin{evals}[chess-promotion]
+=moves
+=> A8=Bishop1 A8=Knight1 A8=Queen1 A8=Rook1
+=mover
+=> P1
+\end{evals}
+
+\section{Check}
+
+\ix{is Threatened}|(is Threatened piece at:site)| asks whether any enemy piece could capture this piece. Without |at:|, it means the piece where it stands.
+
+\begin{excerpt}{games/chess.lud}
+(define "Attacked" (is Threatened (id "King" #1) #2))
+\end{excerpt}
+
+|("Attacked" Mover)| is ``the king of the mover is in check''. The second parameter is for castling, where we ask whether the king \emph{would} be attacked on another square: |("Attacked" Mover at:...)|. The argument with its label is passed as a whole.
+
+You may never leave your own king in check. This is a condition on the position after a move, whichever piece it was:
+
+\begin{excerpt}{games/chess.lud}
+                    ifAfterwards:(not ("Attacked" Mover))   // never leave your own king in check
+\end{excerpt}
+
+With this one line, a player who is in check must get out of it, a pinned piece cannot move, and the king cannot walk into an attack. None of these needs a rule of its own.
+
+\section{Castling}
+
+The king and a rook have not moved, the squares between them are empty, the king is not in check, and it does not pass an attacked square. Then the king goes two squares and the rook jumps over it.
+
+\subsection*{Have they moved?}
+
+The \emph{state} of a piece (Chapter~\ref{ch:stacks}) keeps this. At the start, kings and rooks have the state 1. Their moves end with |"Moved"|, which sets it to 0. So 1 means ``fresh''.
+
+\begin{excerpt}{games/chess.lud}
+(define "Moved" (then (set State at:(last To) 0)))          // this king or rook may no longer castle
+\end{excerpt}
+
+If a rook is captured, whatever stands on its square later has the state 0, too.
+
+\subsection*{The squares of each player}
+
+\ix{map}\ix{mapEntry}White castles on the first row and Black on the eighth. A \term{map} is a table, here from the number of a player to a square. |(map "K" {(pair 1 "E1") (pair 2 "E8")})| says where the kings begin. |(mapEntry "K" (mover))| looks up the one of the mover.
+
+\begin{evals}[chess-castle]
+(mapEntry "K" (mover))
+=> 4
+("Home" "R2")
+=> 7
+("Fresh" "R2")
+=> true
+\end{evals}
+
+\subsection*{The move}
+
+\begin{excerpt}{games/chess.lud}
+(define "Castle"                         // #1 the rook's home   #2 where the king passes   #3 where it goes
+    (if
+        (and {
+            ("Fresh" "K")
+            ("Fresh" #1)
+            (all Sites (sites Between from:("Home" "K") to:("Home" #1)) if:(is Empty (site)))
+            (not ("Attacked" Mover at:("Home" "K")))
+            (not ("Attacked" Mover at:("Home" #2)))
+        })
+\end{excerpt}
+
+\ix{Between}\ix{fromTo}|(sites Between from:a to:b)| are the squares between two others. The five conditions are those of the rules, in the same order. The last square of the king is not among them, since |ifAfterwards:| will look at it anyway.
+
+The move itself takes the king to its new square, and the consequence moves the rook with |fromTo|, which transfers a piece without a choice. The same define serves for both sides:
+
+\begin{excerpt}{games/chess.lud}
+                        ("Castle" "R1" "D1" "C1")
+                        ("Castle" "R2" "F1" "G1")
+\end{excerpt}
+
+|"R1"| and so on are names of maps, so |"D1"| here is not the square but ``the D1 of this player'', which for Black is D8.
+
+\begin{evals}[chess-castle]
+=moves E1
+=> E1-E2 E1-F1 E1-G1
+\end{evals}
+
+\section{The end}
+
+\begin{excerpt}{games/chess.lud}
+            (if (no Moves Next) {
+                (if ("Attacked" Next) (result Mover Win))   // checkmate
+                (if (not ("Attacked" Next)) (result Mover Draw))   // stalemate
+            })
+            (if (>= (counter) 99) (result Mover Draw))      // fifty moves by each side
+\end{excerpt}
+
+A player without a legal move is checkmated if the king is attacked, and otherwise it is stalemate.
+
+While |end| is tried, the counter does not include the present move yet, so 99 means a hundred moves in a row without a capture or a pawn move.
+
+\paragraph{Repetition.} In the real rules, a player can claim a draw when a position comes up for the third time. Ludii can forbid repetition, with |(meta (no Repeat))|, and it can ask |(is Repeat)|\ix{is Repeat}, whether the present position has been there before, which is the \emph{second} time. Ludii's own Chess has no such rule either. If you like, |(if (is Repeat) (result Mover Draw))| makes a draw of the first repetition, which many chess programs do, too.
+
+\section{Is it right?}
+
+Chess programmers test their move generators by counting. From a given position, how many ways are there to play one move, two moves, three moves? The right numbers are known. These are the results of this description:
+
+\begin{center}\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Position & 1 move & 2 moves & 3 moves & 4 moves\\
+\midrule
+The start of the game & 20 & 400 & 8\,902 & 197\,281\\
+A position full of special moves, called \emph{Kiwipete} & 48 & 2\,039 & 97\,862 & \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+They are the known numbers. In random games it was also compared with Tabula's Chess, position by position, without a difference.
+
+\section{The whole description}
+
+\wholegame{chess}
+
+\begin{learned}
+A piece with several kinds of moves; |Leap| and walks; |set Counter|; |set Pending| for things that last one move; |move Promote|; |is Threatened|; |ifAfterwards:| for the rule about check; states that remember; |map| and |mapEntry|; |fromTo|; counting moves as a test.
+\end{learned}

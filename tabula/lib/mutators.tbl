@@ -24,9 +24,10 @@
     (< (size (stones opp)) (size (under before (stones opp)))))
   (change move (orelse (do old (require captured?)) old)))
 
-(module no-repeats                         ; no move may bring back an earlier position
-  (use repetition)
-  (change move (do old (require (not repeated?)))))
+(module no-repeats                         ; no move may bring back an earlier position,
+  (use repetition)                         ; but a pass, which changes nothing, is allowed
+  (change move
+    (let (before at) (do old (require (or (= at before) (not repeated?)))))))
 
 (module two-moves                          ; two moves each turn, but one on the very first;
   (change move                             ; a turn ends early if no second move is possible
@@ -36,3 +37,193 @@
   (def (same site) site)                   ; by default it stays where it is
   (use (swap mirror))
   (change move (with-swap old)))
+
+(module (late-pie turns (mirror same))     ; after so many turns, the player to move may change
+  (def (same site) site)                   ; sides instead: all pieces change their owner
+  (use turn-start)
+  (def (changed value)                     ; the same piece, but of the other player
+    (let (new-owner (other (owner value)))
+      (if (= (kind value) none) new-owner (piece new-owner (kind value)))))
+  (change move
+    (either old
+      (named :swap
+        (require (and (= turn-number turns) at-turn-start?))
+        (let (army (union (stones me) (stones opp)))
+             (changes (for (site army) (tuple (mirror site) (changed (at site)))))
+          (do (clear army) (put (at (nth item 0)) (nth item 1) (item changes))))))))
+
+(module (handicap removed)                 ; the pieces on these sites are not there at the start
+  (change (at site) (if (in? site removed) empty (old site))))
+
+(module can-pass                           ; you may always pass
+  (change move (either old pass)))
+
+(module turn-start                         ; used by late-pie and save-turns
+  (def at-turn-start?                      ; not in the middle of a turn with (again)
+    (or (= ply 0) (!= turn (under (nth past (- ply 1)) turn)))))
+
+; --- captures
+; In these mutators, let keeps what is true before the move, to compare it with what is true after.
+
+(module (go-captures (near adj))           ; groups without liberties are taken, as in Go
+  (use (enclosure near))
+  (change move (do old (clear (dead opp)) (require (null? (dead me)))))
+  (change end                              ; whoever has no legal move loses
+    (cond ((!= old none) old) ((stuck? turn) (other turn)))))
+
+(module (pair-captures (ways (union orth diag)))     ; takes two stones between a new one
+  (def (trapped-pair point way)
+    (let (near (walk point way 1)) (far (walk point way 2))
+      (when (and (theirs? near) (theirs? far) (mine? (walk point way 3)))    ; and an old one
+        (set near far))))
+  (change move
+    (let (mine (stones me))
+      (do old (clear (joined (new (minus (stones me) mine)) (way ways) (trapped-pair new way)))))))
+
+(module (first-to-capture most)            ; whoever takes so many stones wins, too
+  (state (captured (player players)) 0)
+  (change move
+    (let (enemies (size (stones opp)))
+      (do old (put (captured me) (+ (captured me) (max 0 (- enemies (size (stones opp)))))))))
+  (change end (cond ((!= old none) old) ((>= (captured me) most) me))))
+
+(module blast                              ; used by atomic and nuclear
+  (def (around site)                       ; on squares, sites that share only a corner count, too
+    (if (= (size orth) 4) (for (way (union orth diag)) (step way site)) (adj site)))
+  (def armies (union (stones me) (stones opp))))
+
+(module (atomic (near around))             ; a capture also removes all pieces next to it, and the
+  (use blast)                              ; piece that captured
+  (change move
+    (let (enemies (stones opp))
+      (do old
+          (let (taken (minus enemies (stones opp)))
+            (clear (meet (union taken (joined (site taken) (near site))) armies)))))))
+
+(module (nuclear (near around))            ; the same, but the piece that captured stays
+  (use blast)
+  (change move
+    (let (enemies (stones opp)) (mine (stones me))
+      (do old
+          (let (taken (minus enemies (stones opp))) (arrived (minus (stones me) mine))
+            (clear (minus (meet (joined (site taken) (near site)) armies) arrived)))))))
+
+(module (no-captures-before turns)         ; no captures in the first turns of the game, unless
+  (change move                             ; nothing else is possible
+    (if (>= turn-number turns)
+        old
+        (let (enemies (size (stones opp)))
+          (orelse (do old (require (>= (size (stones opp)) enemies))) old)))))
+
+; --- where and how often to move
+(module (restrict-placement (near adj))    ; two stones of one turn may not be in the same group
+  (use (connection near))
+  (turn-state (placed) (set))              ; my new stones in this turn
+  (change move
+    (let (mine (stones me))
+      (do old
+          (put (placed) (union (placed) (minus (stones me) mine)))
+          (require (every (stone (placed)) (= (meet (group stone) (placed)) (set stone))))))))
+
+(module (keep-away (near adj))             ; not next to the stones of the enemy's last turn,
+  (state (last-stones (player players)) (set))       ; unless nothing else is possible
+  (turn-state (new-stones) (set))
+  (def (note-stones mine)
+    (put (new-stones) (union (new-stones) (minus (stones me) mine))))
+  (def far-enough?
+    (every (stone (new-stones)) (null? (meet (near stone) (last-stones opp)))))
+  (change move
+    (let (mine (stones me))
+      (do (orelse (do old (note-stones mine) (require far-enough?))
+                  (do old (note-stones mine)))
+          (put (last-stones me) (new-stones))))))
+
+(module (progressive most)                 ; one move in the first turn, two in the second, and
+  (turn-state (moves-made) 0)              ; so on, up to most. A pass ends the turn, and so does
+  (change move                             ; a move after which nothing but passing is left
+    (if (>= (+ (moves-made) 1) (min most (+ turn-number 1)))
+        old
+        (let (before at)
+          (do old
+              (put (moves-made) (+ (moves-made) 1))
+              (let (now at)
+                (if (and (!= now before) (not (null? (after (do old (require (!= at now)))))))
+                    (again)
+                    (do))))))))
+
+(module (save-turns number)                ; pass so many times, and you may move twice in a turn
+  (use turn-start)
+  (state (saved (player players)) 0)
+  (turn-state (second-move?) false)
+  (change move
+    (if (second-move?)
+        old
+        (either old
+          (named :save
+            (require (and at-turn-start? (< (saved me) number)))
+            (put (saved me) (+ (saved me) 1)))
+          (named :double
+            (require (and at-turn-start? (= (saved me) number)))
+            old
+            (put (saved me) 0)
+            (if (null? (after old)) (do) (do (put (second-move?) true) (again))))))))
+
+(module exhaustion                         ; a piece that has moved waits until all others that can
+  (use turn-start)                         ; move have moved, too
+  (state (tired (player players)) (set))
+  (change move
+    (let (mine (stones me)) (waiting (meet (tired me) (stones me)))
+      (orelse
+        (do old
+            (require (null? (meet waiting (minus mine (stones me)))))
+            (put (tired me) (union waiting (minus (stones me) mine))))
+        (do old                            ; a new round, but not in the middle of a turn
+            (put (tired me) (union (if at-turn-start? (set) (meet waiting (stones me)))
+                                   (minus (stones me) mine))))))))
+
+(module (random-holes number)              ; a new board for every game, with some points blocked
+  (setup
+    (repeat (do (require (< (size (only (site sites) (= (at site) :hole))) number))
+                (place :hole empties)))))
+
+; --- the end
+(module (quiet-limit most)                 ; a draw after so many moves without a capture, in a row
+  (state (quiet-moves) 0)
+  (def piece-counts (for (player players) (tuple player (size (stones player)))))
+  (change move
+    (let (before piece-counts)
+      (do old (put (quiet-moves) (if (= piece-counts before) (+ (quiet-moves) 1) 0)))))
+  (change end (cond ((!= old none) old) ((>= (quiet-moves) most) :draw))))
+
+(module stalemate-loses                    ; whoever has no legal move loses, even if it was a draw
+  (change end
+    (let (result old)
+      (if (and (or (= result none) (= result :draw)) (stuck? turn)) (other turn) result))))
+
+(module (take-all (counted stones))        ; whoever takes all enemy pieces wins, too
+  (def before (nth past ply))              ; the position at the start of this move
+  (def (wiped-out? player)
+    (and (null? (counted player)) (not (null? (under before (counted player))))))
+  (change end
+    (cond ((!= old none) old) ((wiped-out? opp) me) ((wiped-out? me) opp))))
+
+(module (domination key most)              ; a point for each key site that you hold after your move;
+  (state (points (player players)) 0)      ; whoever reaches so many points wins, too
+  (change move
+    (do old (put (points me) (+ (points me) (size (meet key (stones me)))))))
+  (change end (cond ((!= old none) old) ((>= (points me) most) me))))
+
+(module whim                               ; once in the game, a player may announce with a move
+  (state (turned?) false)                  ; that from now on, whoever would win loses
+  (change move (either old (named :whim (require (not (turned?))) (put (turned?) true) old)))
+  (change end
+    (let (winner old)
+      (cond ((not (turned?)) winner)
+            ((in? winner (set me (set me))) opp)
+            ((in? winner (set opp (set opp))) me)
+            (true winner)))))
+
+(module (group-tiebreak (near adj))        ; the largest group wins a draw, then the next largest
+  (use (connection near))
+  (change end
+    (if (= old :draw) (leaders (player players) (group (groups player)) (size group)) old)))

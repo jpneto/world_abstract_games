@@ -1,0 +1,199 @@
+\chapter{Rows and captures: Gomoku and Pente}\label{ch:lines}
+
+Tic-tac-toe borrowed |(is Line 3)|. In this chapter we look at that ludeme more closely, write one like it ourselves, and then build a game with captures on top.
+
+\section{Points instead of squares}
+
+\ix{define}\ix{use:}\ix{Vertex}\ix{Cell}Gomoku is five in a row on a board of 15 by 15, and it is played on the points where lines cross.
+
+\wholegamesmall{gomoku}
+
+Two things are new. |(define "BoardSize" 15)| gives a name to a value, and wherever the string |"BoardSize"| stands, Ludii puts the 15. Chapter~\ref{ch:abstraction} says more about defines.
+
+|use:Vertex| says that the sites are the corners of the squares. Every Ludii board is a graph with three kinds of elements: \term{cells}, the areas; \term{vertices}, the points; and \term{edges}, the lines between two points. Pieces stand on cells unless you say otherwise.
+
+\begin{note}[How large is a board of points?]
+With |use:Vertex|, |(square 15)| has 15 points on a side, and not the 16 that a board with 15 cells would have. The size always counts the elements in use.
+\end{note}
+
+\section{What is Line looks at}
+
+\ix{is Line}\ix{Adjacent}|(is Line n)| does not search the board. It starts from the site where the last move ended, looks along every line through it, and asks whether at least |n| pieces of the same kind lie there without a gap. This is fast, and it is enough, since only the last piece can have made a new row.
+
+The directions deserve a word. Without one, |is Line| uses |Adjacent|, the directions to a neighbour that touches. Squares touch at the corners too, so for cells this includes the diagonals. Points are different: two points are adjacent when an edge joins them, and a square board has no diagonal edges. |All| includes the diagonals in both cases:
+
+\begin{evals}[row]
+(sites Around (coord "C3"))
+=> {B3 C2 C4 D3}
+(sites Around (coord "C3") All)
+=> {B2 B3 B4 C2 C4 D2 D3 D4}
+\end{evals}
+
+That is why Gomoku says |(is Line 5 All)| and Tic-tac-toe can say |(is Line 3)|.
+
+The options of |is Line| cover the usual variants:
+
+\begin{center}\small
+\begin{tabular}{@{}ll@{}}
+\toprule
+Written & Meaning\\
+\midrule
+\code{(is Line 5 All exact:True)} & exactly five, so six do not count\\
+\code{(is Line 4 Orthogonal)} & only along rows and columns\\
+\code{(is Line 3 through:(site))} & through another site than the last one\\
+\code{(is Line 5 All what:(what at:(last To)))} & of a given piece\\
+\code{(is Line 4 byLevel:True)} & in three dimensions, through stacks\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+So Gomoku with exactly five is a change of one word:
+
+\begin{clauses}[(board (square 15) use:Vertex) (piece "Marker" Each)]
+(end (if (is Line 5 All exact:True) (result Mover Win)))
+\end{clauses}
+
+\section{Five in a row, step by step}\label{sec:five}
+
+What if |is Line| did not exist? Building it from smaller parts shows how questions about shapes work in general. Instead of searching, we ask a question that is easy, and build the larger one from it.
+
+\subsection*{The easy question: does a row start here?}
+
+Take one site and one direction. Do five stones of mine lie side by side, beginning at this site and going in this direction? |(sites Direction ...)|\ix{Direction} gives the sites in a direction, and it can be told when to |stop:|\ix{stop:}. If we stop at the first site that has no stone of ours, what is left is the unbroken row:
+
+\begin{evals}[row]
+(sites Direction from:(coord "B3") E included:True)
+=> {B3 C3 D3 E3 F3 G3}
+(sites Direction from:(coord "B3") E included:True stop:(not ("IsFriendAt" (to))))
+=> {B3 C3 D3 E3}
+(count Sites in:(sites Direction from:(coord "B3") E included:True stop:(not ("IsFriendAt" (to)))))
+=> 4
+\end{evals}
+
+Read it from the inside to the outside.
+
+\begin{enumerate}
+\item |("IsFriendAt" (to))| asks whether a stone of mine is at the site |(to)|. While |sites Direction| walks along, |(to)| is the site it has reached.
+\item |stop:(not ...)| ends the walk before the first site for which the answer is no.
+\item |included:True| counts the first stone, too.
+\item |(count Sites in: ...)| says how many there are.
+\end{enumerate}
+
+\board{row}{A row begins at B3 and runs to the east. There are four white stones, so it is a row of four but not of five. A stone on the marked point, F3, would make five.}
+
+What if the row would leave the board? Then the walk ends at the edge, and no test for it is needed.
+
+\subsection*{The larger question: is there a row anywhere?}
+
+We do not know where a row might start, or in which direction it runs. So we try all possibilities. A row of mine must start at one of my stones, and it runs in one of the eight directions. In fact four are enough, since a row to the west is also a row to the east from its other end:
+
+\begin{script}
+(define "RowFrom"                        // how long is the row that begins at #1 and runs to #2?
+    (count Sites in:(sites Direction from:#1 #2 included:True stop:(not ("IsFriendAt" (to)))))
+)
+
+(game "My Gomoku"
+    (players 2)
+    (equipment {
+        (board (square 15) use:Vertex)
+        (piece "Marker" Each)
+    })
+    (rules
+        (play (move Add (to (sites Empty))))
+        (end
+            (if (not (all Sites (sites Occupied by:Mover)
+                    if:(and {
+                        (< ("RowFrom" (site) N) 5)
+                        (< ("RowFrom" (site) E) 5)
+                        (< ("RowFrom" (site) NE) 5)
+                        (< ("RowFrom" (site) SE) 5)
+                    })
+                ))
+                (result Mover Win)
+            )
+        )
+    )
+)
+\end{script}
+
+Again from the inside:
+
+\begin{enumerate}
+\item |("RowFrom" (site) N)| is the length of the row that begins at one of my stones and runs north. |"RowFrom"| is a define with two parameters. |#1| and |#2| stand for whatever is written after its name.
+\item The |and| says that no row of five begins at this stone.
+\item |all Sites| says so for every stone of the mover, and |not| turns it around: some stone begins a row of five.
+\end{enumerate}
+
+``There is one'' is written as ``it is not true that all fail''. This is a pattern worth remembering, since Ludii has |all| but no |some|.
+
+This version searches the board after every move and is slower than |is Line|, which looks only at the last stone. The lesson is the general one: look in the list of ludemes first. If what you want is there, it is faster than what you build.
+
+\section{Pente: doing two things in one move}\label{sec:pente}
+
+Pente adds captures to five in a row. If you enclose exactly two enemy stones between two of yours, in any direction, they are removed. Five captured pairs also win. The first stone goes in the centre.
+
+\boards{pente-before}{pente-after}{White plays on the marked point and captures the pair to its right.}{pente}
+
+\subsection*{Consequences}
+
+\ix{then}When more has to happen after a move, the move gets a |then|. What stands in it is called the \term{consequence}: it follows by itself, and the player has no choice in it.
+
+\begin{sketch}
+(move Add (to (sites Empty)) (then consequence))
+\end{sketch}
+
+Consequences are \emph{effects}, ludemes such as |remove|, |add|, |addScore|, |set| and |moveAgain|. To have several, join them with |and|.
+
+\subsection*{Capturing a row between two of yours}
+
+\ix{custodial}\ix{between}\ix{apply}\ix{remove}\ix{addScore}Enclosing pieces between two of your own is a capture that many games have, so there is a ludeme for it, |custodial|:
+
+\begin{excerpt}{games/pente.lud}
+(define "CapturePairs"
+    (custodial
+        (from (last To))
+        All
+        (between
+            (exact 2)
+            if:("IsEnemyAt" (between))
+            (apply (and (remove (between)) (addScore Mover 1)))
+        )
+        (to if:("IsFriendAt" (to)))
+    )
+)
+\end{excerpt}
+
+It looks |from| the site of the last move in |All| directions. In each it goes over the sites |between|. There must be |(exact 2)|, and each must satisfy the condition after |if:|, which is to hold an enemy. The site after them is |(to)|, and there a friend must stand. If all this is so, |apply| happens for each site between: the stone is removed, and the mover's score goes up by one.
+
+|from|, |between| and |to| are the three places of every ludeme that travels: where it starts, what it passes, where it arrives. You will see the same three in jumps, slides and lines.
+
+\ix{score}Every player has a |score|, which begins at 0, and |(score Mover)| reads it. So the second way of winning is a second rule in |end|. The rules of |end| are tried in order, and the first that gives a result counts.
+
+\begin{excerpt}{games/pente.lud}
+        (end {
+            (if (is Line 5 All) (result Mover Win))
+            (if (>= (score Mover) 10) (result Mover Win))   // ten stones are five pairs
+        })
+\end{excerpt}
+
+\subsection*{The first move}
+
+\ix{phase}\ix{nextPhase}\ix{centrePoint}A game whose rules change on the way has \term{phases}, each with a |play| of its own. The game begins in the first, and |(nextPhase "Main")| leads to another after a move. |nextPhase| can also have a condition, as we shall see in Chapter~\ref{ch:abstraction}.
+
+|(centrePoint)| is the site in the middle.
+
+\wholegamesmall{pente}
+
+There is another way to say ``the first move is special'', without phases. |(count Moves)|\ix{count Moves} is the number of moves so far, so the region of the move can depend on it:
+
+\begin{moves}[(board (square 19) use:Vertex) (piece "Marker" Each)]
+(play
+    (move Add (to (if (= (count Moves) 0) (sites {(centrePoint)}) (sites Empty))))
+)
+\end{moves}
+
+For one move this is shorter. When the phases have different kinds of moves, or their own endings, phases read better.
+
+\begin{learned}
+|define|, with and without parameters; cells, vertices and edges, and |use:|; |(is Line ...)| and its options; |(sites Direction ...)| with |stop:|; the pattern ``not all fail''; consequences with |then|, and |apply|; |custodial|, |remove|, |addScore|, |score|; phases; |(count Moves)|.
+\end{learned}

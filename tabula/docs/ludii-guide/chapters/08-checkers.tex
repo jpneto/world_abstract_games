@@ -1,0 +1,139 @@
+\chapter{Obligations and long turns: Checkers}\label{ch:checkers}
+
+In many games you must capture if you can, and a capture may go on with the same piece. This chapter builds English Checkers around these two ideas. Two shorter games then show other long turns.
+
+\section{Checkers}
+
+Men move diagonally forward and kings in all diagonal directions. A piece captures by jumping over an adjacent enemy to the empty square behind it. Captures are compulsory, and they go on as long as the same piece can capture. A man that reaches the last row becomes a king and its turn ends there. Who cannot move loses.
+
+\board{checkers}{White must capture with the man on B2, three times in one turn. It ends on the last row and becomes a king.}
+
+\subsection*{A jump}
+
+\ix{Hop}\ix{between}|move Hop| jumps. It has the three places that we know: |from|, |between| and |to|. The enemy that is jumped over is removed.
+
+\begin{excerpt}{games/checkers.lud}
+(define "Jump"
+    (move Hop
+        (from #1)
+        #2
+        (between if:("IsEnemyAt" (between)) (apply (remove (between))))
+        (to if:(is Empty (to)))
+        #3
+    )
+)
+\end{excerpt}
+
+This define has three parameters: where the jump starts, in which directions it goes, and what follows. The third is a |(then ...)|. A parameter can be any piece of text, and one that is not given is left out. That is how the same define can serve for the question ``could this piece jump?'', where nothing follows.
+
+\subsection*{Going on}
+
+\begin{excerpt}{games/checkers.lud}
+(define "ManAgain" (then (if (can Move ("Jump" (last To) (directions {FL FR}))) (moveAgain) "Crown")))
+(define "KingAgain" (then (if (can Move ("Jump" (last To) Diagonal)) (moveAgain))))
+\end{excerpt}
+
+After a jump, ask whether the piece, which is now on |(last To)|, can jump again. If so, the player moves again. If not, a man may have reached the last row and be crowned.
+
+\ix{promote}|promote| exchanges a piece for another one. The define asks first whether the man is |In| the |"Home"| row of the \emph{next} player, which is this player's last.
+
+\begin{excerpt}{games/checkers.lud}
+(define "Crown"
+    (if (is In (last To) (sites Next "Home"))
+        (promote (last To) (piece "DoubleCounter") Mover)
+    )
+)
+\end{excerpt}
+
+A second part of the turn is only for the piece that has jumped. |("SameTurn")|\ix{SameTurn} is a ready-made define that tells whether the mover also made the last move, and so whether we are in the middle of a chain:
+
+\begin{excerpt}{games/checkers.lud}
+            (if ("SameTurn")                                 // in the middle of a chain
+                (if ("IsPieceAt" "Counter" Mover (last To))
+                    ("Jump" (last To) (directions {FL FR}) "ManAgain")
+                    ("Jump" (last To) Diagonal "KingAgain")
+                )
+\end{excerpt}
+
+So a capture of three pieces is three moves of the same player:
+
+\begin{evals}[checkers]
+=moves
+=> B2-D4
+\end{evals}
+\begin{evals}[checkers-chain]
+=moves
+=> D4-F6
+("SameTurn")
+=> true
+=mover
+=> P1
+\end{evals}
+
+\subsection*{Captures come first}
+
+\ix{priority}|(priority {A B})| gives the moves of A. Only if there are none does it give those of B. With the captures as A and the quiet steps as B, captures are compulsory:
+
+\begin{sketch}
+(priority {
+    captures
+    steps
+})
+\end{sketch}
+
+The list can be longer, for games in which, say, kings capture before men. For ``you must capture \emph{as many as possible}'' there is a meta rule, |(max Moves)|, and |(max Distance)| for the longest way. |(is Threatened ...)| and |priority| together make a game in which a player must rescue a piece.
+
+\subsection*{The board}
+
+\ix{Phase}The men stand on the dark squares. |(sites Phase 1)| is one of the two colours of the checkered board, and its intersection with the first three rows, |(expand (sites Bottom) steps:2)|, gives the twelve squares.
+
+\wholegamesmall{checkers}
+
+|"Counter"| and |"DoubleCounter"| are only names. But Ludii has pictures for many names of pieces, and uses these for men and kings. Any other name shows its first letter.
+
+\section{Dots and Boxes}
+
+Players draw lines between dots. Who draws the fourth side of a box owns it, and must draw another line. When all lines are drawn, the most boxes win.
+
+\boards{dots-before}{dots-after}{The marked line closes two boxes at once. White owns them and draws again.}{dots}
+
+\ix{Edge}\ix{Incident}In Tabula this game needed a board made of dots, lines and boxes. In Ludii every board has vertices, edges and cells already, and |use:Edge| plays on the edges. The boxes are the cells.
+
+\wholegamesmall{dots-and-boxes}
+
+|(sites Incident Cell of:Edge at:(last To))| are the cells next to an edge, one or two of them. |(sites Incident Edge of:Cell at:#1)| are the four edges around a cell; edges have no names, only numbers. |"FullBox"| asks whether all four are occupied.
+
+\begin{evals}[dots]
+(sites Incident Edge of:Cell at:0)
+=> {0 3 4 7}
+("FullBox" 0)
+=> false
+\end{evals}
+
+\ix{forEach Site}The consequence goes through the cells next to the new line, with |forEach Site|. In each that is full it does three things: a marker is added in the cell, the mover's score goes up, and the mover moves again. If a line closes two boxes, |(moveAgain)| happens twice, which is no different from once.
+
+At the end |(byScore)| compares the scores.
+
+\section{Two stones in a turn}
+
+In Connect Six the first player places one stone, and from then on every turn is two stones. Six in a row wins.
+
+\wholegamesmall{connect-six}
+
+The trick is to count. Inside |then|, |(count Moves)| already includes the move that has just been made. After the first it is 1, which is odd, so the turn passes. After the second move it is 2: again. After the third it is 3, and the turn passes. So the turns have 1, 2, 2, 2 and so on moves.
+
+The more obvious way would be to ask whether this is the first move of the turn:
+
+\begin{moves}[(board (square 13) use:Vertex) (piece "Marker" Each)]
+(play
+    (move Add (to (sites Empty))
+        (then (if (and (> (count Moves) 1) (not ("SameTurn"))) (moveAgain)))
+    )
+)
+\end{moves}
+
+Both say the same. |("SameTurn")| in a |then| still speaks about the move before this one, so here it asks whether that was by the same player.
+
+\begin{learned}
+|(move Hop ...)|; defines with parameters that may be missing; chains with |can Move| and |moveAgain|; |("SameTurn")|; |priority|; |promote|; edges, cells and |Incident|; |(forEach Site ...)| as a consequence.
+\end{learned}

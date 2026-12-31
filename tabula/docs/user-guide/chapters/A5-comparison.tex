@@ -1,0 +1,195 @@
+\chapter{Tabula, Zillions of Games and Ludii}\label{app:comparison}
+
+Tabula is not the first language for board games. Two earlier systems are widely known among the designers and players of abstract games, and both made different choices. This appendix writes the same game in the three languages, and then looks at what the differences mean.
+
+\begin{description}[style=nextline]
+\item[Zillions of Games] is a program for Windows by Jeff Mallett and Mark Lefler, first released in 1998. It reads rules files, called ZRF, and plays any game they describe with a built-in opponent. It came with more than 300 games, and its users wrote over two thousand more.
+\item[Ludii] is a system written in Java, by Cameron Browne, \'Eric Piette, Dennis Soemers and others, that grew out of the Digital Ludeme Project, a study of traditional games. Its library holds more than a thousand games from all periods and places.
+\end{description}
+
+\section{Gomoku three times}
+
+The rules are those of Chapter~\ref{ch:lines}: a board of 15 by 15, five or more in a row wins, and a full board is a draw.
+
+\subsection*{Tabula}
+
+\begin{shortscript}
+(game gomoku
+  (board square (rect 15 15))
+  (state (at (point sites)) empty)
+  (def (row-from? site direction count)
+    (every (i (range count))
+      (mine? (walk site direction i))))
+  (move (place me empties))
+  (end (cond ((some (site (stones me)) (direction (union orth diag))
+                (row-from? site direction 5)) me)
+             ((null? empties) :draw))))
+\end{shortscript}
+
+The module |lines| would save three of these lines. They are written out here to show that a row is not a built-in idea. The script says what the board holds, which moves are legal and when the game is over, and all of it in terms of sites, sets and directions.
+
+\subsection*{Ludii}
+
+\foreignfile{gomoku.lud}
+
+A Ludii description is a tree of \term{ludemes}, units of game knowledge with names such as |Add|, |Line| and |Mover|. Players and equipment come first, and then the rules. The line |(is Line 5 All)| is the whole question about rows. |All| asks for all directions; without it, on a board of points, only neighbours joined by an edge count and diagonals do not. The draw is not mentioned. When nobody can move any more, both players pass and the system ends the game without a winner.
+
+\subsection*{Zillions of Games}
+
+\foreignfile{gomoku.zrf}
+
+A rules file describes the board as a picture. |start-rectangle| and the numbers behind the names of the columns and rows are pixels, and the pieces are images. The four directions are defined by hand. |drops| says that a stone may be added where the board is empty, and |off| gives each player a supply of stones. A |relative-config| is a pattern of pieces and steps: a stone, one step in direction |$1|, another stone, and so on. |define| makes a macro, which replaces |$1| by its argument. As a pattern has a fixed length, it is written out five times, and once more for each direction.
+
+\begin{note}[How these were tested]
+The Tabula script was checked like all others in this guide. The Ludii descriptions of this appendix were compiled with the source code of Ludii 1.3.14. We then played 150 random games each of Gomoku and Hex in Ludii and repeated them move by move in Tabula with the scripts of the menu, leaving the swap rule of Hex unused. Every game ended at the same move with the same winner. Zillions runs only on Windows, so its rules file was written from the language reference and has \emph{not} been run.
+\end{note}
+
+\section{A game that asks for more: Hex}
+
+Gomoku can be described by a pattern of fixed size. In Hex, the winning chain can have any length and shape.
+
+\textbf{Zillions} cannot express this. The FAQ of its makers names Hex and the Game of Y among the games that it does not support. Goals can be patterns, captured pieces, numbers of pieces or a player without a move, and a chain is none of these. Some authors work around such limits with a plug-in, a separate program that knows the game.
+
+\textbf{Ludii} has a ludeme for it:
+
+\foreignfile{hex.lud}
+
+The two regions of each player are the sides to be joined, and |(is Connected Mover)| does the rest. The swap rule is one ludeme, too.
+
+\textbf{Tabula} has a definition for it, in the module |connection| of the library. Written out, the end of Hex needs only |close|:
+
+\begin{shortscript}
+(game small-hex
+  (board hex (rhombus 5))
+  (state (at (cell sites)) empty)
+  (def (goals player) (if (= player Black) (tuple 0 2) (tuple 1 3)))
+  (def (chain from)                 ; my stones joined to those in the set from
+    (close (here (meet from (stones me)))
+      (meet (adj here) (stones me))))
+  (move (place me empties))
+  (end (when (not (null? (meet (chain (side (nth (goals me) 0)))
+                               (side (nth (goals me) 1)))))
+         me)))
+\end{shortscript}
+
+In words: begin with my stones on one side, add neighbours until nothing changes, and see whether the result reaches the other side.
+
+\section{Where the knowledge lives}
+
+The three versions of ``five in a row'' show the main difference. Each system has to know, somewhere, what a row is.
+
+\begin{center}
+\small
+\begin{tabular}{@{}l>{\raggedright\arraybackslash}p{.72\linewidth}@{}}
+\toprule
+Zillions & In the script, as a pattern written out piece by piece.\\
+Ludii & In the system. |Line| is a class in Java with many options, among them the exact length, a point that the line must pass, and conditions on its sites.\\
+Tabula & In the language itself, as a definition of a few lines. It is in the library or in your script, and looks the same in both places.\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+This leads to different ways of growing. \emph{Ludii has a large vocabulary.} Its designers collected the ideas that occur in real games and gave each a name, so descriptions are short and read like the summary of a rule book. The grammar is derived from the Java classes, and the way to add an idea that no combination of ludemes expresses is to add a class.
+
+\emph{Tabula has a small kernel.} Section~\ref{sec:kernel} lists its forms, and none of them mentions rows, groups, captures or connections. All of these are definitions, which you can read in Appendix~\ref{app:library}, copy and change. The price is that a script may need some thought where Ludii has the right word ready.
+
+\subsection*{An example: a new kind of row}
+
+In some variants of Gomoku a row of five does not win if the opponent has a stone at both of its ends. In Tabula, change the question:
+
+\begin{shortscript}
+(game open-gomoku
+  (board square (rect 15 15))
+  (state (at (point sites)) empty)
+  (def (row-from? site direction count)
+    (every (i (range count)) (mine? (walk site direction i))))
+  (def (blocked? site direction)           ; an enemy stone at both ends
+    (and (theirs? (step (- direction) site))
+         (theirs? (walk site direction 5))))
+  (move (place me empties))
+  (end (cond ((some (site (stones me)) (direction (union orth diag))
+                (and (row-from? site direction 5)
+                     (not (blocked? site direction)))) me)
+             ((null? empties) :draw))))
+\end{shortscript}
+
+Nothing here had to be foreseen by the language. In Ludii one first looks through the options of |Line|, then for a way to combine it with other ludemes, and if both fail one writes Java. In Zillions one adds patterns with enemy stones at the ends, for each direction and for the edges of the board.
+
+\section{How a move is described}
+
+Take a piece that slides like a rook over empty squares, without captures. The word that does the work is different in kind.
+
+In \textbf{Zillions} a move is a small \emph{program for a cursor}. It starts on the piece, takes steps, tests the square it is on, and |add| records a possible destination:
+
+\begin{foreign}
+(define slide ($1 (while empty? add $1)))
+(piece (name Rook) (moves (slide n) (slide e) (slide s) (slide w)))
+\end{foreign}
+
+In \textbf{Ludii} a move is a \emph{named kind of move}, which belongs to the piece:
+
+\begin{foreign}
+(piece "Rook" Each (move Slide Orthogonal))
+(play (forEach Piece))
+\end{foreign}
+
+In \textbf{Tabula} a move is a \emph{choice from sets}, followed by changes to the state:
+
+\begin{clauses}
+(state (at (square sites))
+  (cond ((= square (tuple 0 0)) (piece Black :rook))
+        ((= square (tuple 2 2)) (piece White :rook))
+        (true empty)))
+(move (pick (from (pieces me :rook))
+            (to (joined (direction orth) (slide from direction)))
+        (shift from to)))
+\end{clauses}
+
+|slide| is a definition in the prelude, made from |close| and |step|.
+
+The style of Tabula has a consequence that the other two do not share to the same extent. As moves and positions are values, a rule can ask about their results: |(after action)| gives all positions to which an action leads. Stalemate, a forbidden repetition, or ``you may not leave your king in check'' are questions about these positions (Chapters~\ref{ch:go} and~\ref{ch:chess}). Ludii has ludemes for such rules, for instance to forbid repeated positions, and Zillions has goals such as |checkmated| for the common cases.
+
+\section{Side by side}
+
+\begin{center}
+\small
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{.17\linewidth}>{\raggedright\arraybackslash}p{.24\linewidth}>{\raggedright\arraybackslash}p{.24\linewidth}>{\raggedright\arraybackslash}p{.24\linewidth}@{}}
+\toprule
+& Zillions & Ludii & Tabula\\
+\midrule
+\endhead
+Notation & S-expressions & S-expressions, with named arguments & S-expressions\\\addlinespace
+Your own words & macros, replaced as text & |define|, replaced as text, with parameters & functions, macros and modules\\\addlinespace
+State & pieces on the board, true-or-false flags and attributes & pieces, counters, scores, values and variables that the system provides & whatever you declare with |state|\\\addlinespace
+Arithmetic & no & yes & yes\\\addlinespace
+End of the game & patterns, captures, counts, no moves & conditions made of ludemes & any expression\\\addlinespace
+Connection & not supported & built in & in the library\\\addlinespace
+Chance and hidden things & chance, through a player who moves at random & dice, cards and hidden pieces & only a random setup\\\addlinespace
+Looks & bitmaps and pixels in the rules file & drawn by the system, adjusted in a separate part & drawn by the IDE, not part of the script\\\addlinespace
+Extending it & plug-ins & Java classes & more definitions; players as \libfile{.wasm} files\\\addlinespace
+Computer player & built in & several, and your own in Java & a general one, a compiler, and your own (Appendix~\ref{app:builder})\\\addlinespace
+Runs on & Windows & Java & any web browser\\
+\bottomrule
+\end{longtable}
+\end{center}
+
+\section{Which one?}
+
+The three were made for different purposes, and the choices follow from them.
+
+\begin{itemize}
+\item \textbf{Zillions} showed that one program can play hundreds of games from short text files. Chess-like games, with pieces that step, slide and jump, suit it best. Rules with numbers or connections are beyond it.
+\item \textbf{Ludii} was made to describe the traditional games of the world, and to study them. It covers far more than Tabula: dice, hidden information, puzzles and a very large library, with information on the origin of the games. If your game uses known ideas, its description will probably be shorter than in any other system.
+\item \textbf{Tabula} was made for inventing abstract games. It is for games of perfect information only, and it is young. In return there is little to learn, every rule in the library can be read and changed, and a new idea is a new definition and not a request to the makers of the system.
+\end{itemize}
+
+There is also a purely logical tradition, whose best-known member is the Game Description Language GDL. It has no boards, numbers or directions at all, so each game defines them from nothing. In this respect Tabula stands between GDL, where nothing is given, and Ludii, where nearly everything is. It gives you the board, the numbers and the sets, and leaves the ideas of the game to you.
+
+\section*{Sources}
+
+\begin{itemize}\small
+\item Zillions of Games, \emph{Language Reference}, and the FAQ ``Can Zillions support this game?'', \url{https://zillionsofgames.com/supportedFAQ.html}. The numbers of games are from the article on Zillions of Games in Wikipedia.
+\item \'E. Piette, D. Soemers, M. Stephenson, C. Sironi, M. Winands and C. Browne, \emph{Ludii: The Ludemic General Game System}, 2020, \url{https://arxiv.org/abs/1905.05013}.
+\item \'E. Piette, C. Browne and D. Soemers, \emph{Ludii Game Logic Guide}, 2021, \url{https://arxiv.org/abs/2101.02120}.
+\item The source code of Ludii, \url{https://github.com/Ludeme/Ludii}. Its own library contains descriptions of Gomoku and Hex with more options than the short ones written for this appendix.
+\end{itemize}

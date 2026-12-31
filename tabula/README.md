@@ -9,10 +9,11 @@ Open `tabula-ide.html` to use it. It is one file that needs no installation and 
 | `examples/` | games made with mutators, and one game on five boards |
 | `lib/` | the prelude, boards, rule modules and mutators, all written in Tabula |
 | `engine/` | the two interpreters: `tabula.py` (the reference) and `tabula.js` (used by the IDE) |
-| `players/` | the computer players: one `.wasm` file each, their source in C, and a program that plays matches between them |
+| `players/` | the computer players: `general.wasm` for every game, `dedicated/` for those written for one game, `trained/` for those made by `tabulac`; their source in C, and a program that plays matches between them |
 | `compiler/` | `tabulac.c`: a C program that compiles a `.tbl` script to a computer player (`.wasm`) for the IDE, and trains it by playing the game against itself |
 | `docs/players.md` | how a computer player (a `.wasm` file) and the IDE talk to each other; `engine/player.js` is the IDE's side of it |
 | `docs/player-compilers.md` | for programmers and AIs: how to write a program like `tabulac`, with a small complete example in `compiler/example/` |
+| `docs/ludii-guide/` | a user guide to Ludii, as a PDF and in LaTeX |
 | `docs/user-guide/` | the user guide, in LaTeX and as a PDF; `build.sh` runs its examples and makes the PDF again |
 | `ide/` | the source of the page, and `build.py`, which puts everything together |
 | `docs/` | `reference.txt`, the text of the Reference in the IDE, and `proposal.md`, the design of the language |

@@ -137,6 +137,8 @@ A board is a tiling combined with a shape. Both are plain modules, so the kernel
 | Triangle of hexagons, as in Y | `(board hex (triangle 9))` |
 | Triangular cells | `(board tri (rhombus 4))` |
 | Octagons and squares | `(board octagon-square (rect 5 5))` |
+| Cairo tiling: pentagons in pairs, as in Cairo Corridor | `(board cairo (rect 6 6))` |
+| Pentagon of points around a centre, as in Odd-Y and Bluestone | `(board pentagonal (pentagon 7))` |
 | Torus | `(board (torus 9 9) (rect 9 9))` |
 
 Games played on intersections, such as Go, use the same square tiling, because only the neighbour relation matters.
@@ -242,6 +244,31 @@ The game comes last, after any other arguments. Mutators can be nested, and the 
 | `no-repeats` | Forbids recreating an earlier position |
 | `two-moves` | Gives two moves per turn, but one on the first turn |
 | `pie` | Lets the second player take over the first stone |
+| `go-captures` | Adds the captures of Go |
+| `pair-captures` | Adds the captures of Pente |
+| `(first-to-capture n)` | Adds a win by taking `n` stones |
+| `restrict-placement` | Keeps stones placed in the same turn in different groups |
+| `keep-away` | Forbids placing next to the enemy's last stones |
+| `(progressive n)` | Gives one move, then two and so on, up to `n` per turn |
+| `(random-holes n)` | Starts with `n` blocked points, drawn at random |
+| `(quiet-limit n)` | Makes `n` moves in a row without a capture a draw |
+| `group-tiebreak` | Gives a draw to the player with the largest group |
+| `can-pass` | Allows a pass at any time |
+| `(save-turns n)` | Gives a double move for `n` saved turns |
+| `exhaustion` | Makes a piece wait until the others have moved |
+| `(no-captures-before n)` | Forbids captures in the first `n` turns |
+| `atomic` | Makes a capture remove all pieces around it |
+| `nuclear` | The same, but the capturing piece stays |
+| `(handicap sites)` | Removes the pieces on these sites at the start |
+| `(late-pie n)` | Offers a change of sides after `n` turns |
+| `stalemate-loses` | Makes a player without a legal move lose |
+| `take-all` | Adds a win by taking all enemy pieces |
+| `(domination sites n)` | Adds a win by `n` points for holding key sites |
+| `whim` | Lets a player reverse the goal, once in the game |
+
+The last twelve come from the list of mutators at https://jpneto.github.io/chess_variants/mutators.htm.
+
+A game can also use a mutator on itself, as in `(use (progressive 2))`. Pente, Connect6, Bluestone and eight other games are written this way.
 
 `change` also works on `move`, on the starting value of a `state` and on the `board`. A definition with arguments is changed with `(change (name args) body)`, where `(old args)` calls the previous version.
 
@@ -273,7 +300,7 @@ The number of built-in forms is still 14, because `turn-to` took the place of `a
 - **Dropping out:** the `elimination` module gives `eliminate`, `in-play`, `next-in` and `pass-on`, which skips players who are out.
 - **Scores:** `(leaders (p players) score)` gives everyone with the highest score, so players can share a win.
 
-`opp` and `other` name the only opponent, so using them with three players is an error, not a guess. The mutators `misere`, `must-capture` and `pie` rely on them and therefore work only with two players.
+`opp` and `other` name the only opponent, so using them with three players is an error, not a guess. The mutators `misere`, `must-capture`, `pie`, `go-captures`, `first-to-capture`, `keep-away`, `no-captures-before`, `atomic`, `nuclear`, `late-pie`, `stalemate-loses`, `take-all` and `whim` rely on them and therefore work only with two players.
 
 ## Random starting positions
 
@@ -305,7 +332,7 @@ This setup gives exactly the 960 known positions. In 9,600 draws every one of th
 
 ## Example games
 
-These four stress different parts of the language. All 123 games are in the `games` folder, one file per game.
+These four stress different parts of the language. All 134 games are in the `games` folder, one file per game.
 
 ### Go, with positional superko and area scoring
 
@@ -373,7 +400,7 @@ Completing a box gives another turn. The game’s `end` is checked after every t
 
 ## What was tested
 
-All 123 games run in two interpreters, one in Python and one in JavaScript. The two agree on 6,430 positions from 282 scripted games, and every check below passed. The expected counts are the commonly published figures, quoted from memory.
+All 134 games run in two interpreters, one in Python and one in JavaScript. The two agree on 7,544 positions from 316 scripted games, and every check below passed. The expected counts are the commonly published figures, quoted from memory.
 
 | Game | Check | Result |
 | --- | --- | --- |
@@ -388,7 +415,7 @@ All 123 games run in two interpreters, one in Python and one in JavaScript. The 
 | Shogi | Move sequences to depth 3 | 30, 900, 25,470 |
 | Lines of Action | First moves | 36 |
 
-Havannah was checked on hand-made rings, bridges and forks. Breakthrough was checked on its first two moves and by random play. Pente, Epaminondas and Emergo were checked on hand-made positions for their special captures and endings. Four more well-known chess positions, covering castling, en passant and promotion, also gave the published counts. Misère was checked on three games, and the other mutators with one or two checks each.
+Havannah was checked on hand-made rings, bridges and forks. Breakthrough was checked on its first two moves and by random play. Pente, Epaminondas and Emergo were checked on hand-made positions for their special captures and endings. Four more well-known chess positions, covering castling, en passant and promotion, also gave the published counts. Misère was checked on three games, and the other mutators with one or two checks each. The eleven games that use mutators on themselves gave the same moves and results as their earlier scripts in random games.
 
 Twenty games were also compared with separate rules code in João’s play pages: Rampart, Catchup, Veletas, Urbino, Ponte del Diavolo, Cannon, Nonaga, Twixt, Abalone, Focus, Irensei, Gomoku-Ninuki, Oware, Dvonn, Gipf, Yinsh, Zertz, Blokus Duo, Strands and Yavalath for three. In over 58,000 positions from random games, the possible turns were the same. Twixt was compared on a 12 by 12 board, and its swap was tested separately. Eleven later games, from Posit to Palanquée, also matched their pages. Shogi matched the python-shogi package in 6,191 positions, and Chess960 matched python-chess in 44,578. Triad matched a separate program written for the test. Triskelion did too, before its rule for a chain that serves several players was corrected.
 
@@ -400,7 +427,7 @@ Testing changed one part of the design. Shapes first supplied the board sides di
 - **Endless loops:** the ban on recursion removes most of them, but `close` over ever-growing numbers can still run forever. A compiler should require it to stay within a finite set.
 - **Mistakes caught early:** recursion, name clashes and mixing up actions with values are rejected before play. There is no full type checker yet.
 - **Chess:** the fifty-move rule is written but untested, and draws by insufficient material are left out.
-- **Mutators:** `two-moves` checks for a win only at the end of the turn. `must-capture` does not work with stacks. `on-board` suits only games that do not hard-code coordinates.
+- **Mutators:** `two-moves` checks for a win only at the end of the turn. `must-capture` does not work with stacks. `on-board` suits only games that do not hard-code coordinates. `quiet-limit`, `first-to-capture`, `atomic`, `nuclear` and `late-pie` do not work with stacks, and `restrict-placement` has to come inside of the mutator that gives more placements.
 - **Games without a board:** Cubeo runs on a 15 by 15 torus, large enough that its twelve dice cannot meet around the edge. It also needs its own repetition rule, because only the shape of the formation counts.
 - **Display:** nothing describes how a board or piece looks. That should live in a separate file.
 

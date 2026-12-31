@@ -1,0 +1,179 @@
+\chapter{Surrounding: Go}\label{ch:go}
+
+Go has few rules, and each of them asks something of a language: groups that live or die together, a move that is illegal because of what it leads to, a position that must not come back, and a score for empty points.
+
+The rules in this chapter are area rules: stones that have no empty point next to their group are removed; you may not remove your own; a position may not be repeated; and after two passes, each player counts stones and surrounded points.
+
+\wholegamesmall{go}
+
+\section{Groups and liberties}
+
+\ix{count Liberties}\ix{Liberties}Stones of one colour that are joined along the lines are a \term{group}. The empty points next to a group are its \term{liberties}. A group without liberties is captured.
+
+\boards{go-before}{go-after}{White plays on the marked point. The two black stones lose their last liberty and are removed.}{go}
+
+\begin{evals}[go]
+(sites Group at:(coord "C3") Orthogonal)
+=> {C3 D3}
+(count Liberties at:(coord "C3") Orthogonal)
+=> 1
+(count Liberties at:(coord "B3") Orthogonal)
+=> 1
+\end{evals}
+
+On points, the neighbours are those along the lines, as we saw in Chapter~\ref{ch:lines}, so |Orthogonal| repeats what is already so. It does no harm to be clear.
+
+\section{Capturing}
+
+\ix{enclose}|enclose| is the ludeme for this capture, a relative of |custodial|. From the last stone it looks in |Orthogonal| directions for enemy stones, follows their groups, and if a group has no empty point next to it, applies the effect to each of its stones.
+
+\begin{excerpt}{games/go.lud}
+(define "CaptureEnemies"
+    (enclose
+        (from (last To))
+        Orthogonal
+        (between if:("IsEnemyAt" (between)) (apply (remove (between))))
+    )
+)
+\end{excerpt}
+
+\section{No suicide}
+
+\ix{ifAfterwards:}You may not play a stone that leaves your own group without liberties. But the order matters: a stone that captures something makes room for itself, so the question must be asked \emph{after} the captures. |ifAfterwards:| does just this. It makes the move with all its consequences on a copy of the position, and then asks.
+
+\begin{excerpt}{games/go.lud}
+                (do
+                    (move Add (to (sites Empty)) (then "CaptureEnemies"))
+                    ifAfterwards:(> (count Liberties Orthogonal) 0)
+                )
+\end{excerpt}
+
+Without a site, |(count Liberties)| means the group of the last stone.
+
+\section{Ko}
+
+\ix{no Repeat}\boards{ko-before}{ko-after}{White captures one stone. If Black could capture back at once, on the marked point, the game would never end.}{ko}
+
+The rule against endless captures is: you may not bring back a position that has been on the board before. It is a |meta| rule:
+
+\begin{excerpt}{games/go.lud}
+        (meta (no Repeat))
+\end{excerpt}
+
+In the right position of Figure~\ref{fig:ko}, B3 is missing from Black's moves:
+
+\begin{evals}[ko-taken]
+=moves
+=> A1 A2 A4 A5 B1 B5 C1 C5 D1 D2 D4 D5 E1 E2 E3 E4 E5 Pass
+(is Empty (coord "B3"))
+=> true
+\end{evals}
+
+What counts as the same position? |(no Repeat)| compares the board alone, whoever is to move. This is called positional superko. |(no Repeat Situational)|\ix{Situational} also compares the player to move, and |PositionalInTurn| and |SituationalInTurn| do the same within one turn.
+
+\begin{clauses}[(board (square 9) use:Vertex) (piece "Marker" Each)]
+(meta (no Repeat Situational))
+\end{clauses}
+
+\section{Passing and the end}
+
+|(or (do ...) (move Pass))| lets the player pass at any time. The game ends when both have passed one after the other, which |(all Passed)| tells.
+
+\section{Territory}
+
+\ix{size Territory}\board{territory}{The three points at the lower left belong to White and the top right corner to Black. The others touch both colours and count for nobody.}
+
+At the end a player counts stones and \term{territory}: empty regions that touch only stones of that player. |(size Territory P1)| is the number of such points.
+
+\begin{evals}[territory]
+(size Territory P1)
+=> 3
+(size Territory P2)
+=> 4
+("Area" P1)
+=> 9
+\end{evals}
+
+The second player gets some points in return for moving second, the \term{komi}. It is usually 7\textonehalf, so that no draw is possible. Scores in |byScore| are integers, and the rule counts in halves: everything twice, and 15 for the komi.
+
+\begin{excerpt}{games/go.lud}
+                (byScore {
+                    (score P1 (* 2 ("Area" P1)))
+                    (score P2 (+ (* 2 ("Area" P2)) 15))    // komi 7.5, in halves
+                })
+\end{excerpt}
+
+|"Area"| is a define with a parameter:
+
+\begin{excerpt}{games/go.lud}
+(define "Area" (+ (count Sites in:(sites Occupied by:#1)) (size Territory #1)))
+\end{excerpt}
+
+\section{Other rules}
+
+Two popular variants are small changes.
+
+\paragraph{Atari Go.} The first capture wins. Count what has been removed: before the game nobody has a stone, and later a player who was captured has fewer than the moves tell. Simpler is to let the capture itself keep score:
+
+\begin{script}
+(game "Atari Go"
+    (players 2)
+    (equipment {
+        (board (square 9) use:Vertex)
+        (piece "Marker" Each)
+    })
+    (rules
+        (play
+            (do
+                (move Add (to (sites Empty))
+                    (then
+                        (enclose
+                            (from (last To))
+                            Orthogonal
+                            (between
+                                if:("IsEnemyAt" (between))
+                                (apply (and (remove (between)) (addScore Mover 1)))
+                            )
+                        )
+                    )
+                )
+                ifAfterwards:(> (count Liberties Orthogonal) 0)
+            )
+        )
+        (end (if (> (score Mover) 0) (result Mover Win)))
+    )
+)
+\end{script}
+
+\paragraph{No-Go.} You may not capture at all, and who cannot move loses. A move is legal if afterwards all groups have a liberty: that of the new stone, and those of the enemies around it.
+
+\begin{script}
+(game "No-Go"
+    (players 2)
+    (equipment {
+        (board (square 9) use:Vertex)
+        (piece "Marker" Each)
+    })
+    (rules
+        (play
+            (do
+                (move Add (to (sites Empty)))
+                ifAfterwards:(and
+                    (> (count Liberties Orthogonal) 0)
+                    (all Sites (sites Around (last To))
+                        if:(or
+                            (not (is Occupied (site)))
+                            (> (count Liberties at:(site) Orthogonal) 0)
+                        )
+                    )
+                )
+            )
+        )
+        (end (if (no Moves Next) (result Mover Win)))
+    )
+)
+\end{script}
+
+\begin{learned}
+|(count Liberties ...)|; |enclose|; |ifAfterwards:| to ask about the position that a move leads to; |(meta (no Repeat))|; |(move Pass)|; |(size Territory ...)|; counting in halves.
+\end{learned}
