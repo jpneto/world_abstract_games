@@ -47,6 +47,7 @@ see `compiler/README.md`.
 
 - `sh build.sh` compiles everything in `src/`. It needs clang and wasm-ld (LLVM 16 or later).
 - `node match.js breakthrough dedicated/breakthrough.wasm older.wasm games=200 ms=50` plays a match, with the interpreter as the referee. Its first lines list the options.
+- `node doctor.js hex-11 breakthrough games=20 ms=100` measures how good games are, as Examine does in the IDE. Its first lines list the options.
 - `node src/hex_train.js` and `node src/breakthrough_train.js` learn the tables again; then build, and compare with the old player.
 - `src/spora_train.c`, `src/bluestone_train.c` and `src/sentinel_train.c` do the same for Spora, Bluestone and Sentinel. They are C programs for Linux; their first lines say how to use them.
 - `node ../tests/test_players.js` checks every player against the interpreter.

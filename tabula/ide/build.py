@@ -50,6 +50,6 @@ blank = '''(game my-game
 '''
 data = {'libs': [[get('lib', n + '.tbl'), n] for n in ('prelude', 'boards', 'modules', 'mutators')], 'examples': examples, 'start': START, 'reference': reference(), 'blank': blank}
 with open(os.path.join(root, 'players', 'general.wasm'), 'rb') as f: data['player'] = base64.b64encode(f.read()).decode()      # plays any game
-page = get('ide', 'index.html').replace('/*DATA*/', json.dumps(data, ensure_ascii=False).replace('<', '\\u003c')).replace('/*ENGINE*/', get('engine', 'tabula.js').replace('</script', '<\\/script')).replace('/*TRIALS*/', get('ide', 'trials-worker.js')).replace('/*PLAYER*/', (get('engine', 'player.js') + get('ide', 'player-worker.js')).replace('</script', '<\\/script'))
+page = get('ide', 'index.html').replace('/*DATA*/', json.dumps(data, ensure_ascii=False).replace('<', '\\u003c')).replace('/*ENGINE*/', get('engine', 'tabula.js').replace('</script', '<\\/script')).replace('/*DOCTOR*/', get('engine', 'doctor.js').replace('</script', '<\\/script')).replace('/*TRIALS*/', get('ide', 'trials-worker.js')).replace('/*PLAYER*/', (get('engine', 'player.js') + get('ide', 'player-worker.js')).replace('</script', '<\\/script'))
 with open(os.path.join(root, 'tabula-ide.html'), 'w', encoding='utf-8') as f: f.write(page)
 print(f'tabula-ide.html: {len(page)} characters, {len(examples)} scripts in the menu')

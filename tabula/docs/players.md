@@ -18,6 +18,8 @@ This is version 1.
 | `load() -> text` | no | reads the description of the game in the buffer; empty if the player can play it, or else the reason why not |
 | `legal() -> text` | no | all legal moves for the request in the buffer, one per line, in any order; empty if the game is over |
 | `trial(seed, most) -> text` | no | one whole game with random moves, see below; both are 32-bit integers |
+| `estimate() -> text` | no | what the last `choose` found out, for programs, see below |
+| `survey(ms, seed, least) -> text` | no | how good every legal move is, see below; `ms` as in `choose`, the others 32-bit integers |
 | `_initialize()` | no | called once, before anything else |
 
 Every text is UTF-8 and ends in a 0 byte. A text that the player returns stays valid until the next call.
@@ -107,5 +109,27 @@ It answers with one line, such as `61 5344 White`: the number of moves played, t
 as the interpreter writes it (`White`, `:draw`, `{Black White}`). The result is `-` if the game did not end within `most` moves, or if
 nobody could move. Moves are counted as in `g.moves`, so two with the same picks and the same result count as two.
 If something went wrong the answer is `?` and a reason, and the next call may still work. `load` comes first.
+
+## estimate
+
+For the game doctor (the button Examine), which has to know who is ahead. It is called right after `choose` and speaks about that search. The answer
+has lines with a word and its values. It is empty if there was nothing to think about, for example because only one move was possible.
+
+    chances 0.5312 0.4688       how likely each player is to win, in the order of `players`; together 1. A draw counts half for each
+    sure White                  only if this player can force a win; the chances are then 0 and 1
+    games 1450                  how many games, or positions, the search looked at
+    choices 6.40                among how many moves it divided its attention: 1 / the sum of the squares of their shares
+    settled 0.3100              the part of the search after which the final move stayed in front
+    value 0.5520 610            for the player to move: the chance to win after the chosen move, and how many games say so
+    early 0.4710 95 (3 1) (3 2)     the same for the move that was in front after a tenth of the search, and that move
+
+Only `chances` is required. It should speak for both sides alike: the best move of a short search looks better than it is, so the general player takes the average
+of all its games. A player for two that has no `estimate` can still be examined if its last `env.report` says `57% wins`, for the player to move.
+
+## survey
+
+`choose` soon leaves bad moves alone and learns little about them. `survey` reads the same request and looks at every legal move equally, with at least `least` games
+for each, even if that takes longer than `ms`. It answers with one line for each move: the part of the games that the player to move won, the number of games, and the move, such as
+`0.4375 16 (5 5)`. After an error the answer is `?` and a reason.
 
 To write a program that makes players from scripts, see [`player-compilers.md`](player-compilers.md).

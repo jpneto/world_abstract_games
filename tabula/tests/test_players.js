@@ -25,6 +25,12 @@ async function agree(file, name, src, limit = seconds) {
   if (!wrong && p.can.trial) {                   // one random game: the counts of the first positions, and an end
     const t = p.trial(1, 1), u = p.trial(2, 40); if (t.plies !== 1 || !g.draw()[0].length && t.moves !== about.moves || t.moves > u.moves && !g.draw()[0].length || u.plies > 40) wrong = `a random game counts ${t.moves} first moves, not ${about.moves}`;
   }
+  if (!wrong && p.can.estimate) {                // what it says about its search
+    const legal = p.legal('', []), n = about.players.length; if (!g.setupFn && legal.length > 1) {
+      const m = p.choose('', [], 60), e = p.estimate(0, n); if (e && (Math.abs(e.chances.reduce((a, b) => a + b, 0) - 1) > .01 || e.early && !legal.includes(e.early.move))) wrong = `a strange estimate: ${JSON.stringify(e)}`; if (!e && !p.x.problem) wrong = 'no estimate';
+      if (!wrong && about.moves < 60 && p.can.survey) { const s = p.survey('', [], 20, 1); if (s.map(x => x.move).sort().join() !== [...legal].sort().join() || s.some(x => !(x.value >= 0 && x.value <= 1))) wrong = 'a strange survey'; if (!legal.includes(m)) wrong = 'an illegal move'; }
+    }
+  }
   check(`${path.basename(file)} plays ${about.name}, ${about.sites} sites`, !wrong && slowest < 400, wrong || `${played} games, ${positions} positions, ${answers} answers within 50 ms, slowest ${slowest.toFixed(0)} ms`);
 }
 async function compiled() {

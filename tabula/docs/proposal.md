@@ -243,7 +243,7 @@ The game comes last, after any other arguments. Mutators can be nested, and the 
 | `must-capture` | Allows only captures when one is available |
 | `no-repeats` | Forbids recreating an earlier position |
 | `two-moves` | Gives two moves per turn, but one on the first turn |
-| `pie` | Lets the second player take over the first stone |
+| `pie` | Lets the second player change sides after the first move |
 | `go-captures` | Adds the captures of Go |
 | `pair-captures` | Adds the captures of Pente |
 | `(first-to-capture n)` | Adds a win by taking `n` stones |
@@ -268,7 +268,7 @@ The game comes last, after any other arguments. Mutators can be nested, and the 
 
 The last twelve come from the list of mutators at https://jpneto.github.io/chess_variants/mutators.htm.
 
-A game can also use a mutator on itself, as in `(use (progressive 2))`. Pente, Connect6, Bluestone and eight other games are written this way.
+A game can also use a mutator on itself, as in `(use (progressive 2))`. Pente, Connect6, Bluestone, Nex and twelve other games are written this way.
 
 `change` also works on `move`, on the starting value of a `state` and on the `board`. A definition with arguments is changed with `(change (name args) body)`, where `(old args)` calls the previous version.
 
@@ -427,7 +427,7 @@ Testing changed one part of the design. Shapes first supplied the board sides di
 - **Endless loops:** the ban on recursion removes most of them, but `close` over ever-growing numbers can still run forever. A compiler should require it to stay within a finite set.
 - **Mistakes caught early:** recursion, name clashes and mixing up actions with values are rejected before play. There is no full type checker yet.
 - **Chess:** the fifty-move rule is written but untested, and draws by insufficient material are left out.
-- **Mutators:** `two-moves` checks for a win only at the end of the turn. `must-capture` does not work with stacks. `on-board` suits only games that do not hard-code coordinates. `quiet-limit`, `first-to-capture`, `atomic`, `nuclear` and `late-pie` do not work with stacks, and `restrict-placement` has to come inside of the mutator that gives more placements.
+- **Mutators:** `two-moves` checks for a win only at the end of the turn. `must-capture` does not work with stacks. `on-board` suits only games that do not hard-code coordinates. `quiet-limit`, `first-to-capture`, `atomic`, `nuclear`, `pie` and `late-pie` do not work with stacks, and `restrict-placement` has to come inside of the mutator that gives more placements.
 - **Games without a board:** Cubeo runs on a 15 by 15 torus, large enough that its twelve dice cannot meet around the edge. It also needs its own repetition rule, because only the shape of the formation counts.
 - **Display:** nothing describes how a board or piece looks. That should live in a separate file.
 

@@ -912,6 +912,17 @@ class Session {
     const m = this.named().get(move.trim()); this.prefix = []; if (m) this.play(m); return !!m;
   }
   record() { return { draw: this.drawn.map(text).join(' '), moves: this.line.slice(1, this.ply + 1).map(l => l.said) }; }
+  touching() {                                    // for each site the sites next to it: also diagonally on a board of squares, because many pieces move or capture that way
+    const { cells, sites, index, step, kind } = this.geo, diag = kind === 'square' ? ordered(this.g.value('diag')) : [];
+    return this.near ||= cells.map((c, i) => [...new Set([...c.adj, ...diag.map(d => index.get(step(d, sites[i]))).filter(j => j !== undefined)])]);
+  }
+  replay(draw, moves) {                           // another game, given as record() gives it; false if it does not fit the rules
+    if (this.g.setupFn) {
+      let left = draw; const [drawn, S0] = this.g.draw(options => { const o = options.filter(o => left === text(o) || left.startsWith(text(o) + ' ')).sort((a, b) => text(b).length - text(a).length)[0]; if (o === undefined) throw new GameError('this setup does not fit the game'); left = left.slice(text(o).length + 1); return o; });
+      this.drawn = drawn; this.S0 = S0; this.line = [{ S: S0, me: S0.turn, label: null, marks: [], result: null }];
+    }
+    this.go(0); this.line.length = 1; return moves.every(m => this.say(m));
+  }
   random() { this.think(); this.prefix = []; if (!this.moves.length) return false; this.play(this.moves[Math.floor(Math.random() * this.moves.length)]); return true; }
   go(ply) { this.ply = Math.max(0, Math.min(this.line.length - 1, ply)); this.reset(); }
   item(v) {
@@ -1026,9 +1037,10 @@ if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScop
       let unlike = null; if (m.type === 'say') { if (m.legal) unlike = s.unlike(m.legal); ok = s.say(m.move); }
       if (m.type === 'go') s.go(m.ply);
       if (m.type === 'redraw') s.redraw();
+      if (m.type === 'replay') { ok = s.replay(m.draw, m.moves); s.go(m.ply); }
       if (m.type === 'watch') s.watch = m.names;
       if (m.type === 'film') { const at = s.ply, views = s.line.map((_, i) => { s.go(i); return { ...s.view(true), history: [], record: null }; }); s.go(at); send('film', { views }); }
-      if (s.ply !== before || ['run', 'go', 'redraw'].includes(m.type)) send('view', { view: s.view(true) });
+      if (s.ply !== before || ['run', 'go', 'redraw', 'replay'].includes(m.type)) send('view', { view: s.view(true) });
       send('view', { view: s.view(), ok, unlike });
     } catch (e) { send('error', describe(e)); }
   };

@@ -117,12 +117,22 @@ static void solve(Tree *t) {                     // can the player to move force
   }
   if (other > 0) t->solved = other; else { i32 left = 0; for (i32 i = 0; i < t->count; i++) left |= !t->child[i].lost; if (!left) for (i32 i = 0; i < t->count; i++) t->child[i].lost = 0; }
 }
+// What estimate() tells about the search: the share of each player in the games that began with each move, and which move led when.
+static f32 *root_share; static i32 leading, led_since; enum { MARKS = 80 }; static i16 led_at[MARKS]; static i32 next_mark, mark_count;      // led_at: the leading move after 1, 2, 3 ... games, each time a quarter more
+static void watch_search(void) { root_share = get(4 * root->count * player_count + 4); memset(root_share, 0, 4 * root->count * player_count); leading = -1; led_since = mark_count = 0; next_mark = 1; }
+static void note_game(i32 i) {                   // a game that began with move i has been counted
+  i32 n = root->visits; for (i32 k = 0; k < player_count; k++) root_share[i * player_count + k] += reward[k];
+  if (leading < 0 || i != leading && root->child[i].games > root->child[leading].games) { leading = i; led_since = n; }
+  if (n >= next_mark && mark_count < MARKS) { led_at[mark_count++] = leading; next_mark = n + n / 4 + 1; }
+}
+static Child *chosen;                            // the answer of the last call of choose, or null
+static i32 forced = -1;                          // the move that the next game must begin with, or -1: see survey()
 static i32 step(void) {                          // one more game; returns 0 if time or memory ran out
   static Tree *path[1000]; static i32 at[1000]; i32 depth = 0, done = 0; Tree *t = root; played_count = 0; State *S = 0;
   for (;;) {
     if (t->count < 0) { list_moves(t); if (trouble) return 0; }
     if (!t->count) { set_reward(v_draw); done = 1; path[depth] = t; break; }
-    i32 i = best_child(t); if (i < 0) { t->solved = 0; for (i32 k = 0; k < t->count; k++) t->child[k].lost = 0; i = best_child(t); if (i < 0) i = 0; } Child *c = &t->child[i]; path[depth] = t; at[depth++] = i; V me = player[t->who];
+    i32 i = t == root && forced >= 0 ? forced : best_child(t); if (i < 0) { t->solved = 0; for (i32 k = 0; k < t->count; k++) t->child[k].lost = 0; i = best_child(t); if (i < 0) i = 0; } Child *c = &t->child[i]; path[depth] = t; at[depth++] = i; V me = player[t->who];
     pick_count = c->picks; for (i32 k = 0; k < c->picks; k++) picks[k] = c->pick[k]; remember(me);
     if (c->over && c->over != NO_VALUE) { set_reward(c->over); done = 1; break; }
     if (!c->next) {
@@ -151,7 +161,7 @@ static i32 step(void) {                          // one more game; returns 0 if 
     for (i32 i = 0; i < a->count; i++) { Child *b = &a->child[i]; u32 h = b->key & 4095; while (seen[h][0] == stamp && seen[h][1] != b->key) h = h + 1 & 4095; if (seen[h][0] == stamp && mask[h] >> a->who & 1) { b->shared++; b->shared_wins += r; } }
     solve(a);
   }
-  return 1;
+  note_game(at[0]); return 1;
 }
 
 #ifdef LEARNED
@@ -223,6 +233,20 @@ EXPORT_(const char *, trial)(i32 seed, i32 most) {
   if (notes_lost) fail("this game needs too much memory"); char t[400]; Text w = { t, t + 399 }; if (r && !trouble) write_value(&w, r); *w.at = 0; out_start(); if (trouble) { out("? "); out(trouble); } else { out_int(turns); out_char(' '); out_int(sum); out_char(' '); out(r ? t : "-"); }
   back_to(ready); trouble = 0; return out_text;
 }
+// How good is every legal move? The same number of games begins with each, unlike in choose, which soon leaves bad moves alone. One line for each move:
+// the part of its games that the player to move won, the number of these games, and the move. At least least games for each, however long that takes.
+EXPORT_(const char *, survey)(f64 ms, i32 seed, i32 least) {
+  f64 start = now(); chosen = 0; if (!ready.heap) return "? call load first"; if (!read_request()) return "? this is not a game by these rules"; if (over) return "? the game is over"; seed_rng(seed);
+  for (i32 i = 0; i < HABITS; i++) { habit[i][0] *= .3f; habit[i][1] *= .3f; }
+  out_of_time = 1e300; move_time = ms; games = 0; game_time = list_time = 0; lists = 0; root = new_tree(position, last_of_request); list_moves(root); if (!trouble) watch_search();
+  for (i32 round = 0; !trouble && (round < least || now() < start + ms); round++) for (i32 i = 0; i < root->count && !trouble; i++) { forced = i; step(); }
+  forced = -1; if (trouble) return "? this position is too much for me"; u32 room = 1 << 20; char *t = get(room); if (trouble) return "? this position is too much for me"; Text w = { t, t + room - 1 };
+  for (i32 i = 0; i < root->count; i++) {
+    Child *c = &root->child[i]; i32 s = c->over && c->over != NO_VALUE ? (player_index(c->over) < player_count ? player_index(c->over) + 1 : 0) : c->next ? c->next->solved : 0; f32 x = s ? s == root->who + 1 : c->games ? c->wins / c->games : .5f;
+    if (i) put_char(&w, '\n'); out_start(); out_fixed(x, 4); out_char(' '); out_int(c->games); out_char(' '); for (const char *o = out_text; *o; o++) put_char(&w, *o); Move m = { 0, c->pick, c->picks, c->nth }; write_move(&w, &m);
+  }
+  *w.at = 0; return t;
+}
 static Child *most_played(Tree *t) { Child *b = 0; for (i32 i = 0; i < t->count; i++) { Child *c = &t->child[i]; if (!c->lost && (!b || c->games > b->games)) b = c; } return b ? b : t->child; }
 static void out_picks(Child *c) { char t[400]; Text w = { t, t + 399 }; Move m = { 0, c->pick, c->picks, c->nth }; write_move(&w, &m); *w.at = 0; out(t); }
 static void tell(void) {
@@ -234,7 +258,7 @@ static void tell(void) {
 }
 static Child *think(f64 start, f64 ms) {         // the best move in position, or null if there is none
   for (i32 i = 0; i < HABITS; i++) { habit[i][0] *= .3f; habit[i][1] *= .3f; }
-  out_of_time = start + ms * .95 - 5; move_time = ms; games = 0; game_time = list_time = 0; lists = 0; root = new_tree(position, last_of_request); f64 next = start + 250; list_moves(root); if (trouble || !root->count) return 0;
+  out_of_time = start + ms * .95 - 5; move_time = ms; games = 0; game_time = list_time = 0; lists = 0; root = new_tree(position, last_of_request); f64 next = start + 250; list_moves(root); if (trouble || !root->count) return 0; watch_search(); if (trouble) return 0;
   #ifdef LEARNED
   if (DEEP > 0 && player_count == 2) return root->count > 1 ? deep_think() : root->child;
   #endif
@@ -242,8 +266,27 @@ static Child *think(f64 start, f64 ms) {         // the best move in position, o
   i32 b = -1; if (root->solved == root->who + 1) b = best_child(root); return b >= 0 ? &root->child[b] : most_played(root);
 }
 EXPORT_(const char *, choose)(f64 ms, i32 seed) {
-  f64 start = now(); if (!ready.heap) return "? call load first"; if (!read_request()) return "? this is not a game by these rules"; if (over) return "? the game is over"; seed_rng(seed);
-  Child *c = think(start, ms); if (trouble) return "? this position is too much for me"; if (!c) return "? there is no legal move"; tell(); out_start(); out_picks(c); return out_text;
+  f64 start = now(); chosen = 0; if (!ready.heap) return "? call load first"; if (!read_request()) return "? this is not a game by these rules"; if (over) return "? the game is over"; seed_rng(seed);
+  Child *c = think(start, ms); if (trouble) return "? this position is too much for me"; if (!c) return "? there is no legal move"; tell(); chosen = c; out_start(); out_picks(c); return out_text;
+}
+// What the last search found out, for programs: see docs/players.md. Nothing if there was only one move, because then it did not search.
+EXPORT_(const char *, estimate)(void) {
+  out_start(); if (!chosen || !root) return out_text; i32 sure = root->solved; if (!sure && chosen->over && chosen->over != NO_VALUE && player_index(chosen->over) < player_count) sure = player_index(chosen->over) + 1;
+  #ifdef LEARNED
+  if (DEEP > 0 && player_count == 2 && root->count > 1) {
+    f32 x = squash(deep_value * .001f); if (deep_value > DEEP_SURE) sure = root->who + 1; if (deep_value < -DEEP_SURE) sure = 2 - root->who; if (root->who) x = 1 - x;
+    if (!sure) { out("chances "); out_fixed(x, 4); out_char(' '); out_fixed(1 - x, 4); }
+  }
+  #endif
+  i32 n = root->visits; Child *c = chosen; i32 at = c - root->child;
+  if (sure) { out("chances"); for (i32 k = 0; k < player_count; k++) out(k == sure - 1 ? " 1" : " 0"); out("\nsure "); out(name_text[player[sure - 1] >> 2]); }
+  else if (n && c->games) {                      // from all games, not only those of the best move: that one looks too good to the player who picked it
+    out("chances"); for (i32 k = 0; k < player_count; k++) { f32 x = 0; for (i32 i = 0; i < root->count; i++) x += root_share[i * player_count + k]; out_char(' '); out_fixed(x / n, 4); }
+  }
+  if (n < 20 || !c->games) return out_text; f32 many = 0; for (i32 i = 0; i < root->count; i++) { f32 p = root->child[i].games / n; many += p * p; }
+  i32 k = 0; for (i32 m = 1; k < mark_count - 1 && m + m / 4 + 1 <= n / 10; k++) m = m + m / 4 + 1; Child *e = &root->child[led_at[k]];
+  out("\ngames "); out_int(n); out("\nchoices "); out_fixed(1 / many, 2); out("\nsettled "); out_fixed(leading == at ? (f32)led_since / n : 1, 4);
+  out("\nvalue "); out_fixed(sure ? sure == root->who + 1 : c->wins / c->games, 4); out_char(' '); out_int(c->games); out("\nearly "); out_fixed(e == c && sure ? sure == root->who + 1 : e->lost ? 0 : e->wins / e->games, 4); out_char(' '); out_int(e->games); out_char(' '); out_picks(e); return out_text;
 }
 #ifndef COMPILED
 EXPORT_(const char *, info)(void) { return "api 1\nname Any game\nabout Reads the script and plays any game, with one search for all.\ngame *\nplayers *\nsites *\nmoves *"; }

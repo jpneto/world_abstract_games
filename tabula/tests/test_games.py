@@ -181,7 +181,7 @@ g = game('(game t (also-wins (mine? (tuple 1 1)) tic-tac-toe))'); check('also-wi
 g = game('(game t (two-moves tic-tac-toe))'); S = g.start(); m1 = g.moves(S, B); S = g.commit(m1[0][1]); m2 = g.moves(S, W); check('two-moves: one move, then two', (len(m1), len(m2), {len(t) for t, _ in m2}), (9, 56, {2}))
 S = g.start(); full9 = {k: (B if i % 2 else W) for i, k in enumerate(S.f['at'])}; full9[((0, 0),)] = Kw('empty'); S = State({**S.f, 'at': full9}); S.hist = (S, S)
 check('two-moves: a turn may end early', [t for t, _ in g.moves(S, B)], [((0, 0),)])
-g = game('(game t (pie tic-tac-toe))'); S = g.commit(g.moves(g.start(), B)[0][1]); check('pie: the stone changes hands where it is', [(t, s.f['at'][((0, 0),)]) for t, s in g.moves(S, W) if t[0] == ':swap'], [((':swap', (0, 0)), W)])
+g = game('(game t (pie tic-tac-toe))'); S = g.commit(g.moves(g.start(), B)[0][1]); check('pie: the stone changes hands where it is', [(t, s.f['at'][((0, 0),)]) for t, s in g.moves(S, W) if t[0] == ':swap'], [((':swap',), W)])
 g, h = make('breakthrough'), game('(game t (must-capture breakthrough))'); S, me, ok, forced = g.start(), B, True, 0; rnd = random.Random(5)
 for _ in range(60):
     allm, some = g.moves(S, me), h.moves(S, me); foe = lambda T: sum(v == OTHER[me] for v in T.f['at'].values()); caps = [t for t, s in allm if foe(s) < foe(S)]
@@ -336,6 +336,8 @@ a, b = play_tags(g, ':save', None, ':save', None), play_tags(g, ':save', None, '
 check('save-turns: two passes earn a double move', (tags(g.start(), B), a[0], tags(a[2], B), b[0], len(army(b[2], B)), tags(b[2], W)), ({':save'}, 'BWBW>B', {':double'}, 'BWBWBB>W', 2, {':save'}))
 g = game(f'{B5} (game t (late-pie 3 b5))', 't'); offers = [tags(play_tags(g, *[None] * n)[2], (B, W)[n % 2]) for n in range(5)]; a, b = play_tags(g, None, None, None), play_tags(g, None, None, None, ':swap')
 check('late-pie: offered after three turns only, and all stones change owner', (offers, b[0], army(b[2], B) == army(a[2], W), army(b[2], W) == army(a[2], B)), ([set(), set(), set(), {':swap'}, set()], 'BWBW>B', True, True))
+g = game('(game t (board square (rect 3 3)) (state (at (s sites)) empty) (def (flip s) (tuple (nth s 1) (nth s 0))) (move (do (place me empties) (place :stone empties))) (use (pie flip)) (end none))')
+S = g.commit(next(s for t, s in g.moves(g.start(), B) if t == ((0, 2), (2, 0)))); s = [s for t, s in g.moves(S, W) if t[0] == ':swap']; check('pie mirrors neutral stones, too', [{k[0]: str(v) for k, v in x.f['at'].items() if v != 'empty'} for x in s], [{(2, 0): 'White', (0, 2): ':stone'}])
 g = game('(game t (late-pie 4 turned breakthrough) (def (turned s) (tuple (- 7 (nth s 0)) (- 7 (nth s 1)))))'); S = play_tags(g, None, None, None, None)[2]; s = next(s for t, s in g.moves(S, B) if t[0] == ':swap')
 check('late-pie with a mirror site', army(s, B) == {(7 - x, 7 - y) for x, y in army(S, W)}, True)
 g = game('(game b (board square (rect 3 1)) (state (at (s sites)) (if (= s (tuple 0 0)) White empty)) (move (pick (f (stones me)) (t (adj f)) (do (require (empty? t)) (shift f t)))) (end (when (stuck? opp) :draw))) (game t (stalemate-loses c)) (game c (use b) (change (at s) (cond ((= s (tuple 0 0)) White) ((= s (tuple 2 0)) Black) (true empty))))', 't')

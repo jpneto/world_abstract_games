@@ -33,24 +33,27 @@
   (change move                             ; a turn ends early if no second move is possible
     (if (= ply 0) old (do old (orelse old (do))))))
 
-(module (pie (mirror same))                ; the second player may take over the first stone
-  (def (same site) site)                   ; by default it stays where it is
-  (use (swap mirror))
-  (change move (with-swap old)))
+(module (pie (mirror same))                ; the second player may change sides after the first move
+  (def (same site) site)                   ; by default everything stays where it is
+  (use (change-sides mirror))
+  (change move (either old (named :swap (require (= ply 1)) change-sides))))
 
-(module (late-pie turns (mirror same))     ; after so many turns, the player to move may change
-  (def (same site) site)                   ; sides instead: all pieces change their owner
+(module (late-pie turns (mirror same))     ; the same choice after so many turns, for the player to
+  (def (same site) site)                   ; move then
   (use turn-start)
-  (def (changed value)                     ; the same piece, but of the other player
-    (let (new-owner (other (owner value)))
-      (if (= (kind value) none) new-owner (piece new-owner (kind value)))))
+  (use (change-sides mirror))
   (change move
     (either old
-      (named :swap
-        (require (and (= turn-number turns) at-turn-start?))
-        (let (army (union (stones me) (stones opp)))
-             (changes (for (site army) (tuple (mirror site) (changed (at site)))))
-          (do (clear army) (put (at (nth item 0)) (nth item 1) (item changes))))))))
+      (named :swap (require (and (= turn-number turns) at-turn-start?)) change-sides))))
+
+(module (change-sides mirror)              ; used by pie and late-pie: everything on the board goes to
+  (def (changed value)                     ; its mirror site, and pieces change their owner
+    (let (player (owner value))
+      (cond ((not (in? player (set me opp))) value)              ; empty, or neutral
+            ((= (kind value) none) (other player))
+            (true (piece (other player) (kind value))))))
+  (def change-sides
+    (put (at (mirror site)) (changed (at site)) (site (only (s sites) (!= (at s) none))))))
 
 (module (handicap removed)                 ; the pieces on these sites are not there at the start
   (change (at site) (if (in? site removed) empty (old site))))

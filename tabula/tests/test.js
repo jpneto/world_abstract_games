@@ -7,7 +7,7 @@ const library = fs.readdirSync(root + '/games').sort().filter(d => fs.statSync(`
 const libs = [...['prelude', 'boards', 'modules', 'mutators'].map(n => [get(`${root}/lib/${n}.tbl`), n]), ...library.map(([n, f]) => [get(f), n])];
 const files = Object.fromEntries([...library, ...examples].map(([n, f]) => [n, get(f)]));      // the text of every script, by name
 const make = (n, src = files[n]) => { const { modules, games } = T.load([...libs, [src, 'script']]); return new T.Game(games.get(n).body, modules); };
-const part = process.argv[2], on = p => !part || part === p;      // parts: counts, agree, ui, rules, reference, speed; names of games after agree limit it to these
+const part = process.argv[2], on = p => !part || part === p;      // parts: counts, agree, ui, doctor, rules, reference, speed; names of games after agree limit it to these
 let bad = 0; const check = (l, a, b) => { const ok = JSON.stringify(a) === JSON.stringify(b); bad += !ok; console.log(ok ? 'ok  ' : 'FAIL', l, JSON.stringify(a), ok ? '' : 'expected ' + JSON.stringify(b)); };
 function perft(g, S, me, d) { const ms = g.moves(S, me); if (d === 1) return ms.length; let n = 0; for (const [, s] of ms) if (g.result(s, me) === null) n += perft(g, g.commit(s), g.next(s, me), d - 1); return n; }
 const pf = (n, d) => { const g = make(n), S = g.start(); return Array.from({ length: d }, (_, i) => perft(g, S, 'Black', i + 1)); };
@@ -62,6 +62,32 @@ for path in paths:
     G.S = G.g.commit(s); G.me = G.S.turn;
   }
   check(`positions agree with tabula.py over ${Object.keys(games).length} games`, [same, wrong], [want.length, 0]);
+}
+if (on('doctor')) { // the measures of engine/doctor.js, on games made up for it, and the parts that look at the board
+  const D = require(root + '/engine/doctor.js'), P = require(root + '/engine/player.js');
+  const game = (list, won, more = {}) => ({ players: ['Black', 'White'], won: [won], why: 'end', turns: list.map((x, i) => ({ who: i % 2, legal: 10, move: 'm' + i, chances: x === null ? null : [x, 1 - x], ...more })) });
+  const of = (id, g) => { const x = D.MEASURES.find(m => m.id === id).of(g); return x === null ? null : Math.round(x * 1000) / 1000; }, flat = (x, n = 5) => Array(n).fill(x);
+  const swing = [...flat(.7), ...flat(.3), ...flat(.8), ...flat(1)];
+  check('two lead changes', [of('drama', game(swing, 'Black')), of('dramatic', game(swing, 'Black'))], [2, 1]);
+  check('a wobble around the middle is no lead change', of('drama', game(Array.from({ length: 30 }, (_, i) => i % 2 ? .56 : .44), 'Black')), 0);
+  check('one stray estimate is no lead change', of('drama', game([...flat(.6), .4, ...flat(.6)], 'Black')), 0);
+  check('the worst moment of the winner, and of the loser', [of('worst', game(swing, 'Black')), of('worst', game(swing, 'White')), of('comebacks', game(swing, 'Black')), of('comebacks', game(flat(.6, 9), 'Black'))], [.3, 0, 1, 0]);
+  check('Decisive Floor', [of('floor', game([...flat(.5, 10), ...flat(.9, 10)], 'Black')), of('after', game([...flat(.5, 10), ...flat(.9, 10)], 'Black')), of('floor', game(flat(.8, 10), 'White')), of('floor', game(flat(.8, 10), ':draw'))], [.45, 11, 1, null]);
+  check('how far the winner was behind', [of('behind', game(flat(.7), 'Black')), of('behind', game(flat(.7), 'White'))], [0, .4]);
+  check('a position without an estimate keeps the last one', D.curve(game([.8, null, .8, null], 'Black')).map(x => +x[0].toFixed(2)), [.8, .8, .8, .8]);
+  check('a player that says nothing', D.MEASURES.map(m => m.of(game([null, null], 'Black'))).every(x => x === null), true);
+  check('three players', D.changes({ players: ['A', 'B', 'C'], won: ['C'], turns: [...flat([.6, .2, .2]), ...flat([.2, .6, .2]), ...flat([.2, .2, .6])].map(chances => ({ chances })) }).length, 2);
+  { const r = D.examine([...Array.from({ length: 30 }, (_, i) => game(flat(.9, 9), i % 10 ? 'Black' : 'White')), ...Array.from({ length: 20 }, () => ({ ...game(flat(.6, 9), 'White'), strong: 1 }))]);
+    check('the examination', [r.n, r.balance[0].share, r.depth.share, r.notes.some(n => /Black, who moves first, wins 90%/.test(n.text)), r.notes.some(n => /rewards skill/.test(n.text))], [30, .9, 1, true, true]); }
+  check('no games, and one', [D.examine([]).n, D.examine([game([.5], ':draw')]).n], [0, 1]);
+  { const c = P.compared([{ move: 'a', value: .9, games: 1e6 }, { move: 'b', value: .85, games: 1e6 }, { move: 'c', value: .3, games: 1e6 }, { move: 'd', value: .35, games: 1e6 }], 'a'); check('Sharpness and Average Clarity', [+c.worse.toFixed(3), +c.clarity.toFixed(3)], [.667, .4]);
+    let x = 1; const luck = () => (x = x * 16807 % 2147483647) / 2147483647, few = Array.from({ length: 100 }, (_, i) => ({ move: 'm' + i, value: Array.from({ length: 16 }, () => +(luck() < .5)).reduce((a, b) => a + b) / 16, games: 16 })); few[0].value = .5; check('equal moves do not look sharp after a few games each', P.compared(few, 'm0').worse < .15, true); }
+  const touch = (name, moves) => { const s = new T.Session(files[name], libs, name); let out; for (const m of moves) { const me = s.now.me, a = P.holders(s); if (!s.say(m)) return m + ' is not legal'; const c = P.contact(a, P.holders(s), me, s.touching()); out = [c.hits, c.nears, a.free]; } return out; };
+  check('a flip', touch('reversi', [[...new T.Session(files.reversi, libs, 'reversi').named().keys()][0]]), [true, true, 60]);
+  check('stones far apart, and next to each other', [touch('hex-11', ['(5 5)', '(0 0)']), touch('hex-11', ['(5 5)', '(5 6)'])], [[false, false, 120], [false, true, 120]]);
+  check('a step, and a capture', [touch('breakthrough', ['(3 1) (3 2)']), touch('breakthrough', ['(3 1) (3 2)', '(4 6) (4 5)', '(3 2) (3 3)', '(4 5) (4 4)', '(3 3) (4 4)'])], [[false, false, 32], [true, false, 32]]);
+  const bad = []; for (const n of Object.keys(files)) { const s = new T.Session(files[n], libs, n), c = new T.Session(files[n], libs, n); for (let i = 0; i < 8 && s.random(); i++) { P.holders(s); s.touching(); } const { draw, moves } = s.record(); if (!c.replay(draw, moves) || !T.eq(c.now.S, s.now.S) || c.ply !== s.ply) bad.push(n); }
+  check('every game can be shown again, with its setup', bad, []);
 }
 if (on('ui')) { // clicks
   { // moves as text, for computer players: a game that is written down and said again must be the same game
